@@ -1,7 +1,7 @@
 import { OPEN_MIDI } from "../core";
 import type { JumpKind, ReadingBar, ReadingNote } from "../core/contract";
 import { nameVoicing } from "./chordName";
-import { gpifToMusicXml } from "./guitarpro";
+import { describeGuitarTuning, gpifToMusicXml } from "./guitarpro";
 import { unzip } from "./unzip";
 
 // A lead sheet loaded from MusicXML: the melody (first part) with its chord symbols, key, meter,
@@ -50,6 +50,9 @@ export interface MusicXmlSource {
   range: [number, number]; // sounding MIDI
   hasChords: boolean;
   warnings: string[];
+  tuning?: string;
+  capo?: number;
+  isStandardTuning?: boolean;
 }
 
 const STEP_PC: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -575,6 +578,11 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
   const pitches = bars.flatMap((bar) => bar.notes.filter((note) => !note.rest).map((note) => note.midi));
   const range = pitches.reduce<[number, number]>(([low, high], midi) => [Math.min(low, midi), Math.max(high, midi)], [Infinity, -Infinity]);
   const hasChords = bars.some((bar) => bar.chordSymbols.some((symbol) => symbol !== "N.C."));
+  const { tuning, capo, isStandardTuning } = extractTuningAndCapo(root, raw[0]?.attributes ?? []);
+  if (!isStandardTuning || capo > 0) {
+    if (!isStandardTuning && tuning) warnings.push(capo > 0 ? `Tuning: ${tuning} (Capo ${capo})` : `Tuning: ${tuning}`);
+    else if (capo > 0) warnings.push(tuning ? `Tuning: ${tuning} (Capo ${capo})` : `Capo ${capo}`);
+  }
   if (!hasChords) warnings.push("No chord symbols were found. Chord-change exercises will not be generated.");
   if (range[0] < 40 || range[1] > 88) warnings.push("Some melody notes lie outside the usual guitar range; check the selected part and octave.");
 
@@ -589,8 +597,93 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
     barNumbers,
     comp,
     chordsFromVoicings: !hasSymbols && comp.length > 0,
-    source: { parts: available, partId: selected.id, partName: selected.name, voice, range, hasChords, warnings },
+    source: {
+      parts: available,
+      partId: selected.id,
+      partName: selected.name,
+      voice,
+      range,
+      hasChords,
+      warnings,
+      ...(tuning !== undefined ? { tuning } : {}),
+      ...(capo > 0 ? { capo } : {}),
+      isStandardTuning,
+    },
   };
+}
+
+function extractTuningAndCapo(
+  root: Element,
+  firstBarAttrs: Element[],
+): { tuning?: string; capo: number; isStandardTuning: boolean } {
+  const tuningMidis: number[] = [];
+  const tuningSpelled: string[] = [];
+  let capo = 0;
+
+  for (const a of firstBarAttrs) {
+    const detailsList = kids(a, "staff-details");
+    const sd =
+      detailsList.find((d) => !d.getAttribute("number") || d.getAttribute("number") === "1") ?? detailsList[0] ?? null;
+    if (sd) {
+      if (!tuningMidis.length) {
+        const tunings = kids(sd, "staff-tuning")
+          .map((st, idx) => ({ st, line: Number(st.getAttribute("line") ?? idx + 1) || idx + 1 }))
+          .sort((x, y) => x.line - y.line);
+        for (const { st } of tunings) {
+          const step = text(st, "tuning-step");
+          const alter = Math.round(num(st, "tuning-alter") ?? 0);
+          const octave = num(st, "tuning-octave");
+          if (STEP_PC[step] === undefined || octave === null || !Number.isInteger(octave)) continue;
+          tuningMidis.push((octave + 1) * 12 + STEP_PC[step] + alter);
+          tuningSpelled.push(step + accStr(alter));
+        }
+      }
+      if (capo === 0) {
+        const sdCapo = num(sd, "capo");
+        if (sdCapo !== null && sdCapo > 0) capo = Math.round(sdCapo);
+      }
+    }
+    if (capo === 0) {
+      const attrCapo = num(a, "capo");
+      if (attrCapo !== null && attrCapo > 0) capo = Math.round(attrCapo);
+    }
+  }
+
+  let miscTuning: string | undefined;
+  const idEl = child(root, "identification");
+  const misc = idEl ? child(idEl, "miscellaneous") : null;
+  if (misc) {
+    for (const field of kids(misc, "miscellaneous-field")) {
+      const name = (field.getAttribute("name") ?? "").trim().toLowerCase();
+      const value = field.textContent?.trim() ?? "";
+      if (!value) continue;
+      if ((name === "tuning" || name === "guitar-tuning") && !tuningMidis.length && !miscTuning) {
+        const parts = value.split(/\s+/);
+        if (parts.length >= 4 && parts.every((p) => /^\d+$/.test(p))) {
+          const parsed = describeGuitarTuning(parts.map(Number));
+          if (parsed) miscTuning = parsed.tuning;
+        } else {
+          miscTuning = value;
+        }
+      } else if ((name === "capo" || name === "capo-fret" || name === "guitar-capo") && capo === 0) {
+        const parsedCapo = Number(value);
+        if (Number.isFinite(parsedCapo) && parsedCapo > 0) capo = Math.round(parsedCapo);
+      }
+    }
+  }
+
+  if (tuningMidis.length > 0) {
+    const described = describeGuitarTuning(tuningMidis, tuningSpelled);
+    if (described) return { tuning: described.tuning, capo, isStandardTuning: described.isStandardTuning };
+  }
+  if (miscTuning !== undefined) {
+    return {
+      tuning: miscTuning,
+      capo,
+      isStandardTuning: miscTuning.toLowerCase() === "standard",
+    };
+  }
+  return { capo, isStandardTuning: true };
 }
 
 /** String and fret for notes the file didn't finger: low on the neck, close to the last one. */

@@ -186,4 +186,22 @@ describe("MusicXML interpreted for practice", () => {
     expect(await loadTuneFile(file)).toEqual({ name: "example", xml });
   });
 
+  it("reads staff-details tuning and capo, and falls back to identification miscellaneous fields", () => {
+    const withStaffDetails = score(
+      `<measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time><staff-details><staff-lines>6</staff-lines><staff-tuning line="1"><tuning-step>D</tuning-step><tuning-octave>2</tuning-octave></staff-tuning><staff-tuning line="2"><tuning-step>A</tuning-step><tuning-octave>2</tuning-octave></staff-tuning><staff-tuning line="3"><tuning-step>D</tuning-step><tuning-octave>3</tuning-octave></staff-tuning><staff-tuning line="4"><tuning-step>G</tuning-step><tuning-octave>3</tuning-octave></staff-tuning><staff-tuning line="5"><tuning-step>B</tuning-step><tuning-octave>3</tuning-octave></staff-tuning><staff-tuning line="6"><tuning-step>E</tuning-step><tuning-octave>4</tuning-octave></staff-tuning><capo>2</capo></staff-details></attributes>${note("D", 4)}</measure>`,
+    );
+    const parsedStaff = parseMusicXml(withStaffDetails);
+    expect(parsedStaff.source?.tuning).toBe("Drop D");
+    expect(parsedStaff.source?.capo).toBe(2);
+    expect(parsedStaff.source?.isStandardTuning).toBe(false);
+    expect(parsedStaff.source?.warnings).toContain("Tuning: Drop D (Capo 2)");
+
+    const withMisc = `<score-partwise><work><work-title>Misc</work-title></work><identification><miscellaneous><miscellaneous-field name="tuning">DADGAD</miscellaneous-field><miscellaneous-field name="capo">4</miscellaneous-field></miscellaneous></identification><part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list><part id="P1"><measure number="1">${attributes}${note("D", 4)}</measure></part></score-partwise>`;
+    const parsedMisc = parseMusicXml(withMisc);
+    expect(parsedMisc.source?.tuning).toBe("DADGAD");
+    expect(parsedMisc.source?.capo).toBe(4);
+    expect(parsedMisc.source?.isStandardTuning).toBe(false);
+    expect(parsedMisc.source?.warnings).toContain("Tuning: DADGAD (Capo 4)");
+  });
+
 });

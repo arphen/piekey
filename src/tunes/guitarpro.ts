@@ -1,6 +1,8 @@
 // Browser-native Guitar Pro 7/8 (.gp / Content/score.gpif XML) to part-wise MusicXML 3.1 converter.
 // Keeps the rest of the app (parsing, IndexedDB, sync journal, backups, fingerprints) unified on MusicXML.
 
+import { nameVoicing } from "./chordName";
+
 const DIV = 96; // quarter note divisions: exact for 16ths, 32nds, dots, triplets (3/2) and sextuplets (6/4)
 
 const VALUE_DIVS: Record<string, { divs: number; type: string }> = {
@@ -21,6 +23,33 @@ const FLAT_SPELL: [string, number][] = [
   ["C", 0], ["D", -1], ["D", 0], ["E", -1], ["E", 0], ["F", 0],
   ["G", -1], ["G", 0], ["A", -1], ["A", 0], ["B", -1], ["B", 0],
 ];
+
+const TUNING_PC_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+
+const COMMON_TUNINGS: ReadonlyMap<string, { name: string; standard?: boolean; flat?: boolean }> = new Map([
+  ["40,45,50,55,59,64", { name: "Standard", standard: true }],
+  ["38,45,50,55,59,64", { name: "Drop D" }],
+  ["39,44,49,54,58,63", { name: "Eb Standard", flat: true }],
+  ["38,43,48,53,57,62", { name: "D Standard" }],
+  ["36,41,46,51,55,60", { name: "C Standard", flat: true }],
+  ["37,44,49,54,58,63", { name: "Drop Db", flat: true }],
+  ["36,43,48,53,57,62", { name: "Drop C" }],
+  ["38,43,50,55,59,62", { name: "Open G" }],
+  ["38,45,50,54,57,62", { name: "Open D" }],
+  ["38,45,50,55,57,62", { name: "DADGAD" }],
+]);
+
+/** Describe a guitar tuning from low-to-high MIDI pitches (and optional pre-spelled pitch names). */
+export function describeGuitarTuning(
+  pitches: number[],
+  spelledNames?: string[],
+): { tuning: string; isStandardTuning: boolean } | null {
+  if (!pitches.length) return null;
+  const known = COMMON_TUNINGS.get(pitches.join(","));
+  if (known) return { tuning: known.name, isStandardTuning: Boolean(known.standard) };
+  const names = pitches.map((midi, idx) => spelledNames?.[idx] ?? TUNING_PC_NAMES[((midi % 12) + 12) % 12]);
+  return { tuning: names.join(" "), isStandardTuning: false };
+}
 
 const GUITAR_TYPES = new Set(["steelGuitar", "nylonGuitar", "electricGuitar", "acousticGuitar", "twelveStringGuitar"]);
 const VOCAL_TYPES = new Set(["voice", "vocal", "choir"]);
@@ -173,12 +202,64 @@ interface ParsedTrack {
   isVocal: boolean;
   isDrum: boolean;
   stringCount: number;
+  tuningPitches: number[];
+  capo: number;
   diagrams: Map<string, string>;
   noteBeats: number;
   polyBeats: number;
   firstBar: number;
   lyricOffset: number;
   lyricTokens: string[];
+}
+
+function extractCapo(trackEl: Element): number {
+  for (const prop of [...trackEl.getElementsByTagName("Property")]) {
+    const pname = prop.getAttribute("name");
+    if (pname !== "CapoFret" && pname !== "Capo") continue;
+    const raw = childText(prop, "Fret") || childText(prop, "Number") || clean(prop.textContent);
+    if (!raw) continue;
+    const val = Number(raw);
+    if (Number.isFinite(val) && val > 0) return Math.round(val);
+  }
+  for (const capoEl of [...trackEl.getElementsByTagName("Capo")]) {
+    const raw = childText(capoEl, "Fret") || clean(capoEl.textContent);
+    if (!raw) continue;
+    const val = Number(raw);
+    if (Number.isFinite(val) && val > 0) return Math.round(val);
+  }
+  return 0;
+}
+
+const STANDARD_GUITAR_TUNING = [40, 45, 50, 55, 59, 64];
+
+function resolveGpNote(
+  n: Element,
+  track: Pick<ParsedTrack, "tuningPitches" | "capo" | "isGuitar">,
+): { midi: number; gpStr: number; gpFret: number; tieStart: boolean; tieStop: boolean } | null {
+  const midiProp = propOf(n, "Midi");
+  const midiText = childText(midiProp, "Number");
+  let midi = midiText !== "" ? Number(midiText) : NaN;
+  const strProp = propOf(n, "String");
+  const fretProp = propOf(n, "Fret");
+  const strText = childText(strProp, "String");
+  const fretText = childText(fretProp, "Fret");
+  const gpStr = strText !== "" ? Number(strText) : NaN;
+  const gpFret = fretText !== "" ? Number(fretText) : NaN;
+  if (!Number.isFinite(midi) && Number.isFinite(gpStr) && Number.isFinite(gpFret) && gpStr >= 0 && gpFret >= 0) {
+    const openPitches = track.tuningPitches.length
+      ? track.tuningPitches
+      : track.isGuitar
+        ? STANDARD_GUITAR_TUNING
+        : [];
+    if (gpStr < openPitches.length) {
+      midi = openPitches[gpStr] + gpFret + track.capo;
+    }
+  }
+  if (!Number.isFinite(midi)) return null;
+  const tieEl = child(n, "Tie");
+  const tieStart = tieEl?.getAttribute("origin") === "true";
+  const tieStop = tieEl?.getAttribute("destination") === "true";
+  return { midi, gpStr, gpFret, tieStart, tieStop };
 }
 
 /** Convert Guitar Pro 7/8 Content/score.gpif XML into part-wise MusicXML 3.1. */
@@ -242,7 +323,12 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
     const name = childText(t, "Name") || `Track ${index + 1}`;
     const instType = childText(child(t, "InstrumentSet"), "Type");
     const tuningEl = [...t.getElementsByTagName("Property")].find((p) => p.getAttribute("name") === "Tuning");
-    const tuningPitches = clean(child(tuningEl ?? null, "Pitches")?.textContent).split(/\s+/).filter(Boolean).map(Number);
+    const tuningPitches = clean(child(tuningEl ?? null, "Pitches")?.textContent)
+      .split(/\s+/)
+      .filter(Boolean)
+      .map(Number)
+      .filter((n) => Number.isFinite(n));
+    const capo = extractCapo(t);
     const isDrum = instType === "drumKit" || (tuningPitches.length > 0 && tuningPitches.every((p) => p === 0));
     const isVocal = !isDrum && (VOCAL_TYPES.has(instType) || VOCAL_NAME.test(name));
     const isGuitar = !isDrum && !isVocal && (GUITAR_TYPES.has(instType) || (/guitar/i.test(name) && !/bass/i.test(name)));
@@ -302,6 +388,8 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
       isVocal,
       isDrum,
       stringCount: tuningPitches.length || 6,
+      tuningPitches,
+      capo,
       diagrams,
       noteBeats,
       polyBeats,
@@ -340,6 +428,61 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
         pos += r.divs;
       }
     });
+  }
+
+  // Fallback chord inference from polyphonic guitar tracks when no explicit chord diagrams exist
+  if (songChords.size === 0) {
+    const chordTracks = allTracks
+      .filter((t) => t.isGuitar && !t.isDrum && t.polyBeats > 0)
+      .sort((a, b) => b.polyBeats - a.polyBeats);
+    if (chordTracks.length > 0) {
+      let currentFifths = 0;
+      let lastInferred = "";
+      masterBars.forEach((mb, mi) => {
+        const keyEl = child(mb, "Key");
+        if (keyEl) {
+          const accText = childText(keyEl, "AccidentalCount");
+          if (accText !== "") currentFifths = Number(accText) || 0;
+        }
+        const barIds = clean(childText(mb, "Bars")).split(/\s+/);
+        for (const track of chordTracks) {
+          const bar = barsById.get(barIds[track.index]);
+          if (!bar) continue;
+          const vid = clean(childText(bar, "Voices")).split(/\s+/).find((v) => v && v !== "-1");
+          const voice = vid ? voicesById.get(vid) : undefined;
+          if (!voice) continue;
+          let pos = 0;
+          let trackPlayedPoly = false;
+          for (const bid of clean(childText(voice, "Beats")).split(/\s+/)) {
+            const beat = beatsById.get(bid);
+            if (!beat) continue;
+            const rRef = child(beat, "Rhythm")?.getAttribute("ref") ?? "";
+            const r = rhythmsById.get(rRef) ?? { divs: DIV, type: "quarter", dots: 0 };
+            const noteIds = clean(childText(beat, "Notes")).split(/\s+/).filter(Boolean);
+            if (noteIds.length >= 3) {
+              const midis = noteIds
+                .map((nid) => notesById.get(nid))
+                .filter((n): n is Element => Boolean(n))
+                .map((n) => resolveGpNote(n, track)?.midi)
+                .filter((m): m is number => m !== undefined);
+              const distinctMidis = [...new Set(midis)];
+              if (distinctMidis.length >= 3) {
+                trackPlayedPoly = true;
+                const cname = nameVoicing(distinctMidis, currentFifths < 0);
+                if (cname && cname !== lastInferred) {
+                  lastInferred = cname;
+                  let atBar = songChords.get(mi);
+                  if (!atBar) songChords.set(mi, (atBar = new Map()));
+                  if (!atBar.has(pos)) atBar.set(pos, cname);
+                }
+              }
+            }
+            pos += r.divs;
+          }
+          if (trackPlayedPoly) break;
+        }
+      });
+    }
   }
 
   // Keep pitched, non-empty tracks; sort Guitars -> Vocals -> Other
@@ -409,6 +552,24 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
           prevTime = timeStr;
         }
         if (mi === 0) out.push("<clef><sign>G</sign><line>2</line></clef>");
+        if (mi === 0 && (track.tuningPitches.length > 0 || track.capo > 0)) {
+          const tuningInfo = COMMON_TUNINGS.get(track.tuningPitches.join(","));
+          const tuningSpell = tuningInfo?.flat || fifths < 0 ? FLAT_SPELL : SHARP_SPELL;
+          out.push("<staff-details>");
+          if (track.tuningPitches.length > 0) {
+            out.push(`<staff-lines>${track.tuningPitches.length}</staff-lines>`);
+            track.tuningPitches.forEach((midi, lineIdx) => {
+              const [step, alter] = tuningSpell[((midi % 12) + 12) % 12];
+              const octave = Math.floor(midi / 12) - 1;
+              const alterTag = alter ? `<tuning-alter>${alter}</tuning-alter>` : "";
+              out.push(
+                `<staff-tuning line="${lineIdx + 1}"><tuning-step>${step}</tuning-step>${alterTag}<tuning-octave>${octave}</tuning-octave></staff-tuning>`,
+              );
+            });
+          }
+          if (track.capo > 0) out.push(`<capo>${track.capo}</capo>`);
+          out.push("</staff-details>");
+        }
         out.push("</attributes>");
       }
 
@@ -464,19 +625,7 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
           const resolvedNotes = noteIds
             .map((nid) => notesById.get(nid))
             .filter((n): n is Element => Boolean(n))
-            .map((n) => {
-              const midiProp = propOf(n, "Midi");
-              const midi = Number(childText(midiProp, "Number"));
-              if (!Number.isFinite(midi)) return null;
-              const strProp = propOf(n, "String");
-              const fretProp = propOf(n, "Fret");
-              const gpStr = strProp ? Number(childText(strProp, "String")) : NaN;
-              const gpFret = fretProp ? Number(childText(fretProp, "Fret")) : NaN;
-              const tieEl = child(n, "Tie");
-              const tieStart = tieEl?.getAttribute("origin") === "true";
-              const tieStop = tieEl?.getAttribute("destination") === "true";
-              return { midi, gpStr, gpFret, tieStart, tieStop };
-            })
+            .map((n) => resolveGpNote(n, track))
             .filter((n): n is NonNullable<typeof n> => n !== null);
 
           const dotsXml = "<dot/>".repeat(r.dots);
