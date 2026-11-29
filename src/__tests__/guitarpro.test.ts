@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { gpifToMusicXml } from "../tunes/guitarpro";
+import { gpifToMusicXml, inferKeyFromChords } from "../tunes/guitarpro";
 import { parseMusicXml } from "../tunes/musicxml";
 import { buildTimeline } from "../tunes/order";
 import { buildDeck } from "../song/deck";
@@ -372,5 +372,80 @@ describe("gpifToMusicXml", () => {
     expect(explicitSheet.bars[0].chordSymbols).toEqual([]);
     expect(explicitSheet.bars[1].chordSymbols).toEqual(["Dm7"]);
     expect(explicitSheet.bars[1].chordBeats).toEqual([0]);
+  });
+
+  it("infers key signature from chords on default-C GP files, respells flats, and auto-fits octave-high non-guitar tracks", () => {
+    expect(inferKeyFromChords(["Dm", "Gm", "A#", "A", "Dm"])).toEqual({ fifths: -1, mode: "minor" });
+    expect(inferKeyFromChords(["E", "B", "A", "E"])).toEqual({ fifths: 4, mode: "major" });
+    expect(inferKeyFromChords(["Am", "E/G#", "C/G", "D/F#", "Fmaj7", "G", "Am"])).toEqual({ fifths: 0, mode: "minor" });
+
+    const gpif = `<?xml version="1.0" encoding="utf-8"?>
+<GPIF>
+  <Score><Title>Back to Black</Title><Artist>Amy Winehouse</Artist></Score>
+  <Tracks>
+    <Track id="0">
+      <Name>Electric Guitar</Name>
+      <InstrumentSet><Type>electricGuitar</Type></InstrumentSet>
+      <Properties>
+        <Property name="Tuning"><Pitches>40 45 50 55 59 64</Pitches></Property>
+        <Property name="DiagramCollection"><Items>
+          <Item id="0" name="Dm"/><Item id="1" name="Gm"/><Item id="2" name="A#"/><Item id="3" name="A"/>
+        </Items></Property>
+      </Properties>
+    </Track>
+    <Track id="1">
+      <Name>Vocals</Name>
+      <InstrumentSet><Type>leadSynthesizer</Type></InstrumentSet>
+      <Properties><Property name="Tuning"><Pitches>40 45 50 55 59 64</Pitches></Property></Properties>
+    </Track>
+  </Tracks>
+  <MasterBars>
+    <MasterBar><Key><AccidentalCount>0</AccidentalCount><Mode>Major</Mode></Key><Time>4/4</Time><Bars>0 4</Bars></MasterBar>
+    <MasterBar><Key><AccidentalCount>0</AccidentalCount><Mode>Major</Mode></Key><Time>4/4</Time><Bars>1 5</Bars></MasterBar>
+    <MasterBar><Key><AccidentalCount>0</AccidentalCount><Mode>Major</Mode></Key><Time>4/4</Time><Bars>2 6</Bars></MasterBar>
+    <MasterBar><Key><AccidentalCount>0</AccidentalCount><Mode>Major</Mode></Key><Time>4/4</Time><Bars>3 7</Bars></MasterBar>
+  </MasterBars>
+  <Bars>
+    <Bar id="0"><Voices>0 -1</Voices></Bar><Bar id="1"><Voices>1 -1</Voices></Bar>
+    <Bar id="2"><Voices>2 -1</Voices></Bar><Bar id="3"><Voices>3 -1</Voices></Bar>
+    <Bar id="4"><Voices>4 -1</Voices></Bar><Bar id="5"><Voices>5 -1</Voices></Bar>
+    <Bar id="6"><Voices>6 -1</Voices></Bar><Bar id="7"><Voices>7 -1</Voices></Bar>
+  </Bars>
+  <Voices>
+    <Voice id="0"><Beats>0</Beats></Voice><Voice id="1"><Beats>1</Beats></Voice>
+    <Voice id="2"><Beats>2</Beats></Voice><Voice id="3"><Beats>3</Beats></Voice>
+    <Voice id="4"><Beats>4</Beats></Voice><Voice id="5"><Beats>5</Beats></Voice>
+    <Voice id="6"><Beats>6</Beats></Voice><Voice id="7"><Beats>7</Beats></Voice>
+  </Voices>
+  <Beats>
+    <Beat id="0"><Rhythm ref="0"/><Chord>0</Chord><Notes>0</Notes></Beat>
+    <Beat id="1"><Rhythm ref="0"/><Chord>1</Chord><Notes>0</Notes></Beat>
+    <Beat id="2"><Rhythm ref="0"/><Chord>2</Chord><Notes>0</Notes></Beat>
+    <Beat id="3"><Rhythm ref="0"/><Chord>3</Chord><Notes>0</Notes></Beat>
+    <Beat id="4"><Rhythm ref="0"/><Notes>10</Notes></Beat>
+    <Beat id="5"><Rhythm ref="0"/><Notes>11</Notes></Beat>
+    <Beat id="6"><Rhythm ref="0"/><Notes>12</Notes></Beat>
+    <Beat id="7"><Rhythm ref="0"/><Notes>10</Notes></Beat>
+  </Beats>
+  <Notes>
+    <!-- Guitar note stays at exact sounding pitch (D4 = 62) -->
+    <Note id="0"><Properties><Property name="Midi"><Number>62</Number></Property><Property name="String"><Number>4</Number></Property><Property name="Fret"><Fret>3</Fret></Property></Properties></Note>
+    <!-- Vocals tabbed an octave high: D5(74), G5(79), G4(67) -->
+    <Note id="10"><Properties><Property name="Midi"><Number>74</Number></Property></Properties></Note>
+    <Note id="11"><Properties><Property name="Midi"><Number>79</Number></Property></Properties></Note>
+    <Note id="12"><Properties><Property name="Midi"><Number>67</Number></Property></Properties></Note>
+  </Notes>
+  <Rhythms><Rhythm id="0"><NoteValue>Whole</NoteValue></Rhythm></Rhythms>
+</GPIF>`;
+
+    const xml = gpifToMusicXml(gpif);
+    const guitar = parseMusicXml(xml);
+    expect(guitar.keySignature).toBe("Dm");
+    expect(guitar.bars.map((b) => b.chordSymbols[0])).toEqual(["Dm", "Gm", "Bb", "A"]);
+    expect(guitar.bars[0].notes[0].midi).toBe(62);
+
+    // Non-guitar Vocals track auto-shifted -12 from G4-G5 (67-79) down to G3-G4 (55-67)
+    const vocals = parseMusicXml(xml, "Back to Black", { partId: "P2" });
+    expect(vocals.source?.range).toEqual([55, 67]);
   });
 });

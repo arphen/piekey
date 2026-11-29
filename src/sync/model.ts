@@ -71,7 +71,8 @@ export function parseValue(raw: string | null): unknown {
 export function validTune(value: unknown): value is TuneEntry {
   return isRecord(value) && typeof value.id === "string" && value.id.length > 0 && value.id.length <= 512
     && typeof value.name === "string" && typeof value.xml === "string" && value.xml.length <= 20 * 1024 * 1024
-    && (value.partId === undefined || typeof value.partId === "string") && (value.voice === undefined || typeof value.voice === "string");
+    && (value.partId === undefined || typeof value.partId === "string") && (value.voice === undefined || typeof value.voice === "string")
+    && (value.octaveShift === undefined || (typeof value.octaveShift === "number" && Number.isInteger(value.octaveShift) && value.octaveShift >= -2 && value.octaveShift <= 2));
 }
 
 function safeJson(value: unknown, depth = 0): boolean {

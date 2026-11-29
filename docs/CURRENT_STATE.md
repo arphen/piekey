@@ -78,9 +78,10 @@ cleanup and late-start cancellation have mounted coverage; physical audio remain
 
 ## Songsterr & Spotify repertoire scaling (2026-11-29)
 
-- **Smarter Guitar Pro (`.gp`) tuning, capo & chord inference (`src/tunes/guitarpro.ts`, `src/tunes/musicxml.ts`)**:
+- **Smarter Guitar Pro (`.gp`) tuning, capo, key inference, chord inference & octave control (`src/tunes/guitarpro.ts`, `src/tunes/musicxml.ts`, `src/tunes/library.ts`, `src/components/TuneView.tsx`)**:
   - Extracts track guitar tunings (Standard, Drop D, Eb/D/C Standard, Drop Db/C, Open G/D, DADGAD, or custom note lists) and capo frets into MusicXML `<staff-details>` / `<staff-tuning>` / `<capo>`, exposed on `LeadSheet.source` (`tuning`, `capo`, `isStandardTuning`) with non-standard/capo warnings; fixes fallback GP note MIDI resolution when `<Property name="Midi">` is absent.
   - When a `.gp` score has no explicit `DiagramCollection` chord symbols, infers deduplicated `<harmony>` symbols from polyphonic strummed guitar tracks via `nameVoicing`.
+  - When a `.gp` score leaves every measure at the default unset 0-accidental Major key signature, infers the key signature from its chords (`inferKeyFromChords`) and re-spells sharp chords to flats in flat keys (e.g. `A#` → `Bb` in `Dm`). Automatically shifts non-guitar tracks tabbed far above guitar/vocal range (e.g. `G4–G5` vocals) down 1 octave while keeping guitar tracks untouched, and adds a persisted per-song **Octave** selector (`−1 oct` / `As written` / `+1 oct`, `TuneEntry.octaveShift`) in `TuneView`.
 - **Local-first Spotify Exportify Repertoire, Wishlist & Collection Tags (`src/tunes/repertoire.ts`, `src/components/SpotifyRepertoirePanel.tsx`, `src/ear/library.ts`, `src/sync/model.ts`, `src/tunes/backup.ts`)**:
   - Synced & backed-up store (`guitar-repertoire-v1`, bounded & validated) for Exportify `.csv`/`.zip` playlist imports with smart electronic/techno auto-deselect preview, fuzzy Songsterr/library matching, 1-click Songsterr search & Spotify listen links, custom song tags/collections, and dynamic prioritization of user repertoire tracks in `ear/library.ts`.
 - **Dense-library Home tree scaling, Catalog caching & Section Jumps (`src/overview/homeTree.ts`, `src/components/OverviewView.tsx`, `src/overview/useSongSummaries.ts`, `src/tunes/catalog.ts`, `src/components/LibraryGrid.tsx`, `src/components/TuneView.tsx`)**:

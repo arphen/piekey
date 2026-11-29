@@ -60,7 +60,7 @@ export function useSongSummaries(revision = 0): SongSummaries {
 
       for (const entry of entries) {
         try {
-          const stamp = `${stampOf(entry.id, entry.name, entry.xml)}:${entry.partId ?? ""}:${entry.voice ?? ""}`;
+          const stamp = `${stampOf(entry.id, entry.name, entry.xml)}:${entry.partId ?? ""}:${entry.voice ?? ""}:${entry.octaveShift ?? 0}`;
           let cached = cache.get(entry.id);
           if (!cached || cached.stamp !== stamp) {
             const sheet = parseTuneEntry(entry);

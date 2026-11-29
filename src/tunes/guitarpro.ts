@@ -1,6 +1,8 @@
 // Browser-native Guitar Pro 7/8 (.gp / Content/score.gpif XML) to part-wise MusicXML 3.1 converter.
 // Keeps the rest of the app (parsing, IndexedDB, sync journal, backups, fingerprints) unified on MusicXML.
 
+import { mod } from "../musicTheory";
+import { parseChord } from "../song/harmony";
 import { nameVoicing } from "./chordName";
 
 const DIV = 96; // quarter note divisions: exact for 16ths, 32nds, dots, triplets (3/2) and sextuplets (6/4)
@@ -53,7 +55,10 @@ export function describeGuitarTuning(
 
 const GUITAR_TYPES = new Set(["steelGuitar", "nylonGuitar", "electricGuitar", "acousticGuitar", "twelveStringGuitar"]);
 const VOCAL_TYPES = new Set(["voice", "vocal", "choir"]);
-const VOCAL_NAME = /\b(vocal|vocals|voice|sing|lyric|vox)\b/i;
+const VOCAL_NAME = /\b(vocal|vocals|voice|sing|singer|lyric|lyrics|vox|voz|coro|canto|gesang|stimme|chant)\b/i;
+const LEAD_NAME = /\b(lead|solo|melody|lider|líder)\b/i;
+const BACKING_VOCAL_NAME = /\b(backing|coro|harmony|choir)\b/i;
+const BASS_NAME = /\b(bass|bajo)\b/i;
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -139,14 +144,15 @@ function parseChordName(raw: string): { rootStep: string; rootAlter: number; kin
   };
 }
 
-function harmonyXml(name: string): string {
+function harmonyXml(name: string, offsetDivs = 0): string {
   const parsed = parseChordName(name);
   if (!parsed) return "";
   const rootAlter = parsed.rootAlter ? `<root-alter>${parsed.rootAlter}</root-alter>` : "";
   const bass = parsed.bassStep
     ? `<bass><bass-step>${parsed.bassStep}</bass-step>${parsed.bassAlter ? `<bass-alter>${parsed.bassAlter}</bass-alter>` : ""}</bass>`
     : "";
-  return `<harmony><root><root-step>${parsed.rootStep}</root-step>${rootAlter}</root><kind>${parsed.kind}</kind>${bass}</harmony>`;
+  const offset = offsetDivs > 0 ? `<offset>${Math.round(offsetDivs)}</offset>` : "";
+  return `<harmony><root><root-step>${parsed.rootStep}</root-step>${rootAlter}</root><kind>${parsed.kind}</kind>${bass}${offset}</harmony>`;
 }
 
 interface RhythmInfo {
@@ -204,6 +210,8 @@ interface ParsedTrack {
   stringCount: number;
   tuningPitches: number[];
   capo: number;
+  /** Octave adjustment (-12) applied to non-guitar tracks tabbed way above normal guitar/vocal range. */
+  octaveShift: number;
   diagrams: Map<string, string>;
   noteBeats: number;
   polyBeats: number;
@@ -260,6 +268,104 @@ function resolveGpNote(
   const tieStart = tieEl?.getAttribute("origin") === "true";
   const tieStop = tieEl?.getAttribute("destination") === "true";
   return { midi, gpStr, gpFret, tieStart, tieStop };
+}
+
+const MAJOR_FIFTHS: Record<number, number> = {
+  0: 0, 7: 1, 2: 2, 9: 3, 4: 4, 11: 5, 6: 6,
+  5: -1, 10: -2, 3: -3, 8: -4, 1: -5,
+};
+const MAJOR_DIATONIC = new Set([0, 2, 4, 5, 7, 9, 11]);
+const MINOR_DIATONIC = new Set([0, 2, 3, 5, 7, 8, 10]);
+
+/**
+ * Infer a song's key signature from its chord progression when a Guitar Pro file leaves every
+ * measure at the default unset 0-accidental C major header.
+ */
+export function inferKeyFromChords(chordNames: readonly string[]): { fifths: number; mode: "major" | "minor" } | null {
+  const chords = chordNames
+    .map((name) => parseChord(name))
+    .filter((c): c is NonNullable<typeof c> => c !== null);
+  if (chords.length < 2) return null;
+
+  const first = chords[0];
+  const last = chords[chords.length - 1];
+  let best: { tonic: number; mode: "major" | "minor"; fifths: number; score: number } | null = null;
+
+  for (let tonic = 0; tonic < 12; tonic++) {
+    for (const mode of ["major", "minor"] as const) {
+      const scale = mode === "major" ? MAJOR_DIATONIC : MINOR_DIATONIC;
+      const tonicKind = mode === "major" ? "maj" : "min";
+      const relMajor = mode === "minor" ? mod(tonic + 3) : tonic;
+      const fifths = MAJOR_FIFTHS[relMajor] ?? 0;
+      let score = 0;
+
+      for (let i = 0; i < chords.length; i++) {
+        const c = chords[i];
+        const relRoot = mod(c.root - tonic);
+        const relPcs = c.pcs.map((pc) => mod(pc - tonic));
+        const isDiatonic = relPcs.every((pc) => scale.has(pc));
+        const isHarmonicMinorV = mode === "minor" && relRoot === 7 && (c.kind === "maj" || c.kind === "dom");
+        const isHarmonicMinorVii = mode === "minor" && relRoot === 11 && c.kind === "dim";
+        const isDorianIV = mode === "minor" && relRoot === 5 && c.kind === "maj";
+
+        if (isDiatonic || isHarmonicMinorV || isHarmonicMinorVii) {
+          score += 2;
+        } else if (isDorianIV) {
+          score += 0.5;
+        } else {
+          score -= 1.5;
+        }
+
+        if (relRoot === 0 && c.kind === tonicKind) {
+          score += 1.5;
+        }
+
+        // V -> I / i resolution separates relative major & minor cleanly (e.g. A -> Dm, E -> Am, G7 -> C)
+        if (relRoot === 7 && (c.kind === "maj" || c.kind === "dom")) {
+          const next = chords[i + 1];
+          if (next && mod(next.root - tonic) === 0 && next.kind === tonicKind) {
+            score += 2.2;
+          }
+        }
+      }
+
+      if (mod(first.root - tonic) === 0 && first.kind === tonicKind) score += 3.5;
+      if (mod(last.root - tonic) === 0 && last.kind === tonicKind) score += 3.0;
+      // Mild tie-breaker toward simpler key signatures when two keys tie
+      score -= Math.abs(fifths) * 0.05;
+
+      if (!best || score > best.score) {
+        best = { tonic, mode, fifths, score };
+      }
+    }
+  }
+
+  return best && best.score > 0 ? { fifths: best.fifths, mode: best.mode } : null;
+}
+
+/** Re-spell a sharp root/bass chord symbol with flats when a flat key is inferred (e.g. A# -> Bb in Dm). */
+const SHARP_TO_FLAT_ROOT: Record<string, string> = {
+  "C#": "Db",
+  "D#": "Eb",
+  "F#": "Gb",
+  "G#": "Ab",
+  "A#": "Bb",
+};
+function respellChordFlats(name: string): string {
+  return name.replace(/(^|\/)([ACDFG]#)/g, (_, pre: string, sharp: string) => `${pre}${SHARP_TO_FLAT_ROOT[sharp] ?? sharp}`);
+}
+
+/** Shift non-guitar tracks down 1 octave when tabbed far above guitar/vocal range (e.g. G4-G5 vocals). */
+function computeNonGuitarOctaveShift(midis: number[]): number {
+  if (!midis.length) return 0;
+  const sorted = [...midis].sort((a, b) => a - b);
+  const min = sorted[0];
+  const max = sorted[sorted.length - 1];
+  const median = sorted[Math.floor(sorted.length / 2)];
+  if ((min >= 64 && max >= 76) || (median >= 72 && min - 12 >= 40)) {
+    return -12;
+  }
+  return 0;
 }
 
 /** Convert Guitar Pro 7/8 Content/score.gpif XML into part-wise MusicXML 3.1. */
@@ -330,8 +436,8 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
       .filter((n) => Number.isFinite(n));
     const capo = extractCapo(t);
     const isDrum = instType === "drumKit" || (tuningPitches.length > 0 && tuningPitches.every((p) => p === 0));
-    const isVocal = !isDrum && (VOCAL_TYPES.has(instType) || VOCAL_NAME.test(name));
-    const isGuitar = !isDrum && !isVocal && (GUITAR_TYPES.has(instType) || (/guitar/i.test(name) && !/bass/i.test(name)));
+    const isGuitar = !isDrum && (GUITAR_TYPES.has(instType) || (/\b(guitar|guitarra)\b/i.test(name) && !BASS_NAME.test(name)));
+    const isVocalByMeta = !isDrum && !isGuitar && (VOCAL_TYPES.has(instType) || VOCAL_NAME.test(name));
 
     const diagrams = new Map<string, string>();
     for (const p of [...t.getElementsByTagName("Property")]) {
@@ -361,6 +467,8 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
     let noteBeats = 0;
     let polyBeats = 0;
     let firstBar = Number.POSITIVE_INFINITY;
+    const trackMidis: number[] = [];
+    const trackHint = { tuningPitches, capo, isGuitar };
     masterBars.forEach((mb, mi) => {
       const barIds = clean(childText(mb, "Bars")).split(/\s+/);
       const bar = barsById.get(barIds[index]);
@@ -376,8 +484,19 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
         noteBeats++;
         if (mi < firstBar) firstBar = mi;
         if (nlist.length > 1) polyBeats++;
+        if (!isDrum && !isGuitar) {
+          for (const nid of nlist) {
+            const noteEl = notesById.get(nid);
+            if (!noteEl) continue;
+            const resolved = resolveGpNote(noteEl, trackHint);
+            if (resolved) trackMidis.push(resolved.midi);
+          }
+        }
       }
     });
+
+    const isVocal = isVocalByMeta || (!isDrum && !isGuitar && lyricTokens.length > 0);
+    const octaveShift = !isDrum && !isGuitar ? computeNonGuitarOctaveShift(trackMidis) : 0;
 
     return {
       index,
@@ -390,6 +509,7 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
       stringCount: tuningPitches.length || 6,
       tuningPitches,
       capo,
+      octaveShift,
       diagrams,
       noteBeats,
       polyBeats,
@@ -431,7 +551,9 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
   }
 
   // Fallback chord inference from polyphonic guitar tracks when no explicit chord diagrams exist
+  let inferredChords = false;
   if (songChords.size === 0) {
+    inferredChords = true;
     const chordTracks = allTracks
       .filter((t) => t.isGuitar && !t.isDrum && t.polyBeats > 0)
       .sort((a, b) => b.polyBeats - a.polyBeats);
@@ -485,11 +607,47 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
     }
   }
 
-  // Keep pitched, non-empty tracks; sort Guitars -> Vocals -> Other
+  // Most Songsterr GP files leave every measure at the default 0-accidental Major key signature.
+  // When that happens and chords exist, infer the real key signature so Library, Home, and flat
+  // spellings (e.g. Bb instead of A# in Dm) match the music.
+  const allDefaultKey = masterBars.every((mb) => {
+    const keyEl = child(mb, "Key");
+    const acc = Number(childText(keyEl, "AccidentalCount") || "0") || 0;
+    const mode = childText(keyEl, "Mode").toLowerCase();
+    return acc === 0 && mode !== "minor";
+  });
+  let inferredKey: { fifths: number; mode: "major" | "minor" } | null = null;
+  if (allDefaultKey && songChords.size > 0) {
+    const orderedChords: string[] = [];
+    for (let mi = 0; mi < masterBars.length; mi++) {
+      const barChords = songChords.get(mi);
+      if (!barChords) continue;
+      for (const [, cname] of [...barChords.entries()].sort((a, b) => a[0] - b[0])) {
+        orderedChords.push(cname);
+      }
+    }
+    inferredKey = inferKeyFromChords(orderedChords);
+    if (inferredKey && inferredKey.fifths < 0) {
+      for (const [, barChords] of songChords) {
+        for (const [pos, cname] of [...barChords.entries()]) {
+          if (inferredChords || /(^|\/)[ACDFG]#/.test(cname)) {
+            barChords.set(pos, respellChordFlats(cname));
+          }
+        }
+      }
+    }
+  }
+
+  // Keep pitched, non-empty tracks; sort Lead/Solo Guitars -> Other Guitars -> Lead Vocals -> Backing Vocals -> Other -> Bass
   const pitched = allTracks
     .filter((t) => !t.isDrum && t.noteBeats > 0)
     .sort((a, b) => {
-      const rank = (t: ParsedTrack) => (t.isGuitar ? 0 : t.isVocal ? 1 : 2);
+      const rank = (t: ParsedTrack) => {
+        if (t.isGuitar) return LEAD_NAME.test(t.name) ? 0 : 1;
+        if (t.isVocal) return BACKING_VOCAL_NAME.test(t.name) ? 3 : 2;
+        if (BASS_NAME.test(t.name) || t.instType.toLowerCase().includes("bass")) return 5;
+        return 4;
+      };
       if (rank(a) !== rank(b)) return rank(a) - rank(b);
       if (a.firstBar !== b.firstBar) return a.firstBar - b.firstBar;
       return b.noteBeats - a.noteBeats;
@@ -534,8 +692,10 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
 
       // Attributes: divisions, key, time, clef
       const keyEl = child(mb, "Key");
-      const fifths = Number(childText(keyEl, "AccidentalCount") || "0") || 0;
-      const mode = childText(keyEl, "Mode").toLowerCase() === "minor" ? "minor" : "major";
+      const rawFifths = Number(childText(keyEl, "AccidentalCount") || "0") || 0;
+      const rawMode = childText(keyEl, "Mode").toLowerCase() === "minor" ? "minor" : "major";
+      const fifths = inferredKey ? inferredKey.fifths : rawFifths;
+      const mode = inferredKey ? inferredKey.mode : rawMode;
       const keySig = `${fifths}:${mode}`;
       const timeStr = childText(mb, "Time") || prevTime || "4/4";
       const [beatsNum, beatType] = timeStr.split("/").map((x) => Number(x) || 4);
@@ -597,8 +757,8 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
 
       if (!beatIds.length) {
         if (barChords) {
-          for (const [pos, cname] of [...barChords.entries()].sort((a, b) => a[0] - b[0])) {
-            if (pos === 0) out.push(harmonyXml(cname));
+          for (const [cpos, cname] of [...barChords.entries()].sort((a, b) => a[0] - b[0])) {
+            out.push(harmonyXml(cname, cpos));
           }
         }
         const barDivs = Math.round((beatsNum * 4 * DIV) / beatType);
@@ -611,12 +771,12 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
           const rRef = child(beat, "Rhythm")?.getAttribute("ref") ?? "";
           const r = rhythmsById.get(rRef) ?? { divs: DIV, type: "quarter", dots: 0 };
 
-          // Emit any chord at or before this beat position
+          // Emit any chord falling before or within this beat's span (using <offset> for mid-note changes)
           if (barChords) {
             for (const [cpos, cname] of [...barChords.entries()].sort((a, b) => a[0] - b[0])) {
-              if (cpos <= pos && !emittedChords.has(cpos)) {
+              if (cpos < pos + r.divs && !emittedChords.has(cpos)) {
                 emittedChords.add(cpos);
-                out.push(harmonyXml(cname));
+                out.push(harmonyXml(cname, Math.max(0, cpos - pos)));
               }
             }
           }
@@ -645,7 +805,7 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
 
             resolvedNotes.forEach((n, ni) => {
               // Written pitch is +12 above sounding MIDI to match ordinary treble-clef guitar MusicXML convention
-              const writtenMidi = n.midi + 12;
+              const writtenMidi = n.midi + track.octaveShift + 12;
               const [step, alter] = spellTable[((writtenMidi % 12) + 12) % 12];
               const octave = Math.floor(writtenMidi / 12) - 1;
               const chordTag = ni > 0 ? "<chord/>" : "";

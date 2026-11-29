@@ -196,7 +196,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/setup.ts` — `InputSetup:2`, `AudioSetup:7`, `currentInputSetup:14`, `currentAudioSetup:15`, `setInputSetup:16`, `setOutputSetup:17`, `sameInputSetup:18`, `sameAudioSetup:20`
 - `src/audio/usePlayer.ts` — `usePlayer:57`
 - `src/audio/useTakePlayback.ts` — `useTakePlayback:23`
-- `src/components/AbyssalWater.tsx` — `WaterScene:8`, `WaterDrive:19`, `publishWaterDrive:44`, `wakeWaterDrive:55`, `hasLiveAbyssalWater:60`, `useLiveAbyssalWater:70`, `AbyssalWater:536`
+- `src/components/AbyssalWater.tsx` — `WaterScene:8`, `WaterDrive:19`, `publishWaterDrive:44`, `wakeWaterDrive:55`, `hasLiveAbyssalWater:60`, `useLiveAbyssalWater:70`, `AbyssalWater:547`
 - `src/components/Calibrate.tsx` — `Calibrate:34`
 - `src/components/CampfireView.tsx` — `CampfireView:21`
 - `src/components/ChordBox.tsx` — `ChordBox:15`
@@ -299,7 +299,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/pool/bus.ts` — `PoolAnchor:8`, `PoolEvent:9`, `PublisherProps:16`, `Publisher:17`, `PoolSink:19`, `PoolBus:24`
 - `src/pool/engine/gl.ts` — `Program:3`, `Target:5`, `Pair:12`, `Format:14`, `formats:16`, `compile:28`, `target:67`, `pair:85`, `complete:91`, `release:96`, `releasePair:102`, `image:109`
 - `src/pool/engine/renderer.ts` — `Tier:9`, `TIERS:10`, `Vec2:17`, `Vec3:18`, `Stone:19`, `Flash:20`, `Vortex:21`, `Swirl:22`, `Emitter:23`, `Ring:24`, `Wound:25`, `Heal:26`, `PoolRect:27`, `ROCK:28`, `CALM:29`, `GLASS:30` (+3 more)
-- `src/pool/engine/shaders.ts` — `VERTEX:14`, `CURL:58`, `FORCES:71`, `DIVERGENCE:131`, `PRESSURE:144`, `GRADIENT:160`, `ADVECT:176`, `HEAT:189`, `MARBLE:214`, `WAVES:228`, `DYE:255`, `PARTICLES:279`, `FLOATER_VERTEX:302`, `FLOATER_FRAGMENT:332`, `BRIGHT:614`, `BLUR:622` (+2 more)
+- `src/pool/engine/shaders.ts` — `VERTEX:14`, `CURL:58`, `FORCES:71`, `DIVERGENCE:131`, `PRESSURE:144`, `GRADIENT:160`, `ADVECT:176`, `HEAT:189`, `MARBLE:214`, `WAVES:228`, `DYE:255`, `PARTICLES:279`, `FLOATER_VERTEX:302`, `FLOATER_FRAGMENT:332`, `BRIGHT:623`, `BLUR:631` (+2 more)
 - `src/pool/golden.ts` — `PHI:3`, `GOLDEN_ANGLE:4`, `FIBONACCI:5`, `PHRASE_WRAP:6`, `phyllotaxis:11`, `spiral:19`, `goldenSpread:26`, `wander:29`, `mulberry32:36`
 - `src/pool/groove.ts` — `GrooveFrame:11`, `GrooveContext:12`, `GrooveOnset:17`, `GrooveState:19`, `createGroove:62`
 - `src/pool/host.ts` — `createHost:51`, `PoolHost:55`
@@ -378,7 +378,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/sync/exchange.ts` — `RecordingDescriptor:12`, `ExchangeProgress:25`, `ExchangeResult:26`, `parseRecordingManifest:36`, `recordingHash:57`, `exchangeState:96`, `createTransferFile:155`, `importTransferFile:168`
 - `src/sync/journal.ts` — `SyncTransaction:4`, `syncableStorageKey:5`, `SyncState:17`, `getSyncState:27`, `subscribeSyncState:28`, `recordStorageChange:169`, `recordLibraryChange:175`, `recordLibraryRemoval:190`, `bootstrapStorage:195`, `bootstrapLibrary:198`, `withSyncSuppressed:202`, `flushSyncJournal:212`, `readSyncJournal:218`, `PracticeTransactionRead:237`, `readPracticeTransactions:242`, `importSyncTransactions:272`
 - `src/sync/merge.ts` — `Projection:281`, `projectTransactions:284`
-- `src/sync/model.ts` — `SyncTransaction:8`, `SyncSnapshot:26`, `SyncConflict:34`, `MergeResult:41`, `syncableStorageKey:51`, `isRecord:55`, `canonical:60`, `parseValue:66`, `validTune:71`, `validAttemptConditions:90`, `validGoalData:167`, `parseSyncSnapshot:222`, `addedRows:254`, `compactValues:266`, `unionTransactions:297`
+- `src/sync/model.ts` — `SyncTransaction:8`, `SyncSnapshot:26`, `SyncConflict:34`, `MergeResult:41`, `syncableStorageKey:51`, `isRecord:55`, `canonical:60`, `parseValue:66`, `validTune:71`, `validAttemptConditions:91`, `validGoalData:168`, `parseSyncSnapshot:223`, `addedRows:255`, `compactValues:267`, `unionTransactions:298`
 - `src/sync/state.ts` — `MergeResult:7`, `SyncConflict:7`, `SyncSnapshot:7`, `SyncTransaction:7`, `parseSyncSnapshot:8`, `flushSyncJournal:9`, `getSyncState:9`, `subscribeSyncState:9`, `initializeSyncJournal:15`, `captureSnapshot:29`, `mergeSnapshot:94`
 - `src/sync/sync.css`
 - `src/sync/transport.ts` — `PairedDevice:3`, `PairInvite:10`, `SyncConnection:18`, `SyncTransportOptions:29`, `SyncTransport:42`, `syncNetworkConfig:51`, `encodePairInvite:149`, `decodePairInvite:153`, `createSyncTransport:458`
@@ -398,18 +398,18 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/tunes/backup.ts` — `PracticeBackup:13`, `createBackup:83`, `parseBackup:99`, `restoreBackup:151`
 - `src/tunes/campfire.css`
 - `src/tunes/campfire.ts` — `CampfireBar:7`, `CampfireSection:16`, `CampfireChord:22`, `CampfireSheet:27`, `transposeKey:49`, `transposeChord:62`, `buildCampfireSheet:78`
-- `src/tunes/catalog.ts` — `LibraryFilter:9`, `CatalogFilter:10`, `LibrarySort:11`, `CatalogSong:13`, `buildCatalog:141`, `filterCatalog:196`
+- `src/tunes/catalog.ts` — `LibraryFilter:9`, `CatalogFilter:10`, `LibrarySort:11`, `CatalogSong:13`, `buildCatalog:142`, `filterCatalog:197`
 - `src/tunes/chordName.ts` — `nameVoicing:31`
 - `src/tunes/database.ts` — `writeTuneXml:17`, `readTuneXml:31`
 - `src/tunes/demos.ts` — `DemoStudy:5`, `DemoTune:18`, `BLUE_HOUR_ENTRY:26`, `DEMO_TUNES:33`, `getDemoStudy:65`
 - `src/tunes/demos/blue-hour.musicxml`
 - `src/tunes/flow.ts` — `FlowBar:10`, `FlowSection:20`, `Flow:30`, `flowOf:85`
-- `src/tunes/guitarpro.ts` — `describeGuitarTuning:43`, `gpifToMusicXml:266`
+- `src/tunes/guitarpro.ts` — `describeGuitarTuning:45`, `inferKeyFromChords:284`, `gpifToMusicXml:372`
 - `src/tunes/learn.ts` — `StepKind:15`, `Step:17`, `buildPlan:65`, `melodyOverChords:228`, `chordLandings:251`
 - `src/tunes/library.css`
-- `src/tunes/library.ts` — `TuneEntry:9`, `LibraryIssue:22`, `LARGE_TUNE_CHARS:32`, `getLibraryIssues:40`, `subscribeLibraryIssues:41`, `isLibraryBusy:57`, `subscribeLibraryOperations:58`, `withLibraryOperation:64`, `readStored:74`, `writeStored:83`, `loadLibrary:128`, `loadLibraryAsync:136`, `loadCompleteLibraryAsync:164`, `saveLibrary:173`, `removeLibraryEntry:223`, `newTuneId:230` (+5 more)
+- `src/tunes/library.ts` — `TuneEntry:9`, `LibraryIssue:23`, `LARGE_TUNE_CHARS:33`, `getLibraryIssues:41`, `subscribeLibraryIssues:42`, `isLibraryBusy:58`, `subscribeLibraryOperations:59`, `withLibraryOperation:65`, `readStored:75`, `writeStored:84`, `loadLibrary:129`, `loadLibraryAsync:137`, `loadCompleteLibraryAsync:165`, `saveLibrary:174`, `removeLibraryEntry:224`, `newTuneId:231` (+5 more)
 - `src/tunes/musicxml-assets.d.ts`
-- `src/tunes/musicxml.ts` — `CompEvent:12`, `LeadSheet:19`, `MusicXmlOptions:33`, `MusicXmlPart:38`, `MusicXmlSource:45`, `parseMusicXml:288`, `loadTuneFile:716`
+- `src/tunes/musicxml.ts` — `CompEvent:12`, `LeadSheet:19`, `MusicXmlOptions:33`, `MusicXmlPart:40`, `MusicXmlSource:47`, `parseMusicXml:291`, `loadTuneFile:724`
 - `src/tunes/order.ts` — `Slot:8`, `Target:17`, `Voice:30`, `Timeline:36`, `playOrder:48`, `buildTimeline:128`, `slotOfBar:172`, `firstTargetAt:177`, `printedResults:186`
 - `src/tunes/passage.ts` — `PassageRange:5`, `validPassage:7`, `passageOccurrences:13`, `passageLabel:23`, `passageId:33`, `parsePassageId:37`, `passageTimeline:46`
 - `src/tunes/repertoire.ts` — `REPERTOIRE_KEY:5`, `MAX_WISHLIST:6`, `MAX_TUNE_TAGS:7`, `MAX_TAGS_PER_TUNE:8`, `MAX_TUNE_LINKS:9`, `MAX_PLAYLISTS_PER_TRACK:10`, `RepertoireTrack:12`, `RepertoireStore:24`, `EMPTY_REPERTOIRE:31`, `ParsedTrack:38`, `ParsedPlaylist:49`, `PlaylistSuggestion:56`, `ImportResult:61`, `validRepertoireStore:97`, `loadRepertoire:203`, `saveRepertoire:207` (+20 more)

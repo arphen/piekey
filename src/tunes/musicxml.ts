@@ -33,6 +33,8 @@ export interface LeadSheet {
 export interface MusicXmlOptions {
   partId?: string;
   voice?: string;
+  /** Whole-octave transpose applied to melody notes (-2..2, e.g. -1 for octave-high vocal/piano parts). */
+  octaveShift?: number;
 }
 
 export interface MusicXmlPart {
@@ -53,6 +55,7 @@ export interface MusicXmlSource {
   tuning?: string;
   capo?: number;
   isStandardTuning?: boolean;
+  octaveShift?: number;
 }
 
 const STEP_PC: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -324,6 +327,10 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
   let time = "4/4";
   let firstTime: string | null = null;
   let octaveUp = 0;
+  const userOctaveShift =
+    typeof options.octaveShift === "number" && Number.isInteger(options.octaveShift)
+      ? Math.max(-2, Math.min(2, options.octaveShift))
+      : 0;
   let tempo: number | null = null;
   let beatPos = 0;
   let openVolta: { label: string; numbers: number[] } | null = null;
@@ -456,9 +463,9 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
       };
 
       if (!rn.rest && top) {
-        const octave = top.octave + octaveUp;
+        const octave = top.octave + octaveUp + userOctaveShift;
         const acc = accStr(top.alter);
-        note.midi = top.written + 12 * octaveUp - 12;
+        note.midi = top.written + 12 * (octaveUp + userOctaveShift) - 12;
         note.vexKey = `${top.step.toLowerCase()}${acc}/${octave}`;
         const tieToNext =
           kids(el, "tie").some((c) => c.getAttribute("type") === "start") || inNotations("tied").some((c) => c.getAttribute("type") === "start");
@@ -488,7 +495,7 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
 
         const s = num(el, "notations technical string");
         const f = num(el, "notations technical fret");
-        if (s !== null && f !== null && s >= 1 && s <= 6) {
+        if (userOctaveShift === 0 && s !== null && f !== null && s >= 1 && s <= 6) {
           note.string = s - 1;
           note.fret = f;
         } else note.fret = -1; // fingered below
@@ -608,6 +615,7 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
       ...(tuning !== undefined ? { tuning } : {}),
       ...(capo > 0 ? { capo } : {}),
       isStandardTuning,
+      ...(userOctaveShift !== 0 ? { octaveShift: userOctaveShift } : {}),
     },
   };
 }

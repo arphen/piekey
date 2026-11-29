@@ -204,4 +204,18 @@ describe("MusicXML interpreted for practice", () => {
     expect(parsedMisc.source?.warnings).toContain("Tuning: DADGAD (Capo 4)");
   });
 
+  it("applies whole-octave transpose via MusicXmlOptions.octaveShift and re-fingers notes", () => {
+    const highD = `<note><pitch><step>D</step><octave>6</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note>`;
+    const xml = score(`<measure number="1">${attributes}${highD}</measure>`);
+    const normal = parseMusicXml(xml);
+    expect(normal.bars[0].notes[0].midi).toBe(74);
+    expect(normal.bars[0].notes[0].vexKey).toBe("d/6");
+
+    const down = parseMusicXml(xml, "Shifted", { octaveShift: -1 });
+    expect(down.bars[0].notes[0].midi).toBe(62);
+    expect(down.bars[0].notes[0].vexKey).toBe("d/5");
+    expect(down.source?.octaveShift).toBe(-1);
+    expect(down.bars[0].notes[0].fret).toBeGreaterThanOrEqual(0);
+  });
+
 });

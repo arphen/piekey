@@ -12,6 +12,7 @@ export interface TuneEntry {
   xml: string; // kept whole, so a better reader can read it again
   partId?: string;
   voice?: string;
+  octaveShift?: number;
 }
 
 interface StoredTuneEntry extends Omit<TuneEntry, "xml"> {
@@ -244,7 +245,7 @@ export function sameTuneContent(a: Pick<TuneEntry, "xml" | "partId" | "voice">, 
 
 /** All consumers must parse through this seam to preserve the entry's durable identity. */
 export function parseTuneEntry(entry: TuneEntry): LeadSheet {
-  return { ...parseMusicXml(entry.xml, entry.name, { partId: entry.partId, voice: entry.voice }), id: entry.id };
+  return { ...parseMusicXml(entry.xml, entry.name, { partId: entry.partId, voice: entry.voice, octaveShift: entry.octaveShift }), id: entry.id };
 }
 
 export function loadCurrentTuneId(): string | null {

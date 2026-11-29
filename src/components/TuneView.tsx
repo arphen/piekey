@@ -387,13 +387,29 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
     if (!entry || busy || entry.partId === partId) return;
     setBusy(true);
     setLoadError(null);
-    const updated: TuneEntry = { ...entry, partId, voice: undefined };
+    const updated: TuneEntry = { ...entry, partId, voice: undefined, octaveShift: undefined };
     const next = library.map((saved) => (saved.id === entry.id ? updated : saved));
     if (await saveLibrary(next)) {
       setLibrary(next);
       setNotice(null);
     } else {
       setLoadError("Could not save the selected part.");
+    }
+    setBusy(false);
+  };
+
+  const switchOctave = async (octaveShift: number) => {
+    const clean = octaveShift === -1 || octaveShift === 1 ? octaveShift : undefined;
+    if (!entry || busy || entry.octaveShift === clean) return;
+    setBusy(true);
+    setLoadError(null);
+    const updated: TuneEntry = { ...entry, octaveShift: clean };
+    const next = library.map((saved) => (saved.id === entry.id ? updated : saved));
+    if (await saveLibrary(next)) {
+      setLibrary(next);
+      setNotice(null);
+    } else {
+      setLoadError("Could not save the octave setting.");
     }
     setBusy(false);
   };
@@ -848,6 +864,16 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
               </select>
             </label>
           ) : null}
+          {entry ? (
+            <label className="tunes-part-switch">
+              <span>Octave</span>
+              <select aria-label="Octave shift" value={String(entry.octaveShift ?? 0)} disabled={busy} onChange={(event) => { stop(); void switchOctave(Number(event.target.value)); }}>
+                <option value="-1">−1 oct</option>
+                <option value="0">As written</option>
+                <option value="1">+1 oct</option>
+              </select>
+            </label>
+          ) : null}
         {range ? <div className="tunes-selection" role="group" aria-label={customPassage ? "Selected passage" : "Selected phrase"}>
           <span>{customPassage ? <strong>{passageLabel(sheet, tl, range)}</strong> : <><strong>{selectedPhrase?.where}</strong><small>Playing order {range.start + 1}–{range.end + 1}</small></>}</span>
           <button type="button" aria-pressed={looping} onClick={() => { stop(); setLooping((value) => !value); }}><Glyph name="sync" size={16} />Loop</button>
@@ -891,6 +917,36 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
             setLooping(Boolean(phrase));
           }}><option value="">Whole piece</option>{customPassage ? <option value="custom" disabled>Selected passage</option> : null}{phrases.map((card) => <option key={card.id} value={`${card.from}:${card.to}`}>{card.where} · playing order {card.from + 1}–{card.to + 1}</option>)}</select></label> : null}
         </div> : null}
+        {entry && sheet.source && sheet.source.parts.filter((part) => part.notes > 0).length > 1 ? (() => {
+          const playableParts = sheet.source.parts.filter((part) => part.notes > 0);
+          const shown = playableParts.slice(0, 6);
+          const activePart = playableParts.find((part) => part.id === sheet.source!.partId);
+          if (activePart && !shown.some((part) => part.id === activePart.id)) shown.push(activePart);
+          return (
+            <section className="tunes-sections tunes-parts-strip" aria-label="Song parts">
+              <span className="tunes-sections-label">Part</span>
+              <div className="tunes-sections-strip" role="group" aria-label="Choose instrument or vocal part">
+                {shown.map((part) => {
+                  const active = part.id === sheet.source!.partId;
+                  return (
+                    <button
+                      key={part.id}
+                      type="button"
+                      className={`tunes-section-chip ${active ? "is-on" : ""}`}
+                      aria-pressed={active}
+                      disabled={busy}
+                      onClick={() => { stop(); void switchPart(part.id); }}
+                      title={`${part.name} (${part.notes} notes)`}
+                    >
+                      <span>{part.name}</span>
+                      <small>{part.notes}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })() : null}
         {songSections.length >= 1 ? (
           <section className="tunes-sections" aria-label="Song sections">
             <span className="tunes-sections-label">Sections</span>

@@ -74,7 +74,7 @@ function fastHash(xml: string): number {
 }
 
 function entryStamp(entry: TuneEntry): string {
-  return `${entry.id}:${entry.name}:${entry.xml.length}:${fastHash(entry.xml)}:${entry.partId ?? ""}:${entry.voice ?? ""}`;
+  return `${entry.id}:${entry.name}:${entry.xml.length}:${fastHash(entry.xml)}:${entry.partId ?? ""}:${entry.voice ?? ""}:${entry.octaveShift ?? 0}`;
 }
 
 function uniqueChords(sheet: LeadSheet, limit = 10): string[] {
@@ -135,6 +135,7 @@ function cachedSheetFor(entry: TuneEntry): LeadSheet | null {
   if (!sheet) return null;
   if (entry.partId && sheet.source?.partId !== entry.partId) return null;
   if (entry.voice && sheet.source?.voice !== entry.voice) return null;
+  if ((entry.octaveShift ?? 0) !== (sheet.source?.octaveShift ?? 0)) return null;
   return sheet;
 }
 
