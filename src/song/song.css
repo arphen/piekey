@@ -2173,23 +2173,29 @@
 
 /* ---------- lines are read: the staff in the middle, the neck as an aside ---------- */
 
+/* the staff is what is read: it takes the width and most of the height (Score's zoom engraves it large) */
+.ss-material:has(.ss-score--line) {
+  width: min(1560px, 100%);
+}
+
 .ss-score--line {
   flex: 0 1 auto;
-  max-height: min(44vh, 300px);
-  width: min(1060px, 100%);
+  max-height: min(62vh, 520px);
+  width: min(1520px, 100%);
   box-sizing: border-box;
 }
 
+/* the neck is a hint under it: small, quiet, and forward only when a wrong note gives it something to say */
 .ss-board--aside {
   flex: 0 0 auto;
-  width: min(740px, 92%, calc(25vh * 4.2));
+  width: min(500px, 60%, calc(15vh * 4.2));
   max-width: 100%;
-  padding: 6px 12px 4px;
+  padding: 4px 10px 2px;
   border: 1px solid var(--line);
-  border-radius: 15px;
+  border-radius: 12px;
   background: rgba(5, 14, 28, 0.62);
   overflow: visible;
-  opacity: 0.94;
+  opacity: 0.72;
   transition: opacity 0.4s;
 }
 

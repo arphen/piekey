@@ -2611,6 +2611,7 @@ function LineStage({ card, session: s, sheet, labels }: { card: Card; session: S
     [landedOn, landedAs, landed, s.follow.take],
   );
   const lineHideBars = useMemo(() => (card.memory ? written.bars.map((_, i) => i) : null), [card.memory, written]);
+  const zoom = useLineZoom(written.bars.length, useScoreZoom(s.box).scale);
   const showHarm = card.family !== "scales" && card.kind !== "spider";
   return (
     <div className={`ss-line ${showHarm ? "has-harm" : "no-harm"} ${neck === "away" ? "is-neck-away" : ""}`}>
@@ -2629,6 +2630,7 @@ function LineStage({ card, session: s, sheet, labels }: { card: Card; session: S
           cursorPulse={s.nudge}
           reentryCue={s.phase === "time" && s.reentry > 0 && s.reentry <= 2}
           playhead={playhead}
+          zoom={zoom}
         />
         <ScoreShadows host={host} wrong={wrong} keySignature={sheet.keySignature} />
         <ScoreGlints host={host} results={results} reset={`${card.id}:${s.phase}`} />
@@ -2649,6 +2651,23 @@ function LineStage({ card, session: s, sheet, labels }: { card: Card; session: S
       {card.spot ? <NowNote card={card} at={active} /> : null}
     </div>
   );
+}
+
+/**
+ * How large a line of staff is engraved: the score's closeness (the same device preference as the
+ * flowing score, `useScoreZoom`), a step larger since a line of four bars has the width to spare,
+ * and no larger than the screen's height lets one line (two, past four bars) be.
+ */
+const LINE_BOOST = 1.35;
+function useLineZoom(bars: number, scale: number) {
+  const [vh, setVh] = useState(() => (typeof window === "undefined" ? 800 : window.innerHeight));
+  useEffect(() => {
+    const on = () => setVh(window.innerHeight);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  const fits = bars <= 4 ? vh / 440 : vh / 680;
+  return Math.round(Math.max(1, Math.min(scale * LINE_BOOST, fits)) * 20) / 20;
 }
 
 /** The note being looked for, spelled out: its name, its job over the chord, where it is and which finger takes it. */

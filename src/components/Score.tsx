@@ -40,6 +40,7 @@ interface ScoreProps {
   cursorPulse?: number; // changes when the cursor should call for attention
   reentryCue?: boolean; // last 2 beats before Bar 1 loops back: softly highlight note 0 as the landing target
   barsPerLine?: number; // short excerpts can fill their available width
+  zoom?: number; // engrave this much larger than the width alone would: fewer, bigger bars to a line
   playhead?: () => number | null; // where the heard music is, as a printed note index and the way to the next (3.4): a faint line glides there
 }
 
@@ -230,6 +231,7 @@ export const Score = memo(function Score({
   reentryCue = false,
   barsPerLine,
   playhead,
+  zoom = 1,
 }: ScoreProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -291,8 +293,9 @@ export const Score = memo(function Score({
     const soft = css.getPropertyValue("--ink-faint").trim() || "#6f8574";
     const chordInk = css.getPropertyValue("--brass").trim() || "#dfc068";
 
-    const maxPerLine = barsPerLine ?? (width < 640 ? BARS_PER_LINE_NARROW : BARS_PER_LINE_WIDE);
-    const usable = width - 8;
+    const room = Math.floor(width / Math.max(1, zoom)); // laid out in this much, then drawn across the whole width
+    const maxPerLine = barsPerLine ?? (room < 640 ? BARS_PER_LINE_NARROW : BARS_PER_LINE_WIDE);
+    const usable = room - 8;
 
     const built = exercise.bars.map((bar) => buildBarVoice(bar));
     const minNoteWidths = built.map((b) => Math.ceil(b.minNoteWidth) + 14);
@@ -583,7 +586,7 @@ export const Score = memo(function Score({
     };
     registerNoteBoxes(wrap, scaledFor(wrap));
     if (wrap.parentElement) registerNoteBoxes(wrap.parentElement, scaledFor(wrap.parentElement));
-  }, [exercise, width, barsPerLine, showFingering, noteLabels]);
+  }, [exercise, width, barsPerLine, showFingering, noteLabels, zoom]);
 
   // GPU-composited ghost playhead: reads the heard clock, smooths CoreAudio staircase jitter with
   // a light velocity filter, and moves an HTML overlay layer via translate3d — zero SVG repaints.
@@ -668,7 +671,7 @@ export const Score = memo(function Score({
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [playhead, exercise, width, barsPerLine, showFingering, noteLabels]);
+  }, [playhead, exercise, width, barsPerLine, showFingering, noteLabels, zoom]);
 
   // Incremental note class updates: O(changed) instead of touching every SVG note on every step.
   const activeKey = (activeNotes ?? [activeStep]).join(",");
@@ -733,7 +736,7 @@ export const Score = memo(function Score({
       prev.hideKey = hideKey;
       prev.vis = noteVisibility;
     }
-  }, [activeKey, focusKey, hideKey, noteVisibility, results, reentryCue, exercise, width, barsPerLine, showFingering, noteLabels]);
+  }, [activeKey, focusKey, hideKey, noteVisibility, results, reentryCue, exercise, width, barsPerLine, showFingering, noteLabels, zoom]);
 
   // GPU-composited HTML cursor slides behind the active note using cached coordinates — zero getBBox(), zero SVG repaints.
   useEffect(() => {
@@ -750,7 +753,7 @@ export const Score = memo(function Score({
       c.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
     }
     c.classList.toggle("is-on", Boolean(span && box));
-  }, [activeStep, exercise, width, barsPerLine, showFingering, noteLabels, cursor]);
+  }, [activeStep, exercise, width, barsPerLine, showFingering, noteLabels, cursor, zoom]);
 
   // Call-for-attention pulse via WAAPI (no forced getBoundingClientRect reflow).
   useEffect(() => {
@@ -782,7 +785,7 @@ export const Score = memo(function Score({
       prev.markedStart = markedStart;
       prev.markedEnd = markedEnd;
     }
-  }, [markedStart, markedEnd, playingBar, exercise, width, barsPerLine, showFingering]);
+  }, [markedStart, markedEnd, playingBar, exercise, width, barsPerLine, showFingering, zoom]);
 
   // Only check scroll when the active note moves to a different staff line (avoids per-note layout reads).
   useEffect(() => {

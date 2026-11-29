@@ -542,7 +542,9 @@ Ready screen
 - A card can be a scale run/pattern, arpeggio/guide-tone/chain over changes, voicing exercise,
   melody chunk, or fresh reading line.
 - New cards are introduced; long cards may be shortened into a spot (`song/spot.ts`) after repeated
-  trouble in the same bar.
+  trouble in the same bar or in two bars side by side (a slip in each), counting takes begun
+  part-way for the bars they played. At the player's own pace the spot is taken out at once; in
+  time it is offered as **Drill alone**.
 - Ready previews the first three planned exercises, separates input connection from starting, and
   shows the held-note gesture beside the start button. Running screens name the phase and exercise
   number; the displayed note actions and guitar menu also have clickable buttons.
@@ -765,7 +767,7 @@ card. Progressions are not logged to `guitar-freeplay` or the map yet.
 | `guitar-freeplay-prefs` | `song/useFreePlay.ts` | Band on/off. |
 | `guitar-room-render` | `pool/mode.ts` | Room mode `still`/`water`/`living`/`living-power`, default living-power (water on battery); device-local, excluded from sync/backup. |
 | `guitar-pool-tier` | `pool/host.ts` | Living pool's last quality tier (0–3); device-local, excluded from sync/backup. |
-| `guitar-score-zoom` | `song/scoreZoom.ts` | The flowing score's closeness, as an offset from the box's automatic level; device-local, excluded from sync/backup. |
+| `guitar-score-zoom` | `song/scoreZoom.ts` | The score's closeness (flowing score, and line cards a step larger within the screen height), as an offset from the box's automatic level; device-local, excluded from sync/backup. |
 | `guitar-rendered-room` | (none) | Earlier on/off rendered-water switch; read only to carry "on" over as Water. |
 | `guitar-output` | `audio/output.ts` | Chosen output device id. |
 | `guitar-input` | `listen/useInput.ts` | Chosen input device id. |

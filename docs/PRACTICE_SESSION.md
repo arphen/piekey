@@ -108,7 +108,10 @@ kept; × or simply playing on leaves it.
 - **Your pace.** The cursor waits for each note. Going back is followed, not punished. A take
   starts on a fresh attack, so a string still ringing is not its first note. A take is clean when
   the notes landed first time, forgiving the first and last note and one stray mark in twelve
-  (`song/judge.ts`): detection is least reliable at the edges of a phrase.
+  (`song/judge.ts`): detection is least reliable at the edges of a phrase. When the same bar comes
+  out short in two takes running (by itself, or with a slip in the bar beside it each time), that
+  part is taken out straight away (`song/spot.ts`): there is no band to keep going. A take begun
+  part-way, after going back to the hard part, counts for the bars it played.
 - **In time (Warm-in → Climb → Free ride).** Returning tempo-building cards warm in ~8% below the
   player's `bestCleanBpm` (with a compact `best ♩N` marker on the tempo cluster) instead of
   cold-starting at peak; if the player came in from own-pace with a steady tempo of their own, the

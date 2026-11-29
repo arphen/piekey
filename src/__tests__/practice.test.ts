@@ -37,6 +37,21 @@ describe("a part of a long piece that keeps going wrong", () => {
     expect(other.pass(pass([8, 9]))).toBeNull();
   });
 
+  it("is taken out when a slip keeps landing in each of two bars side by side", () => {
+    // one miss in bar 3 and one in bar 4: neither bar is bad alone, together they are one hard place
+    const trouble = createTrouble(whole);
+    expect(trouble.pass(pass([9, 13]))).toBeNull();
+    expect(trouble.pass(pass([10, 12]))).toMatchObject({ from: 2, to: 3, first: 8, last: 15 });
+  });
+
+  it("counts a take begun part-way for the bars it played, and leaves the others be", () => {
+    const trouble = createTrouble(whole);
+    const from = (start: number, wrong: number[]): NoteResult[] => whole.tl.targets.map((_, i) => (i < start ? null : wrong.includes(i) ? "miss" : "hit"));
+    expect(trouble.pass(pass([4, 5, 9, 13]))).toBeNull();
+    // the player went back to bar 3: bar 2 is not played, so its count neither grows nor starts again
+    expect(trouble.pass(from(8, [10, 12]))).toMatchObject({ from: 2, to: 3 });
+  });
+
   it("gets a fingering of its own, in one position", () => {
     const spot = spotCard(whole, { from: 1, to: 1, first: 4, last: 7 });
     expect(spot).toMatchObject({ first: 4, last: 7, spot: true });

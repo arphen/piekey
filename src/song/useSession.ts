@@ -887,16 +887,17 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     estimator.take(clean);
     feel();
     if (clean) glint();
-    // a take that keeps going wrong in the same bar: that bar comes out
+    // a take that keeps going wrong in the same bar: that bar comes out. A take begun part-way
+    // (the player went back to the hard part) still counts, for the bars it played.
     const abs: NoteResult[] = [];
-    follow.results.forEach((r, i) => (abs[card.first + i] = r));
+    follow.results.forEach((r, i) => (abs[card.first + i] = i >= follow.takeStart ? r : null));
     for (let k = 1; k < follow.take; k++) evidence.restart();
     if (follow.takeStart === 0) {
       const heardAt: (number | null)[] = [];
       follow.wrongAt.forEach((m, i) => (heardAt[card.first + i] = m));
       evidence.notes(card.tl.targets.map((t) => t.midi), card.steps, abs, heardAt, card.first, card.last);
     }
-    const sp = !spot && !clean && follow.takeStart === 0 && spotted < MAX_SPOTS ? trouble?.pass(abs) ?? null : null;
+    const sp = !spot && !clean && spotted < MAX_SPOTS ? trouble?.pass(abs) ?? null : null;
     afterTake.current = () => {
       if (ending) {
         if (clean) conclude("ok", takeShare(follow.results).hit / Math.max(1, follow.total));
@@ -915,10 +916,9 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
         }
         else (spot ? endSpot : enterTime)();
       }
-      else {
-        if (sp) setSuggestedSpot(sp);
-        follow.restart();
-      }
+      // at the player's own pace there is no band to keep going: the bars that keep going wrong come out now
+      else if (sp) startSpot(sp, "pace");
+      else follow.restart();
     };
     return () => { afterTake.current = null; };
   }, [phase, follow.done]); // eslint-disable-line react-hooks/exhaustive-deps

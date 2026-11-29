@@ -3,8 +3,9 @@ import { mod } from "../musicTheory";
 import type { Card } from "./deck";
 import { fingerLine, fitWindow } from "./fingering";
 
-// A long piece falls apart in one place. When the same bar has come out short twice running, that
-// bar (with its neighbour, when that one went wrong too) is taken out and worked on by itself:
+// A long piece falls apart in one place. When the same bar has come out short twice running (by
+// itself, or with a slip in the bar beside it each time), that bar (with its neighbour, when that
+// one went wrong too) is taken out and worked on by itself:
 // heard once, then played slowly with the fingering and the names of the notes on the screen, a
 // couple of clean times through. Then the piece carries on.
 
@@ -22,6 +23,7 @@ const TWICE = 2; // times in a row a bar has to come out short
 const MAX_PER_BAR = 2; // times one bar is taken out during one visit
 const MIN_SPOT_NOTES = 3;
 const MAX_SPOT_BARS = 3;
+const PAIR_SHARE = 0.2; // two bars side by side, each with a slip, missing this much between them
 
 export interface Trouble {
   /**
@@ -53,18 +55,25 @@ export function createTrouble(card: Card): Trouble {
       if (!long) return null;
       const missed = new Map<number, number>();
       const notes = new Map<number, number>();
+      const heard = new Map<number, number>(); // notes with a verdict this time: a take begun part-way leaves the bars before it out
       for (let i = card.first; i <= card.last; i++) {
         const slot = card.tl.targets[i].slot;
         notes.set(slot, (notes.get(slot) ?? 0) + 1);
+        if (results[i] != null) heard.set(slot, (heard.get(slot) ?? 0) + 1);
         if (results[i] === "miss") missed.set(slot, (missed.get(slot) ?? 0) + 1);
       }
+      const n = (s: number) => notes.get(s) ?? 0;
+      const m = (s: number) => missed.get(s) ?? 0;
+      // a bar goes wrong by itself, or with its neighbour: one slip in each of two bars side by side
+      // is one place that keeps falling apart, not two slips
+      const alone = (s: number) => n(s) > 0 && (m(s) >= 2 || m(s) / n(s) >= 0.5);
+      const together = (a: number, b: number) => b >= card.from && b <= card.to && m(a) >= 1 && m(b) >= 1 && (m(a) + m(b)) / Math.max(1, n(a) + n(b)) >= PAIR_SHARE;
       let worst = -1;
       for (let s = card.from; s <= card.to; s++) {
-        const n = notes.get(s) ?? 0;
-        const m = missed.get(s) ?? 0;
-        const bad = n > 0 && (m >= 2 || m / n >= 0.5);
+        if (!heard.get(s)) continue; // not played this time: neither better nor worse
+        const bad = alone(s) || together(s, s - 1) || together(s, s + 1);
         short.set(s, bad ? (short.get(s) ?? 0) + 1 : 0);
-        if (bad && short.get(s)! >= TWICE && (taken.get(s) ?? 0) < MAX_PER_BAR && (worst < 0 || m > (missed.get(worst) ?? 0))) worst = s;
+        if (bad && short.get(s)! >= TWICE && (taken.get(s) ?? 0) < MAX_PER_BAR && (worst < 0 || m(s) > m(worst))) worst = s;
       }
       if (worst < 0) return null;
       // its neighbour too, when that went wrong this time; then on until there is something to play
@@ -73,9 +82,9 @@ export function createTrouble(card: Card): Trouble {
       if (to < card.to && (short.get(to + 1) ?? 0) >= 1) to++;
       else if (from > card.from && (short.get(from - 1) ?? 0) >= 1) from--;
       const count = () => {
-        let n = 0;
-        for (let s = from; s <= to; s++) n += notes.get(s) ?? 0;
-        return n;
+        let c = 0;
+        for (let s = from; s <= to; s++) c += n(s);
+        return c;
       };
       while (count() < MIN_SPOT_NOTES && to - from + 1 < MAX_SPOT_BARS && (to < card.to || from > card.from)) {
         if (to < card.to) to++;

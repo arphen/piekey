@@ -231,7 +231,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/RenderedWater.tsx` — `RenderedWaterProps:207`, `RenderedWater:241`
 - `src/components/SaveNotice.tsx` — `SaveNotice:7`
 - `src/components/ScalesView.tsx` — `ScalesView:12`
-- `src/components/Score.tsx` — `drawChord:99`, `Score:213`
+- `src/components/Score.tsx` — `drawChord:100`, `Score:214`
 - `src/components/ScoreFlow.tsx` — `ScoreFlow:341`
 - `src/components/SessionSummary.tsx` — `SessionSummary:87`
 - `src/components/ShapesView.tsx` — `ShapesView:16`
@@ -354,7 +354,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/sessionSet.ts` — `SESSION_SET_KEY:10`, `loadSessionSet:30`, `subscribeSessionSet:34`, `resolveSessionSet:40`, `saveSessionSet:46`, `toggleSessionTune:53`, `addSessionTune:61`, `SessionSetApi:68`, `useSessionSet:76`
 - `src/song/shapeBook.ts` — `loadShapeBook:25`, `subscribeShapeBook:32`, `useShapeBook:37`, `chooseShape:42`, `keepOwnShape:51`
 - `src/song/song.css`
-- `src/song/spot.ts` — `Spot:11`, `Trouble:26`, `spotOf:35`, `createTrouble:47`, `spotCard:98`, `fingerFor:116`
+- `src/song/spot.ts` — `Spot:12`, `Trouble:28`, `spotOf:37`, `createTrouble:49`, `spotCard:107`, `fingerFor:125`
 - `src/song/staffShadow.ts` — `StaffShadowInfo:16`, `foldNearTarget:41`, `writtenStaffPos:49`, `analyzeWrongNote:61`, `mistakeDeltaText:99`
 - `src/song/startPhrase.ts` — `START_PHRASE_LENGTH:9`, `StartPhraseState:15`, `StartPhraseTracker:21`, `createStartPhrase:26`
 - `src/song/stats.ts` — `familyOf:9`, `attemptsOf:23`, `CardTrend:27`, `cardTrend:35`, `SessionPoint:51`, `sessionTrend:55`, `totals:59`, `meanShare:71`
