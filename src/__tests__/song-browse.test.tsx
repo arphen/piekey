@@ -8,6 +8,7 @@ import type { LeadSheet } from "../tunes/musicxml";
 import { STARTER_ENTRY } from "../tunes/starter";
 import { BLUE_HOUR_ENTRY } from "../tunes/demos";
 import { parsePassageId } from "../tunes/passage";
+import { EMPTY_REPERTOIRE, saveRepertoire } from "../tunes/repertoire";
 import { TuneView } from "../components/TuneView";
 import { PracticeRoom } from "../components/PracticeRoom";
 
@@ -78,6 +79,7 @@ beforeEach(() => {
     setItem: (key: string, value: string) => { saved.set(key, value); },
     removeItem: (key: string) => { saved.delete(key); },
   });
+  saveRepertoire(EMPTY_REPERTOIRE);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   host = document.createElement("div");
@@ -209,4 +211,163 @@ it("honors a demo Listen launch even when the saved library cannot be opened", a
   expect(browser.play).toHaveBeenCalledWith(0, undefined, false);
   expect(host.querySelector('[role="status"]')?.textContent).toMatch(/not been saved/i);
   expect(browser.startPractice).not.toHaveBeenCalled();
+});
+
+const DROP_D_CAPO_ENTRY: TuneEntry = {
+  id: "drop-d-study",
+  name: "Canyon Riff",
+  xml: `<?xml version="1.0" encoding="utf-8"?>
+<score-partwise version="4.0">
+  <work><work-title>Canyon Riff</work-title></work>
+  <identification><creator type="composer">Test Guitarist</creator></identification>
+  <part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <key><fifths>0</fifths><mode>major</mode></key>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef>
+        <staff-details>
+          <staff-lines>6</staff-lines>
+          <staff-tuning line="1"><tuning-step>D</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+          <staff-tuning line="2"><tuning-step>A</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+          <staff-tuning line="3"><tuning-step>D</tuning-step><tuning-octave>3</tuning-octave></staff-tuning>
+          <staff-tuning line="4"><tuning-step>G</tuning-step><tuning-octave>3</tuning-octave></staff-tuning>
+          <staff-tuning line="5"><tuning-step>B</tuning-step><tuning-octave>3</tuning-octave></staff-tuning>
+          <staff-tuning line="6"><tuning-step>E</tuning-step><tuning-octave>4</tuning-octave></staff-tuning>
+          <capo>2</capo>
+        </staff-details>
+      </attributes>
+      <direction><direction-type><rehearsal>Intro</rehearsal></direction-type><sound tempo="110"/></direction>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+    <measure number="3">
+      <direction><direction-type><rehearsal>Chorus</rehearsal></direction-type></direction>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+    <measure number="4">
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>`,
+};
+
+async function typeInto(inputEl: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setter.call(inputEl, value);
+    inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+it("shows tuning/capo badges in LibraryGrid, filters Standard tuning, and adds/filters collection tags", async () => {
+  browser.library = [STARTER_ENTRY, DROP_D_CAPO_ENTRY];
+  root = createRoot(host);
+  await act(async () => root!.render(<TuneView input={input} songId={null} onSong={vi.fn()} onStartPractice={browser.startPractice} />));
+
+  const list = host.querySelector('[aria-label="Songs"]')!;
+  expect(list.textContent).toContain("Drop D");
+  expect(list.textContent).toContain("Capo 2");
+
+  // Select Drop D tune and add a custom collection tag
+  await press("Select Canyon Riff");
+  const insp = host.querySelector("aside.lib-inspector")!;
+  expect(insp.textContent).toContain("Drop D");
+  expect(insp.textContent).toContain("Capo 2");
+  expect(insp.textContent).toContain("Intro");
+  expect(insp.textContent).toContain("Chorus");
+
+  const tagInput = insp.querySelector('input[aria-label="Add collection tag"]') as HTMLInputElement;
+  await typeInto(tagInput, "Riffs");
+  await act(async () => {
+    insp.querySelector("form.lib-tag-form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(host.querySelector('[aria-label="Collection tags"]')?.textContent).toContain("Riffs");
+
+  // Filter by collection tag
+  await press("Riffs");
+  expect(host.querySelectorAll('[aria-label="Songs"] [role="listitem"]').length).toBe(1);
+  expect(host.querySelector('[aria-label="Songs"]')?.textContent).toContain("Canyon Riff");
+
+  // Clear tag filter, then filter by Standard tuning
+  await press("All vibes");
+  const stdBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Standard tuning"))!;
+  expect(stdBtn).toBeTruthy();
+  await act(async () => stdBtn.click());
+  expect(host.querySelectorAll('[aria-label="Songs"] [role="listitem"]').length).toBe(1);
+  expect(host.querySelector('[aria-label="Songs"]')?.textContent).toContain("First Steps");
+});
+
+it("switches to Spotify Wishlist in LibraryGrid and distinguishes loaded vs unloaded tracks with Songsterr link", async () => {
+  browser.library = [STARTER_ENTRY];
+  saveRepertoire({
+    v: 1,
+    wishlist: [
+      {
+        id: "sp-1",
+        title: "First Steps",
+        artist: "Fretboard Focus Lab",
+        playlists: ["Guitar Warmup"],
+        spotifyId: "spTrack111",
+        key: "C",
+        bpm: 72,
+      },
+      {
+        id: "sp-2",
+        title: "Blackbird",
+        artist: "The Beatles",
+        playlists: ["Acoustic"],
+        spotifyId: "spTrack222",
+        key: "G",
+        bpm: 94,
+      },
+    ],
+    tuneTags: {},
+    tuneLinks: {},
+  });
+  const onSong = vi.fn();
+  root = createRoot(host);
+  await act(async () => root!.render(<TuneView input={input} songId={null} onSong={onSong} onStartPractice={browser.startPractice} />));
+
+  const wishTab = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Spotify Wishlist"))!;
+  await act(async () => wishTab.click());
+
+  const panel = host.querySelector('[aria-label="Spotify repertoire wishlist"]')!;
+  expect(panel.textContent).toContain("1 of 2 loaded");
+  expect(panel.textContent).toContain("Loaded ✓");
+
+  const songsterrLink = [...panel.querySelectorAll("a")].find((a) => a.textContent?.includes("Songsterr"));
+  expect(songsterrLink).toBeTruthy();
+  expect(songsterrLink!.getAttribute("href")).toContain("https://www.songsterr.com/?pattern=");
+  expect(songsterrLink!.getAttribute("href")).toContain("Blackbird");
+
+  await press("Open");
+  expect(onSong).toHaveBeenCalledWith(STARTER_ENTRY.id, false);
+});
+
+it("renders tuning/capo pills in TuneView header and selects a named section range on click", async () => {
+  browser.library = [DROP_D_CAPO_ENTRY];
+  await mount();
+
+  const header = host.querySelector("header.tunes-heading")!;
+  expect(header.textContent).toContain("Tuning: Drop D");
+  expect(header.textContent).toContain("Capo 2");
+
+  const chorusBtn = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Jump to section"] button')].find((b) =>
+    b.textContent?.includes("Chorus"),
+  )!;
+  expect(chorusBtn).toBeTruthy();
+  await act(async () => chorusBtn.click());
+
+  expect(chorusBtn.getAttribute("aria-pressed")).toBe("true");
+  expect(host.querySelector('[aria-label="Selected passage"]')?.textContent).toContain("playing order 3–4");
+
+  await press("Listen to passage");
+  expect(browser.play).toHaveBeenLastCalledWith(2, 3, true);
+  await press("Practise passage");
+  expect(parsePassageId(browser.startPractice.mock.lastCall?.[1])).toMatchObject({ start: 2, end: 3 });
 });

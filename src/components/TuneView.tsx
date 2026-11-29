@@ -14,6 +14,7 @@ import { MUSICXML_AGENT_PROMPT } from "../tunes/agentPrompt";
 import { retryStorageWrites } from "../storage";
 import { buildTimeline } from "../tunes/order";
 import { passageId, passageLabel, passageOccurrences, passageTimeline, validPassage, type PassageRange } from "../tunes/passage";
+import { matchWishlistTrack, spotifyTrackUrl, useRepertoire } from "../tunes/repertoire";
 import { usePlayback } from "../tunes/usePlayback";
 import type { NoteResult } from "../core/contract";
 import { buildDeck, familiesOnly, type Family, type Focus } from "../song/deck";
@@ -107,6 +108,7 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
   const passageToggle = useRef<HTMLButtonElement>(null);
   const repairTarget = useRef<string>();
   const libraryIssues = useSyncExternalStore(subscribeLibraryIssues, getLibraryIssues, getLibraryIssues);
+  const repertoire = useRepertoire();
 
   useEffect(() => {
     let gone = false;
@@ -146,6 +148,39 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
   }, [entry, selectedStudyHub]);
   const sheet = parsed.sheet;
   const tl = useMemo(() => buildTimeline(sheet ?? { bars: [], comp: [] }), [sheet]);
+  const songSections = useMemo(() => {
+    if (!sheet || !tl.slots.length) return [];
+    const starts: { label: string; start: number }[] = [];
+    tl.slots.forEach((slot, index) => {
+      if (slot.pass !== 1) return;
+      const label = sheet.bars[slot.bar]?.section?.trim();
+      if (!label) return;
+      const prev = starts[starts.length - 1];
+      if (prev && prev.label === label && tl.slots[prev.start]?.bar === slot.bar) return;
+      starts.push({ label, start: index });
+    });
+    if (!starts.length) return [];
+    return starts.map((item, idx) => {
+      const end = idx + 1 < starts.length ? starts[idx + 1].start - 1 : tl.slots.length - 1;
+      const startBarNum = sheet.barNumbers[tl.slots[item.start].bar] ?? String(tl.slots[item.start].bar + 1);
+      const endBarNum = sheet.barNumbers[tl.slots[end].bar] ?? String(tl.slots[end].bar + 1);
+      return {
+        label: item.label,
+        start: item.start,
+        end,
+        barLabel: startBarNum === endBarNum ? `Bar ${startBarNum}` : `Bars ${startBarNum}–${endBarNum}`,
+      };
+    });
+  }, [sheet, tl]);
+  const sheetTuning = sheet?.source?.tuning && !sheet.source.isStandardTuning ? sheet.source.tuning : null;
+  const sheetCapo = (sheet?.source?.capo ?? 0) > 0 ? sheet!.source!.capo! : 0;
+  const sheetSpotifyId = useMemo(() => {
+    if (!sheet) return undefined;
+    const explicit = Object.prototype.hasOwnProperty.call(repertoire.tuneLinks, sheet.id)
+      ? repertoire.tuneLinks[sheet.id]
+      : undefined;
+    return explicit ?? matchWishlistTrack(sheet.title, sheet.composer, repertoire.wishlist)?.spotifyId;
+  }, [sheet, repertoire.tuneLinks, repertoire.wishlist]);
 
   // a new tune: its own tempo, no loop
   useEffect(() => {
@@ -617,6 +652,17 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
           <p className="tunes-kicker">Song</p>
           <h2>{sheet?.title ?? selectedIssue?.name ?? (loading ? "Opening library…" : "Your music")}</h2>
           {sheet ? <p className="tunes-byline">{[sheet.composer, sheet.keySignature, sheet.timeSignature, sheet.tempo ? `♩ ${sheet.tempo}` : null].filter(Boolean).join(" · ")}</p> : null}
+          {sheet && (sheetTuning || sheetCapo > 0 || sheetSpotifyId) ? (
+            <div className="tunes-meta-pills">
+              {sheetTuning ? <span className="tunes-meta-pill is-tuning">Tuning: {sheetTuning}</span> : null}
+              {sheetCapo > 0 ? <span className="tunes-meta-pill is-capo">Capo {sheetCapo}</span> : null}
+              {sheetSpotifyId ? (
+                <a className="tunes-meta-pill is-spotify" href={spotifyTrackUrl(sheetSpotifyId)} target="_blank" rel="noopener noreferrer">
+                  Spotify ↗
+                </a>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         {sheet ? <div className="tunes-heading-actions">
           <div className="tunes-mode-switch" role="group" aria-label="Song view mode">
@@ -845,6 +891,35 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
             setLooping(Boolean(phrase));
           }}><option value="">Whole piece</option>{customPassage ? <option value="custom" disabled>Selected passage</option> : null}{phrases.map((card) => <option key={card.id} value={`${card.from}:${card.to}`}>{card.where} · playing order {card.from + 1}–{card.to + 1}</option>)}</select></label> : null}
         </div> : null}
+        {songSections.length >= 1 ? (
+          <section className="tunes-sections" aria-label="Song sections">
+            <span className="tunes-sections-label">Sections</span>
+            <div className="tunes-sections-strip" role="group" aria-label="Jump to section">
+              {songSections.map((sec) => {
+                const active = Boolean(customPassage && range && range.start === sec.start && range.end === sec.end);
+                return (
+                  <button
+                    key={`${sec.label}-${sec.start}`}
+                    type="button"
+                    className={`tunes-section-chip ${active ? "is-on" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => {
+                      stop();
+                      setRange({ start: sec.start, end: sec.end });
+                      setCustomPassage(true);
+                      setPassageDraft(null);
+                      setLooping(true);
+                    }}
+                    title={`${sec.label} (${sec.barLabel})`}
+                  >
+                    <span>{sec.label}</span>
+                    <small>{sec.barLabel}</small>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
         <section className="tunes-manuscript" aria-label={`${sheet.title} score`}>
           <div className="tunes-score-caption"><Glyph name="melody" size={15} /><span>{passageDraft ? "Choose the start and end above" : "Choose a bar for its phrase, or select an exact passage"}</span></div>
           <Score exercise={sheet} activeStep={activeTarget?.notes[0] ?? -1} activeNotes={activeTarget?.notes ?? []} results={NO_RESULTS} showFingering={showFingering} autoScroll onBarClick={passageDraft ? undefined : onBarClick} marked={marked} focusBars={selectedBars} playingBar={playingBar} />
