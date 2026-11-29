@@ -294,12 +294,12 @@ void main() {
 
   float shear = panVel * 0.11 * sin(p.y * 2.8 + t * 0.5);
   vec2 swirl = vec2(shear, scrollVel * 0.05 * cos(p.x * 2.6));
-  float vigor = 1.0 + agitation * 0.36 + bloom * 0.82 + zone * 0.92 + playEnergy * 0.28;
+  float vigor = 1.0 + agitation * 0.22 + bloom * 0.52 + zone * 0.54 + playEnergy * 0.12;
   // Concentric central vortex wrapping the Home tree; beats never twist or jerk the eddies.
-  swirl += spiralEddy(p, vec2(0.0, 0.0), 0.82, (0.68 + 0.16 * sin(t * 0.11)) * vortex * (1.0 + agitation * 0.18));
-  swirl += spiralEddy(p, c1, 0.62, (0.34 + 0.18 * sin(t * 0.09)) * vigor);
-  swirl += spiralEddy(p, c2, 0.54, (-0.30 + 0.16 * cos(t * 0.07)) * vigor);
-  swirl += spiralEddy(p, c3, 0.44, (0.24 * sin(t * 0.11 + 1.5)) * vigor);
+  swirl += spiralEddy(p, vec2(0.0, 0.0), 0.82, (0.62 + 0.14 * sin(t * 0.09)) * vortex * (1.0 + agitation * 0.14));
+  swirl += spiralEddy(p, c1, 0.62, (0.30 + 0.14 * sin(t * 0.08)) * vigor);
+  swirl += spiralEddy(p, c2, 0.54, (-0.26 + 0.14 * cos(t * 0.06)) * vigor);
+  swirl += spiralEddy(p, c3, 0.44, (0.20 * sin(t * 0.09 + 1.5)) * vigor);
   // Expressive harmonic note eddy that follows the player's pitch smoothly across the lagoon.
   swirl += spiralEddy(p, notePos, 0.50, (noteHue * 2.0 - 1.0) * noteWarmth * (0.18 + 0.46 * bloom));
 
@@ -319,7 +319,16 @@ void main() {
     swellLight += env * (0.5 + 0.5 * cos(band * 16.0));
   }
 
-  // Accumulating concentric tide waves gliding continuously outward on heard beats (metronome & timed play).
+  // Slow crossing ambient ocean swells rolling continuously across the lagoon.
+  float swellA = sin(p.x * 3.8 + p.y * 1.5 - t * 0.48);
+  float swellB = sin(-p.x * 2.4 + p.y * 3.5 - t * 0.36 + 1.2);
+  waveShift += vec2(
+    cos(p.x * 3.8 + p.y * 1.5 - t * 0.48) * 0.008 - cos(-p.x * 2.4 + p.y * 3.5 - t * 0.36 + 1.2) * 0.005,
+    cos(p.x * 3.8 + p.y * 1.5 - t * 0.48) * 0.004 + cos(-p.x * 2.4 + p.y * 3.5 - t * 0.36 + 1.2) * 0.007
+  );
+  float oceanSheen = (0.5 + 0.5 * (swellA * 0.6 + swellB * 0.4));
+
+  // Accumulating concentric rolling swells gliding continuously outward on heard beats (metronome & timed play).
   float beatWaveNormal = 0.0;
   float beatWaveGold = 0.0;
   vec2 beatWaveShift = vec2(0.0);
@@ -329,16 +338,16 @@ void main() {
     vec4 bw = beatWaves[i];
     if (bw.y <= 0.002) continue;
     float age = bw.x;
-    float attack = smoothstep(0.0, 0.24, age);
-    float fade = exp(-age * 0.78) * (1.0 - smoothstep(2.6, 4.0, age));
-    float bRadius = 0.06 + age * 0.26;
+    float attack = smoothstep(0.0, 0.32, age);
+    float fade = exp(-age * 0.52) * (1.0 - smoothstep(3.4, 5.2, age));
+    float bRadius = 0.06 + age * 0.21;
     float bBand = bd - bRadius;
-    float bEnv = exp(-bBand * bBand / 0.026) * attack * fade * bw.y;
-    beatWaveShift += bDir * sin(bBand * 13.0) * bEnv * 0.012;
+    float bEnv = exp(-bBand * bBand / 0.044) * attack * fade * bw.y;
+    beatWaveShift += bDir * sin(bBand * 8.5) * bEnv * 0.022;
     beatWaveNormal += bEnv * (1.0 - bw.z);
     beatWaveGold += bEnv * bw.z;
   }
-  waveShift += beatWaveShift / (1.0 + length(beatWaveShift) * 12.0);
+  waveShift += beatWaveShift / (1.0 + length(beatWaveShift) * 10.0);
 
   // 4-node viscous pointer wake: silky, weighted swirl trailing smoothly behind the cursor.
   swirl += spiralEddy(p, wake0, 0.30, wakeSpin.x * 0.36);
@@ -444,18 +453,20 @@ void main() {
   float stenchGlow = veinMask * (0.11 + 0.14 * breath) * (0.48 + 0.66 * rim);
   color += mix(glowColor, woundGlow, woundMask * 0.78) * stenchGlow * alive;
 
-  // Bioluminescence Layer 1b: dynamic attunement -> ecstatic iridescent emerald-cyan-gold peak!
-  vec3 electricCyan = vec3(0.14, 0.92, 0.76);
-  vec3 chlorophyll = vec3(0.28, 1.0, 0.44);
-  vec3 moltenLime = vec3(0.74, 1.0, 0.28);
-  vec3 poisonNeon = mix(mix(electricCyan, chlorophyll, noteHue), moltenLime, clamp(zone * 0.55 + f0 * 0.35 * bloom, 0.0, 0.82));
+  // Bioluminescence Layer 1b: deep nocturnal emerald-cyan-chartreuse glow (never clipping to white)
+  vec3 electricCyan = vec3(0.06, 0.78, 0.66);
+  vec3 chlorophyll = vec3(0.14, 0.88, 0.36);
+  vec3 moltenLime = vec3(0.46, 0.88, 0.18);
+  vec3 poisonNeon = mix(mix(electricCyan, chlorophyll, noteHue), moltenLime, clamp(zone * 0.50 + f0 * 0.30 * bloom, 0.0, 0.78));
   vec3 liveNeon = mix(poisonNeon, woundGlow, woundMask * 0.80);
-  vec3 birchGold = vec3(0.96, 0.82, 0.42);
+  vec3 birchGold = vec3(0.68, 0.74, 0.34);
   float noteNear = exp(-dot(p - notePos, p - notePos) / 0.28) * noteWarmth;
-  float zoneGlow = bloom * 0.46 + zone * 1.48 + swellLight * (0.28 + 0.58 * bloom) + noteNear * (0.20 + 0.44 * bloom + 0.34 * zone) + playEnergy * bloom * 0.34;
-  color += liveNeon * veinMask * raw.g * zoneGlow * alive * (0.40 + 0.82 * rim);
+  float zoneGlow = bloom * 0.30 + zone * 0.84 + swellLight * (0.20 + 0.38 * bloom) + noteNear * (0.14 + 0.30 * bloom + 0.22 * zone) + playEnergy * bloom * 0.18;
+  color += liveNeon * veinMask * raw.g * zoneGlow * alive * (0.40 + 0.80 * rim);
   // Subtle translucent peak aurora wash over floating mats when deep in the zone (calm center stays legible).
-  color += mix(glowColor, flareColor, 0.45) * matMask * zone * (0.14 + 0.18 * playEnergy + 0.16 * sway) * alive * (0.22 + 0.78 * rim);
+  color += mix(glowColor, flareColor, 0.30) * matMask * zone * (0.08 + 0.10 * playEnergy) * alive * (0.22 + 0.78 * rim);
+  // Soft rolling ambient swell sheen over the dark water
+  color += vec3(0.04, 0.24, 0.22) * oceanSheen * (0.12 + 0.26 * matMask) * (0.35 + 0.65 * rim);
   // Bruised amber rim strictly around localized dying wounds.
   color += vec3(0.72, 0.38, 0.12) * woundRim * (0.14 + 0.28 * matMask) * (0.25 + 0.75 * rim);
 
@@ -465,17 +476,17 @@ void main() {
     float hRadius = healWave.z * 0.30;
     float hRing = exp(-pow((hd - hRadius) / 0.065, 2.0)) * exp(-healWave.z * 1.0);
     float hCore = exp(-(hd * hd) / 0.055) * exp(-healWave.z * 1.5);
-    vec3 healCol = mix(vec3(0.28, 1.0, 0.60), vec3(0.90, 1.0, 0.40), hCore);
-    color += healCol * (hRing * 0.52 + hCore * 0.38) * healWave.w * (0.45 + 0.85 * matMask);
+    vec3 healCol = mix(vec3(0.18, 0.86, 0.52), vec3(0.64, 0.86, 0.30), hCore);
+    color += healCol * (hRing * 0.42 + hCore * 0.30) * healWave.w * (0.45 + 0.85 * matMask);
   }
 
-  // Rhythmic heard-beat tide: silky overlapping golden-emerald waves in Metronome and timed play.
-  vec3 baseTideColor = mix(glowColor, liveNeon, bloom);
-  vec3 downbeatTideColor = mix(baseTideColor, birchGold, 0.72);
-  vec3 tideColor = mix(baseTideColor, birchGold, downbeat * 0.72);
-  color += tideColor * veinMask * sway * (0.24 + 0.56 * bloom + 0.62 * zone) * alive * (0.35 + 0.65 * rim);
+  // Rolling heard-beat tide: cohesive aquatic caustic sheen (no flashing yellow/green strobes).
+  vec3 baseTideColor = mix(vec3(0.08, 0.72, 0.62), liveNeon, bloom * 0.65);
+  vec3 downbeatTideColor = mix(baseTideColor, birchGold, 0.28);
+  vec3 tideColor = mix(baseTideColor, birchGold, downbeat * 0.22);
+  color += tideColor * veinMask * sway * (0.08 + 0.20 * bloom + 0.22 * zone) * alive * (0.35 + 0.65 * rim);
   vec3 ringGlow = baseTideColor * beatWaveNormal + downbeatTideColor * beatWaveGold;
-  color += ringGlow * (0.18 + 0.58 * matMask + 0.48 * veinMask) * (0.24 + 0.42 * bloom);
+  color += ringGlow * (0.12 + 0.36 * matMask + 0.30 * veinMask) * (0.20 + 0.30 * bloom);
 
   // Bioluminescence Layer 2: subtle, silky pointer wake shimmer along the trailing eddies.
   float wakeLight =
@@ -494,12 +505,12 @@ void main() {
   float sweepGlow = (surge * 0.18 + speed * 0.14 + abs(scrollVel) * 0.06) * (0.14 + 1.05 * matMask);
   color += mix(glowColor, flareColor, clamp(surge, 0.0, 1.0) * 0.38) * sweepGlow * (0.40 + 0.60 * rim);
 
-  // Subtle dark-blue vignette + dynamic filmic highlight knee so ecstatic peaks truly shine without clipping.
+  // Subtle dark-blue vignette + nocturnal soft knee so peaks stay deeply emerald/cyan instead of blowing out to white.
   float vig = smoothstep(1.32, 0.22, centerDist);
-  color *= mix(0.64, 1.04, vig);
-  float knee = mix(0.50, 0.82, zone);
+  color *= mix(0.64, 1.02, vig);
+  float knee = mix(0.44, 0.60, zone);
   vec3 over = max(color - knee, 0.0);
-  color = min(color, knee) + over / (1.0 + over / 0.46);
+  color = min(color, knee) + over / (1.0 + over / 0.26);
 
   // Subtle dither against dark-blue banding.
   float dither = (hash12(gl_FragCoord.xy) - 0.5) / 255.0;
@@ -927,7 +938,7 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       }
       for (let i = activeBeatWaves.length - 1; i >= 0; i--) {
         activeBeatWaves[i].age += dt;
-        if (activeBeatWaves[i].age > 4.2) activeBeatWaves.splice(i, 1);
+        if (activeBeatWaves[i].age > 5.4) activeBeatWaves.splice(i, 1);
       }
       beatTarget *= Math.exp(-dt / 0.85);
       beatSway += (beatTarget - beatSway) * (1 - Math.exp(-dt / 0.32));

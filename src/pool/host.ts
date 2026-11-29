@@ -12,7 +12,7 @@ import { readPower } from "./power";
 import { createGroove } from "./groove";
 import { goldenSpread, GOLDEN_ANGLE, mulberry32, phyllotaxis, spiral, wander } from "./golden";
 import { applyDecay, decayTint, poolParams, tintFor } from "./params";
-import { CALM, GLASS, Renderer, ROCK, TIERS, type Flash, type FrameState, type Heal, type PoolRect, type Ring, type Stone, type Swirl, type Vec3, type Vortex, type Wound } from "./engine/renderer";
+import { CALM, GLASS, Renderer, ROCK, TIERS, type FrameState, type Heal, type PoolRect, type Ring, type Stone, type Swirl, type Vec3, type Vortex, type Wound } from "./engine/renderer";
 
 // Owns the renderer's life: when it draws, how often, at what quality, and what it hears. The
 // pool is decoration: nothing here is read by scoring, tempo, scheduling, evidence or goals.
@@ -26,8 +26,8 @@ const FLAGS: Record<string, number> = { rock: ROCK, calm: CALM, glass: GLASS };
 // is fetched only when its turn is near; a turn speeds up as the groove builds and waits while
 // the room is calmed. Seconds at rest: how long a photograph stays, how long the turn takes.
 const PONDS = [swirlUrl, marbleUrl, neonUrl, bandsUrl, photoUrl];
-const POND_STAY = 20;
-const POND_TURN = 18;
+const POND_STAY = 34;
+const POND_TURN = 28;
 
 interface Anchor { x: number; y: number; r: number }
 interface Tune { cents: number | null; frequency: number | null; at: number }
@@ -80,7 +80,6 @@ export class PoolHost {
   private pendingStones: { due: number; stone: Stone }[] = []; // delayed far-away propeller swells arriving through the water
   private swirls: Swirl[] = [];
   private rings: Ring[] = [];
-  private flashes: (Flash & { age: number; strength: number })[] = [];
   private push: [number, number] = [0, 0];
   private beatSerial = -1;
   private beatAt: number | undefined;
@@ -131,8 +130,7 @@ export class PoolHost {
         note: (midi = 64, velocity = 0.8) => { this.note(midi, velocity, performance.now()); this.wake(); },
         beat: (downbeat = false) => {
           const dial = this.anchors.get("metronome") ?? { x: this.aspect() / 2, y: 0.5, r: 0.15 };
-          this.stones.push({ x: dial.x, y: dial.y, radius: 0.028, amp: downbeat ? 0.72 : 0.42, tint: downbeat ? [0.95, 0.78, 0.45] : [0.7, 0.82, 0.62], ring: dial.r * 0.94 });
-          this.flash(dial, downbeat ? 0.75 : 0.45);
+          this.stones.push({ x: dial.x, y: dial.y, radius: 0.052, amp: downbeat ? 0.82 : 0.54, tint: [0.32, 0.78, 0.64], ring: dial.r * 0.96, dye: 0 });
           this.lastEvent = performance.now();
           this.wake();
         },
@@ -423,15 +421,15 @@ export class PoolHost {
     const baseTint = tintFor(state.tonic, state.mode);
     const swell: Stone = {
       x: point.x, y: point.y,
-      radius: Math.max(0.018, 0.052 * Math.pow(2, -(midi - 40) / 28)),
-      amp: velocity * (0.34 + 0.76 * g) * (0.72 + 0.38 * state.energy),
+      radius: Math.max(0.028, 0.064 * Math.pow(2, -(midi - 40) / 28)),
+      amp: velocity * (0.30 + 0.54 * g) * (0.72 + 0.32 * state.energy),
       tint: baseTint,
     };
     this.pendingStones.push({ due: now + delayMs, stone: swell });
     if (this.pendingStones.length > 16) this.pendingStones.shift();
-    // Melodic swirl: each pitched note gently curls the nearby algae currents in proportion to dynamics and groove.
-    const dir = (midi % 2 ? 1 : -1) * (0.010 + 0.022 * g) * velocity;
-    this.swirls.push({ x: point.x, y: point.y, impulse: dir, radius: 0.14 + 0.08 * g });
+    // Melodic swirl: each pitched note gently curls the nearby algae currents without whipping them hectic.
+    const dir = (midi % 2 ? 1 : -1) * (0.005 + 0.011 * g) * velocity;
+    this.swirls.push({ x: point.x, y: point.y, impulse: dir, radius: 0.18 + 0.10 * g });
     if (this.swirls.length > 4) this.swirls.shift();
     this.lastEvent = now;
   }
@@ -456,11 +454,6 @@ export class PoolHost {
   }
 
   private level(): number { return this.override ?? this.groove.state.groove; }
-
-  private flash(at: Anchor, strength: number): void {
-    this.flashes.push({ x: at.x, y: at.y, radius: at.r * 0.92, amount: strength * 0.34, age: 0, strength });
-    if (this.flashes.length > 2) this.flashes.shift();
-  }
 
   private events(now: number): void {
     const aspect = this.aspect();
@@ -524,21 +517,17 @@ export class PoolHost {
         this.lastEvent = now;
       }
     }
-    // A heard beat, never a timer: gentle concentric dial ripple and soft rim glow that accumulate smoothly without reversing currents.
+    // A heard beat, never a timer: broad, rolling concentric swells in the wave field—no flashing rim strobes or traffic-light dye pops.
     const beat = this.bus.top()?.props.beat;
     if (beat?.active && beat.index >= 0 && beat.serial !== this.beatSerial) {
       this.beatSerial = beat.serial;
       const dial = this.anchors.get("metronome");
-      const amp = beat.counting ? 0.32 : beat.index === 0 ? 0.88 : 0.50;
-      const tint: Vec3 = beat.counting ? [0.45, 0.78, 0.82] : beat.index === 0 ? [0.98, 0.82, 0.46] : [0.58, 0.92, 0.66];
+      const amp = beat.counting ? 0.36 : beat.index === 0 ? 0.85 : 0.56;
+      const tint: Vec3 = [0.24, 0.74, 0.62];
       if (dial) {
-        this.stones.push({ x: dial.x, y: dial.y, radius: 0.028, amp: amp * (0.42 + 0.50 * g), tint, ring: dial.r * 0.94 });
-        this.flash(dial, amp * (0.42 + 0.50 * g));
+        this.stones.push({ x: dial.x, y: dial.y, radius: 0.052, amp: amp * (0.58 + 0.42 * g), tint, ring: dial.r * 0.96, dye: 0 });
       } else {
-        this.stones.push({ x: aspect / 2, y: 0.03, radius: 0.07, amp: amp * (0.28 + 0.52 * g), tint });
-      }
-      if (!beat.counting) {
-        this.beatKick = Math.max(this.beatKick, amp * (0.20 + 0.60 * g));
+        this.stones.push({ x: aspect / 2, y: 0.03, radius: 0.085, amp: amp * (0.42 + 0.48 * g), tint, dye: 0 });
       }
       this.lastEvent = now;
     } else if (!beat?.active) this.beatSerial = beat?.serial ?? -1;
@@ -636,19 +625,19 @@ export class PoolHost {
     this.glassy += ((inTune ? 1 : 0) - this.glassy) * (1 - Math.exp(-dt / 0.8));
     const still = Math.max(this.calm, this.glassy * 0.8);
 
-    // Ambient vortices on a smoothly turning golden spiral: heavily damped inertia so currents accumulate instead of jerking.
-    this.beatKick *= Math.exp(-dt / 0.55);
-    const rawBreath = Math.min(1.15, state.kick * (0.42 + 0.58 * g) + this.beatKick * (0.18 + 0.58 * g)) * (1 - this.calm);
-    this.breath += (rawBreath - this.breath) * (1 - Math.exp(-dt / (rawBreath > this.breath ? 0.38 : 0.60)));
+    // Ambient vortices on a slow golden spiral: syrupy, unhurried currents that accumulate smoothly.
+    this.beatKick *= Math.exp(-dt / 0.75);
+    const rawBreath = Math.min(0.85, state.kick * (0.32 + 0.45 * g) + this.beatKick * (0.10 + 0.25 * g)) * (1 - this.calm);
+    this.breath += (rawBreath - this.breath) * (1 - Math.exp(-dt / (rawBreath > this.breath ? 0.55 : 0.85)));
     const kick = this.breath;
-    this.turn += params.orbit * (1 + kick * 0.75) * dt;
+    this.turn += params.orbit * (1 + kick * 0.30) * dt;
     const count = params.vortices * (1 - still);
     const vortices: Vortex[] = [];
     for (let i = 0; i < Math.ceil(count) && i < 8; i++) {
       const weight = Math.min(1, count - i);
-      const s = spiral(i, 0.07, this.turn + i * GOLDEN_ANGLE * 0.1);
-      let x = aspect / 2 + s.x + 0.03 * wander(t, 23, i);
-      let y = 0.5 + s.y + 0.03 * wander(t, 23 * 1.3, i + 2);
+      const s = spiral(i, 0.08, this.turn + i * GOLDEN_ANGLE * 0.1);
+      let x = aspect / 2 + s.x + 0.03 * wander(t, 29, i);
+      let y = 0.5 + s.y + 0.03 * wander(t, 29 * 1.3, i + 2);
       for (const r of this.rects) {
         if (!(r.flags & ROCK)) continue;
         const dx = x - r.x;
@@ -657,28 +646,25 @@ export class PoolHost {
         const oy = r.hy + 0.04 - Math.abs(dy);
         if (ox > 0 && oy > 0) { if (ox < oy) x += Math.sign(dx || 1) * ox; else y += Math.sign(dy || 1) * oy; }
       }
-      vortices.push({ x, y, spin: (i % 2 ? -1 : 1) * weight * (0.22 + 0.68 * g) * (1 + kick * 0.52), radius: 0.11 + 0.025 * i });
+      vortices.push({ x, y, spin: (i % 2 ? -1 : 1) * weight * (0.14 + 0.38 * g) * (1 + kick * 0.25), radius: 0.14 + 0.03 * i });
     }
 
     // the constellation drifts, wandering on golden-ratio periods
-    const heading = -0.35 + 0.9 * wander(t, 23);
+    const heading = -0.35 + 0.9 * wander(t, 29);
     const speed = (params.drift * aspect) / 60;
     this.driftVelocity = [Math.cos(heading) * speed, Math.sin(heading) * speed * 0.6];
     this.drift = [this.drift[0] + this.driftVelocity[0] * dt, this.drift[1] + this.driftVelocity[1] * dt];
 
     const heat = Math.max(0, g - 0.30) * (0.48 + state.energy) * params.lava;
-    const emitters = heat > 0.001 ? Array.from({ length: 5 }, (_, k) => ({ x: aspect * goldenSpread(k + 1), y: 0.015, rate: heat * 1.85 * (0.6 + 0.4 * wander(t, 23 * (k + 1) * 0.37, k)), radius: 0.052 })) : [];
+    const emitters = heat > 0.001 ? Array.from({ length: 5 }, (_, k) => ({ x: aspect * goldenSpread(k + 1), y: 0.015, rate: heat * 1.25 * (0.6 + 0.4 * wander(t, 29 * (k + 1) * 0.37, k)), radius: 0.056 })) : [];
     this.rings = this.rings.map((r) => ({ ...r, age: r.age + dt })).filter((r) => r.age < 7);
-    // Soft dial rim glow with a smooth attack envelope so beats bloom gently instead of snapping bright.
-    const flashes = this.flashes.map((f) => ({ ...f, amount: f.strength * 0.24 * (1 - Math.exp(-f.age / 0.055)) * Math.exp(-f.age / 0.34) }));
-    this.flashes = this.flashes.map((f) => ({ ...f, age: f.age + dt })).filter((f) => f.age < 1.1);
 
     return {
       morph: this.turnPond(dt, g),
-      dt, params, velocityHalfLife: params.velocityHalfLife * (1 - 0.7 * still), kick: kick * 0.72, tint, decay: this.decay,
+      dt, time: t, params, velocityHalfLife: params.velocityHalfLife * (1 - 0.7 * still), kick: kick * 0.45, tint, decay: this.decay,
       wounds: this.wounds, heal: this.healWave,
-      dawn: 0.08 + 0.54 * g, drift: [this.drift[0] - aspect * 0.62, this.drift[1] - 0.5], driftVelocity: this.driftVelocity,
-      vortices, stones: this.stones, swirls: this.swirls, push: this.push, emitters, buoyancy: 0.032, rings: this.rings, flashes, rects: this.rects,
+      dawn: 0.08 + 0.46 * g, drift: [this.drift[0] - aspect * 0.62, this.drift[1] - 0.5], driftVelocity: this.driftVelocity,
+      vortices, stones: this.stones, swirls: this.swirls, push: this.push, emitters, buoyancy: 0.022, rings: this.rings, flashes: [], rects: this.rects,
       tuner: tuner && this.tunerAmount > 0.01 ? { x: tuner.x, y: tuner.y, radius: Math.max(0.12, tuner.r * 4), amount: this.tunerAmount, phase: this.tunerPhase, ratio: inTune ? 1 : 1 + 0.004 * cents } : null,
     };
   }
@@ -688,7 +674,7 @@ export class PoolHost {
     const p = this.pond;
     const renderer = this.renderer;
     if (!renderer || dt <= 0) return p.turning ? { amount: p.phase, seed: p.seed } : null;
-    const pace = (1 + 1.5 * groove) * (1 - 0.85 * this.calm);
+    const pace = (1 + 0.55 * groove) * (1 - 0.85 * this.calm);
     if (!p.turning) {
       p.phase += (dt * pace) / POND_STAY;
       if (p.phase > 0.6 && !p.image && !p.loading) {

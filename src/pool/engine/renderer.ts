@@ -16,7 +16,7 @@ export const TIERS: readonly Tier[] = [
 
 export type Vec2 = readonly [number, number];
 export type Vec3 = readonly [number, number, number];
-export interface Stone { x: number; y: number; radius: number; amp: number; tint: Vec3; ring?: number }
+export interface Stone { x: number; y: number; radius: number; amp: number; tint: Vec3; ring?: number; dye?: number }
 export interface Flash { x: number; y: number; radius: number; amount: number }
 export interface Vortex { x: number; y: number; spin: number; radius: number }
 export interface Swirl { x: number; y: number; impulse: number; radius: number }
@@ -32,6 +32,7 @@ export const GLASS = 4;
 /** Everything one frame needs, in height units (y up from the bottom edge, x across to the aspect). */
 export interface FrameState {
   dt: number;
+  time: number;
   params: PoolParams;
   velocityHalfLife: number;
   kick: number;
@@ -353,17 +354,17 @@ export class Renderer {
     });
     marble.swap();
 
-    // slow, deep-water swells: capped at 3 sub-steps so ripples stay dreamy and light on GPU
-    const steps = Math.max(1, Math.min(3, Math.round((dt * 0.19 * waves.read.height) / 0.67)));
+    // slow, deep-water rolling swells: capped at 3 sub-steps so ripples glide dreamlike and light on GPU
+    const steps = Math.max(1, Math.min(3, Math.round((dt * 0.15 * waves.read.height) / 0.67)));
     const damp = Math.exp((-LN2 * dt) / steps / Math.max(0.1, params.rippleHalfLife));
     for (let i = 0; i < steps; i++) {
       this.run(P.waves, waves.write, (u) => {
         this.f2(u, "uTexel", 1 / waves.read.width, 1 / waves.read.height);
         this.f1(u, "uAspect", this.aspect);
         this.bind(u, "uWaves", waves.read.texture, 0);
-        this.f1(u, "uK", 0.42);
+        this.f1(u, "uK", 0.38);
         this.f1(u, "uDamp", damp);
-        this.stones(u, i === 0 ? s.stones : [], (st) => st.amp * 0.026, (st) => st.radius, false, true);
+        this.stones(u, i === 0 ? s.stones : [], (st) => st.amp * 0.040, (st) => st.radius, false, true);
         this.rects(u, s.rects);
       });
       waves.swap();
@@ -374,8 +375,8 @@ export class Renderer {
       this.bind(u, "uSource", dye.read.texture, 1);
       this.f1(u, "uDt", dt);
       this.f1(u, "uAspect", this.aspect);
-      this.f1(u, "uDecay", Math.exp((-LN2 * dt) / 3.4));
-      this.stones(u, s.stones, (st) => st.amp * 0.38, (st) => st.radius * 1.6, true);
+      this.f1(u, "uDecay", Math.exp((-LN2 * dt) / 3.8));
+      this.stones(u, s.stones, (st) => st.amp * (st.dye ?? 1) * 0.22, (st) => st.radius * 1.6, true);
     });
     dye.swap();
 
@@ -432,6 +433,7 @@ export class Renderer {
       this.bind(u, "uDye", dye.read.texture, 5);
       this.bind(u, "uFloaters", floaterLayer.texture, 6);
       this.f1(u, "uAspect", this.aspect);
+      this.f1(u, "uTime", s.time);
       this.f2(u, "uDrift", s.drift[0], s.drift[1]);
       this.f1(u, "uPhotoScale", PHOTO_SCALE);
       this.f1(u, "uSaturation", params.saturation);
@@ -444,8 +446,8 @@ export class Renderer {
       this.f1(u, "uKick", s.kick);
       this.f1(u, "uLava", Math.min(1, params.lava * 1.5));
       const decay = Math.max(0, Math.min(1, s.decay ?? 0));
-      this.f1(u, "uRefract", 0.055);
-      this.f1(u, "uDyeGain", 0.08 + params.emission * 0.44);
+      this.f1(u, "uRefract", 0.088);
+      this.f1(u, "uDyeGain", 0.05 + params.emission * 0.24);
       this.f1(u, "uDecay", decay);
       this.f1(u, "uCalmDepth", Math.min(1, params.spread * 1.4));
       gl.uniform3f(this.uniform(u, "uTint"), s.tint[0], s.tint[1], s.tint[2]);
