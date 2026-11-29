@@ -18,7 +18,7 @@ export const ANCHORS = {
   spread: [0.36, 0.60, 0.84, 0.96, 1.0], // starts at the rim and embraces the whole room as you connect
   emission: [0, 0.08, 0.32, 0.68, 1.0], // calm dark rest -> alive mid-groove -> transcendent radiance at peak
   bloom: [0, 0.05, 0.22, 0.56, 1.0], // radiant halo that blossoms into ecstatic glow in the zone
-  rippleHalfLife: [1.1, 1.5, 2.0, 2.6, 3.4], // lingering liquid waves that glide across the pool
+  rippleHalfLife: [1.55, 1.85, 2.25, 2.75, 3.4], // lingering liquid waves that accumulate across beats and glide across the pool
   lava: [0, 0, 0.24, 0.64, 1.0], // warm backlit lava-lamp upwelling rising from mid-groove onward
   floaters: [3, 8, 16, 26, 34], // Fibonacci
 } as const satisfies Record<string, readonly number[]>;

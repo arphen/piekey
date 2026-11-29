@@ -103,8 +103,16 @@
 }
 .pa-beat-resonance > i { position: absolute; width: 130%; height: 80%; left: -15%; bottom: -74%; border: 1px solid color-mix(in srgb, var(--beat-ink) 32%, transparent); border-radius: 50%; animation: room-ripple var(--beat-decay) ease-out both; }
 .pa-beat-resonance > i + i { width: 160%; left: -30%; bottom: -76%; opacity: .45; }
-@keyframes room-resonance { from { opacity: .62; } to { opacity: 0; } }
-@keyframes room-ripple { from { transform: translateY(0) scale(.97); opacity: .50; } to { transform: translateY(-5%) scale(1.06); opacity: 0; } }
+@keyframes room-resonance {
+  0% { opacity: 0; }
+  18% { opacity: .48; }
+  100% { opacity: 0; }
+}
+@keyframes room-ripple {
+  0% { transform: translateY(0) scale(.97); opacity: 0; }
+  18% { opacity: .38; }
+  100% { transform: translateY(-5%) scale(1.06); opacity: 0; }
+}
 
 /* A clocked instrument: engraved index, weighted sweep, one resonance for each heard tick. */
 .beat-pulse { --pulse-ink: #8ce4d0; --pulse-accent: #e4c16a; display: grid; justify-items: center; gap: 14px; color: var(--ink, #e9f6f2); font-variant-numeric: tabular-nums; }

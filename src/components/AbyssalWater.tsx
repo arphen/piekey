@@ -209,8 +209,7 @@ uniform float decay;
 uniform float miss;
 uniform float sway;
 uniform float downbeat;
-uniform float beatRingAge;
-uniform float beatRingPower;
+uniform vec4 beatWaves[8]; // x age (s), y power, z downbeat (0..1), w unused
 uniform vec2 notePos;
 uniform float noteWarmth;
 uniform float noteHue;
@@ -295,9 +294,9 @@ void main() {
 
   float shear = panVel * 0.11 * sin(p.y * 2.8 + t * 0.5);
   vec2 swirl = vec2(shear, scrollVel * 0.05 * cos(p.x * 2.6));
-  float vigor = 1.0 + agitation * 0.36 + bloom * 0.82 + zone * 0.92 + playEnergy * 0.28 + sway * (0.16 + 0.34 * bloom);
-  // Concentric central vortex wrapping the Home tree and breathing rhythmically with the groove.
-  swirl += spiralEddy(p, vec2(0.0, 0.0), 0.82, (0.68 + 0.16 * sin(t * 0.11)) * vortex * (1.0 + agitation * 0.18 + sway * 0.24));
+  float vigor = 1.0 + agitation * 0.36 + bloom * 0.82 + zone * 0.92 + playEnergy * 0.28;
+  // Concentric central vortex wrapping the Home tree; beats never twist or jerk the eddies.
+  swirl += spiralEddy(p, vec2(0.0, 0.0), 0.82, (0.68 + 0.16 * sin(t * 0.11)) * vortex * (1.0 + agitation * 0.18));
   swirl += spiralEddy(p, c1, 0.62, (0.34 + 0.18 * sin(t * 0.09)) * vigor);
   swirl += spiralEddy(p, c2, 0.54, (-0.30 + 0.16 * cos(t * 0.07)) * vigor);
   swirl += spiralEddy(p, c3, 0.44, (0.24 * sin(t * 0.11 + 1.5)) * vigor);
@@ -320,16 +319,26 @@ void main() {
     swellLight += env * (0.5 + 0.5 * cos(band * 16.0));
   }
 
-  // Rhythmic concentric tide wave expanding gently from center on heard beats (metronome & timed play).
-  float beatWaveLight = 0.0;
-  if (beatRingPower > 0.005 && beatRingAge < 3.2) {
-    float bd = length(p);
-    float bRadius = 0.12 + beatRingAge * 0.36;
+  // Accumulating concentric tide waves gliding continuously outward on heard beats (metronome & timed play).
+  float beatWaveNormal = 0.0;
+  float beatWaveGold = 0.0;
+  vec2 beatWaveShift = vec2(0.0);
+  float bd = length(p);
+  vec2 bDir = (p / max(bd, 1e-4)) * smoothstep(0.0, 0.06, bd);
+  for (int i = 0; i < 8; i++) {
+    vec4 bw = beatWaves[i];
+    if (bw.y <= 0.002) continue;
+    float age = bw.x;
+    float attack = smoothstep(0.0, 0.24, age);
+    float fade = exp(-age * 0.78) * (1.0 - smoothstep(2.6, 4.0, age));
+    float bRadius = 0.06 + age * 0.26;
     float bBand = bd - bRadius;
-    float bEnv = exp(-bBand * bBand / 0.020) * exp(-beatRingAge * 1.15) * beatRingPower;
-    waveShift += normalize(p + vec2(1e-4)) * sin(bBand * 20.0) * bEnv * 0.018;
-    beatWaveLight = bEnv;
+    float bEnv = exp(-bBand * bBand / 0.026) * attack * fade * bw.y;
+    beatWaveShift += bDir * sin(bBand * 13.0) * bEnv * 0.012;
+    beatWaveNormal += bEnv * (1.0 - bw.z);
+    beatWaveGold += bEnv * bw.z;
   }
+  waveShift += beatWaveShift / (1.0 + length(beatWaveShift) * 12.0);
 
   // 4-node viscous pointer wake: silky, weighted swirl trailing smoothly behind the cursor.
   swirl += spiralEddy(p, wake0, 0.30, wakeSpin.x * 0.36);
@@ -460,10 +469,13 @@ void main() {
     color += healCol * (hRing * 0.52 + hCore * 0.38) * healWave.w * (0.45 + 0.85 * matMask);
   }
 
-  // Rhythmic heard-beat tide: silky golden-emerald pulse in Metronome and timed play, blooming dynamically with groove.
-  vec3 tideColor = mix(mix(glowColor, liveNeon, bloom), birchGold, downbeat * 0.72);
-  color += tideColor * veinMask * sway * (0.28 + 0.62 * bloom + 0.68 * zone) * alive * (0.35 + 0.65 * rim);
-  color += tideColor * beatWaveLight * (0.22 + 0.65 * matMask + 0.55 * veinMask) * (0.26 + 0.42 * bloom);
+  // Rhythmic heard-beat tide: silky overlapping golden-emerald waves in Metronome and timed play.
+  vec3 baseTideColor = mix(glowColor, liveNeon, bloom);
+  vec3 downbeatTideColor = mix(baseTideColor, birchGold, 0.72);
+  vec3 tideColor = mix(baseTideColor, birchGold, downbeat * 0.72);
+  color += tideColor * veinMask * sway * (0.24 + 0.56 * bloom + 0.62 * zone) * alive * (0.35 + 0.65 * rim);
+  vec3 ringGlow = baseTideColor * beatWaveNormal + downbeatTideColor * beatWaveGold;
+  color += ringGlow * (0.18 + 0.58 * matMask + 0.48 * veinMask) * (0.24 + 0.42 * bloom);
 
   // Bioluminescence Layer 2: subtle, silky pointer wake shimmer along the trailing eddies.
   float wakeLight =
@@ -615,10 +627,11 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       "morph", "hasTexA", "hasTexB", "abyssColor", "glowColor", "flareColor",
       "calmCenter", "vortex", "surge", "wake0", "wake1", "wake2", "wake3",
       "wakeSpin", "wakeEnergy", "burstPos", "burstAge", "burstPower",
-      "playEnergy", "bloom", "zone", "decay", "miss", "sway", "downbeat", "beatRingAge", "beatRingPower", "notePos", "noteWarmth", "noteHue", "swells", "wounds", "healWave",
+      "playEnergy", "bloom", "zone", "decay", "miss", "sway", "downbeat", "beatWaves", "notePos", "noteWarmth", "noteHue", "swells", "wounds", "healWave",
       "texA", "texB",
     ];
     const u = Object.fromEntries(names.map((name) => [name, gpu.getUniformLocation(program, name)]));
+    if (!u.beatWaves) u.beatWaves = gpu.getUniformLocation(program, "beatWaves[0]");
     if (!u.swells) u.swells = gpu.getUniformLocation(program, "swells[0]");
     if (!u.wounds) u.wounds = gpu.getUniformLocation(program, "wounds[0]");
     gpu.uniform1i(u.texA, 0);
@@ -668,8 +681,8 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
     let beatTarget = 0;
     let beatSway = 0;
     let beatDownbeat = 0;
-    let beatRingAge = 10;
-    let beatRingPower = 0;
+    const activeBeatWaves: { age: number; power: number; downbeat: number }[] = [];
+    const beatWaveBuf = new Float32Array(32);
     let lastBeatSerial = -1;
     let lastHitSerial = -1;
     let lastOnsetSerial = -1;
@@ -903,19 +916,23 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       }
       healWave.age += dt;
 
-      // Rhythmic luminescence tide + subtle concentric pulse on heard beats (alive in Metronome and timed play!).
+      // Rhythmic luminescence tide + accumulating concentric waves on heard beats (never resets prior waves).
       if (drive && drive.beatActive && drive.beatIndex >= 0 && drive.beatSerial !== lastBeatSerial) {
         lastBeatSerial = drive.beatSerial;
-        const amp = drive.beatCounting ? 0.42 : drive.beatIndex === 0 ? 1.0 : 0.58;
+        const isDownbeat = !drive.beatCounting && drive.beatIndex === 0;
+        const amp = drive.beatCounting ? 0.38 : isDownbeat ? 0.92 : 0.54;
         beatTarget = Math.max(beatTarget, amp);
-        beatRingAge = 0;
-        beatRingPower = amp;
+        activeBeatWaves.push({ age: 0, power: amp, downbeat: isDownbeat ? 1 : 0 });
+        if (activeBeatWaves.length > 8) activeBeatWaves.shift();
       }
-      beatRingAge += dt;
-      beatTarget *= Math.exp(-dt / 0.72);
-      beatSway += (beatTarget - beatSway) * (1 - Math.exp(-dt / 0.24));
+      for (let i = activeBeatWaves.length - 1; i >= 0; i--) {
+        activeBeatWaves[i].age += dt;
+        if (activeBeatWaves[i].age > 4.2) activeBeatWaves.splice(i, 1);
+      }
+      beatTarget *= Math.exp(-dt / 0.85);
+      beatSway += (beatTarget - beatSway) * (1 - Math.exp(-dt / 0.32));
       const wantDownbeat = drive && drive.beatActive && drive.beatIndex === 0 ? 1 : 0;
-      beatDownbeat += (wantDownbeat - beatDownbeat) * (1 - Math.exp(-dt / 0.32));
+      beatDownbeat += (wantDownbeat - beatDownbeat) * (1 - Math.exp(-dt / 0.36));
 
       const queueSwell = (x: number, y: number, strength: number, delayMs: number) => {
         pendingSwells.push({ due: now + delayMs, x, y, strength });
@@ -970,6 +987,14 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       const wantWarmth = !moving || !heard ? 0 : Math.exp(-noteAge / 2.6) * (0.35 + 0.65 * bloom);
       smoothNoteWarmth += (wantWarmth - smoothNoteWarmth) * (1 - Math.exp(-dtMs / 420));
 
+      beatWaveBuf.fill(0);
+      for (let i = 0; i < 8 && i < activeBeatWaves.length; i++) {
+        const bw = activeBeatWaves[i];
+        beatWaveBuf[i * 4] = bw.age;
+        beatWaveBuf[i * 4 + 1] = moving ? bw.power : 0;
+        beatWaveBuf[i * 4 + 2] = bw.downbeat;
+        beatWaveBuf[i * 4 + 3] = 0;
+      }
       swellBuf.fill(0);
       for (let i = 0; i < 3 && i < activeSwells.length; i++) {
         const sw = activeSwells[i];
@@ -1039,10 +1064,9 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       gpu.uniform1f(u.zone, zone);
       gpu.uniform1f(u.decay, smoothDecay);
       gpu.uniform1f(u.miss, moving ? missPulse : 0);
-      gpu.uniform1f(u.sway, moving && drive?.beatActive ? beatSway * (0.26 + 0.74 * bloom) : 0);
+      gpu.uniform1f(u.sway, moving ? beatSway * (0.24 + 0.76 * bloom) : 0);
       gpu.uniform1f(u.downbeat, beatDownbeat);
-      gpu.uniform1f(u.beatRingAge, beatRingAge);
-      gpu.uniform1f(u.beatRingPower, moving && drive?.beatActive ? beatRingPower : 0);
+      gpu.uniform4fv(u.beatWaves, beatWaveBuf);
       gpu.uniform2f(u.notePos, smoothNoteX, smoothNoteY);
       gpu.uniform1f(u.noteWarmth, moving ? smoothNoteWarmth : 0);
       gpu.uniform1f(u.noteHue, smoothNoteHue);

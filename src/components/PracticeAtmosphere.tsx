@@ -170,8 +170,8 @@ export function PracticeAtmosphere({ input, warmth, flow, playing, hitSerial = 0
       </svg>
       {pooled ? <div className="pa-pool-slot" /> : null}
       <div className="pa-shade" />
-      {/* Above the shade, at the edges of sight: the beat is felt while the eyes stay on the music. */}
-      {beat?.active ? <div key={beat.serial} className={`pa-beat-resonance ${beat.counting ? "is-counting" : beat.index === 0 ? "is-downbeat" : ""}`} style={{ "--beat-decay": `${Math.min(.85, 55 / (bpm || 80))}s` } as CSSProperties}><b /><i /><i /></div> : null}
+      {/* Above the shade, at the edges of sight: only when live WebGL water isn't drawing the beat waves. */}
+      {beat?.active && !(sharedWater && render.effective !== "still") ? <div key={beat.serial} className={`pa-beat-resonance ${beat.counting ? "is-counting" : beat.index === 0 ? "is-downbeat" : ""}`} style={{ "--beat-decay": `${Math.min(.85, 55 / (bpm || 80))}s` } as CSSProperties}><b /><i /><i /></div> : null}
     </div>
   );
 }

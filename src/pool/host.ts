@@ -84,9 +84,7 @@ export class PoolHost {
   private push: [number, number] = [0, 0];
   private beatSerial = -1;
   private beatAt: number | undefined;
-  private beatKick = 0; // heard beat kicks the vortices and breathes the glow
-  private beatSway = 1; // alternates direction on each beat so eddies sway on the pulse
-  private beatDance = 0; // pending rhythmic sway impulse
+  private beatKick = 0; // gentle tide breath from heard beats (never reverses accumulated flow)
   private breath = 0; // smooth musical breathing modulation
   private tune: Tune = { cents: null, frequency: null, at: -Infinity };
   private tunerPhase = 0;
@@ -133,9 +131,8 @@ export class PoolHost {
         note: (midi = 64, velocity = 0.8) => { this.note(midi, velocity, performance.now()); this.wake(); },
         beat: (downbeat = false) => {
           const dial = this.anchors.get("metronome") ?? { x: this.aspect() / 2, y: 0.5, r: 0.15 };
-          this.stones.push({ x: dial.x, y: dial.y, radius: 0.014, amp: downbeat ? 0.8 : 0.45, tint: downbeat ? [0.95, 0.78, 0.45] : [0.7, 0.82, 0.62], ring: dial.r * 0.92 });
-          this.flash(dial, downbeat ? 1 : 0.55);
-          this.swirls.push({ x: dial.x, y: dial.y, impulse: (this.time % 2 < 1 ? 1 : -1) * 0.025, radius: dial.r * 1.6 });
+          this.stones.push({ x: dial.x, y: dial.y, radius: 0.028, amp: downbeat ? 0.72 : 0.42, tint: downbeat ? [0.95, 0.78, 0.45] : [0.7, 0.82, 0.62], ring: dial.r * 0.94 });
+          this.flash(dial, downbeat ? 0.75 : 0.45);
           this.lastEvent = performance.now();
           this.wake();
         },
@@ -527,24 +524,21 @@ export class PoolHost {
         this.lastEvent = now;
       }
     }
-    // A heard beat, never a timer: crisp dial ripple, golden downbeat flash, tangential swirl, and whole-pool eddy dance.
+    // A heard beat, never a timer: gentle concentric dial ripple and soft rim glow that accumulate smoothly without reversing currents.
     const beat = this.bus.top()?.props.beat;
     if (beat?.active && beat.index >= 0 && beat.serial !== this.beatSerial) {
       this.beatSerial = beat.serial;
       const dial = this.anchors.get("metronome");
-      const amp = beat.counting ? 0.35 : beat.index === 0 ? 1.0 : 0.56;
+      const amp = beat.counting ? 0.32 : beat.index === 0 ? 0.88 : 0.50;
       const tint: Vec3 = beat.counting ? [0.45, 0.78, 0.82] : beat.index === 0 ? [0.98, 0.82, 0.46] : [0.58, 0.92, 0.66];
       if (dial) {
-        this.stones.push({ x: dial.x, y: dial.y, radius: 0.018, amp: amp * (0.48 + 0.52 * g), tint, ring: dial.r * 0.92 });
-        this.flash(dial, amp * (0.55 + 0.65 * g));
-        this.swirls.push({ x: dial.x, y: dial.y, impulse: (beat.serial % 2 ? 1 : -1) * 0.022 * amp * (0.38 + 0.62 * g), radius: dial.r * 1.75 });
+        this.stones.push({ x: dial.x, y: dial.y, radius: 0.028, amp: amp * (0.42 + 0.50 * g), tint, ring: dial.r * 0.94 });
+        this.flash(dial, amp * (0.42 + 0.50 * g));
       } else {
         this.stones.push({ x: aspect / 2, y: 0.03, radius: 0.07, amp: amp * (0.28 + 0.52 * g), tint });
       }
       if (!beat.counting) {
-        this.beatKick = Math.max(this.beatKick, amp * (0.30 + 0.70 * g));
-        this.beatDance = amp;
-        this.beatSway = beat.serial % 2 ? 1 : -1;
+        this.beatKick = Math.max(this.beatKick, amp * (0.20 + 0.60 * g));
       }
       this.lastEvent = now;
     } else if (!beat?.active) this.beatSerial = beat?.serial ?? -1;
@@ -642,12 +636,12 @@ export class PoolHost {
     this.glassy += ((inTune ? 1 : 0) - this.glassy) * (1 - Math.exp(-dt / 0.8));
     const still = Math.max(this.calm, this.glassy * 0.8);
 
-    // Ambient vortices on a turning golden spiral: onsets and heard beats dance them dynamically!
-    this.beatKick *= Math.exp(-dt / 0.32);
-    const rawBreath = Math.min(1.45, state.kick * (0.42 + 0.58 * g) + this.beatKick * (0.35 + 0.65 * g)) * (1 - this.calm);
-    this.breath += (rawBreath - this.breath) * (1 - Math.exp(-dt / (rawBreath > this.breath ? 0.22 : 0.48)));
+    // Ambient vortices on a smoothly turning golden spiral: heavily damped inertia so currents accumulate instead of jerking.
+    this.beatKick *= Math.exp(-dt / 0.55);
+    const rawBreath = Math.min(1.15, state.kick * (0.42 + 0.58 * g) + this.beatKick * (0.18 + 0.58 * g)) * (1 - this.calm);
+    this.breath += (rawBreath - this.breath) * (1 - Math.exp(-dt / (rawBreath > this.breath ? 0.38 : 0.60)));
     const kick = this.breath;
-    this.turn += params.orbit * (1 + kick * 0.95) * dt;
+    this.turn += params.orbit * (1 + kick * 0.75) * dt;
     const count = params.vortices * (1 - still);
     const vortices: Vortex[] = [];
     for (let i = 0; i < Math.ceil(count) && i < 8; i++) {
@@ -663,15 +657,7 @@ export class PoolHost {
         const oy = r.hy + 0.04 - Math.abs(dy);
         if (ox > 0 && oy > 0) { if (ox < oy) x += Math.sign(dx || 1) * ox; else y += Math.sign(dy || 1) * oy; }
       }
-      vortices.push({ x, y, spin: (i % 2 ? -1 : 1) * weight * (0.22 + 0.68 * g) * (1 + kick * 0.65), radius: 0.11 + 0.025 * i });
-    }
-    // Heard beats throw the leading eddies gently one way and swing them back on the next beat: the algae dance on the pulse.
-    if (this.beatDance > 0) {
-      const strength = this.beatDance * (0.22 + 0.78 * g) * (1 - still);
-      if (strength > 0.01) {
-        vortices.slice(0, 3).forEach((v, i) => this.swirls.push({ x: v.x, y: v.y, impulse: this.beatSway * (i % 2 ? -1 : 1) * 0.028 * strength, radius: v.radius * 1.5 }));
-      }
-      this.beatDance = 0;
+      vortices.push({ x, y, spin: (i % 2 ? -1 : 1) * weight * (0.22 + 0.68 * g) * (1 + kick * 0.52), radius: 0.11 + 0.025 * i });
     }
 
     // the constellation drifts, wandering on golden-ratio periods
@@ -683,9 +669,9 @@ export class PoolHost {
     const heat = Math.max(0, g - 0.30) * (0.48 + state.energy) * params.lava;
     const emitters = heat > 0.001 ? Array.from({ length: 5 }, (_, k) => ({ x: aspect * goldenSpread(k + 1), y: 0.015, rate: heat * 1.85 * (0.6 + 0.4 * wander(t, 23 * (k + 1) * 0.37, k)), radius: 0.052 })) : [];
     this.rings = this.rings.map((r) => ({ ...r, age: r.age + dt })).filter((r) => r.age < 7);
-    // Warm golden/jade dial rim glow on the heard beat.
-    const flashes = this.flashes.map((f) => ({ ...f, amount: f.strength * 0.34 * Math.exp(-f.age / 0.26) }));
-    this.flashes = this.flashes.map((f) => ({ ...f, age: f.age + dt })).filter((f) => f.age < 0.85);
+    // Soft dial rim glow with a smooth attack envelope so beats bloom gently instead of snapping bright.
+    const flashes = this.flashes.map((f) => ({ ...f, amount: f.strength * 0.24 * (1 - Math.exp(-f.age / 0.055)) * Math.exp(-f.age / 0.34) }));
+    this.flashes = this.flashes.map((f) => ({ ...f, age: f.age + dt })).filter((f) => f.age < 1.1);
 
     return {
       morph: this.turnPond(dt, g),

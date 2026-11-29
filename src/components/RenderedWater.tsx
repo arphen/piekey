@@ -479,7 +479,7 @@ export function RenderedWater({ playing, warmth, flow, hitSerial = 0, beat, leve
       gpu.uniform1f(u.energy, motion?.matches ? 0 : smoothEnergy);
       gpu.uniform1f(u.bloom, bloom);
       gpu.uniform1f(u.zone, zone);
-      gpu.uniform1f(u.sway, motion?.matches || !s.beat?.active ? 0 : beatSway * (0.26 + 0.74 * bloom));
+      gpu.uniform1f(u.sway, motion?.matches ? 0 : beatSway * (0.26 + 0.74 * bloom));
       gpu.uniform1f(u.downbeat, beatDownbeat);
       gpu.uniform1f(u.morph, morphAmount);
       gpu.uniform1f(u.hasTexA, hasTexA ? 1 : 0);
