@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReadingBar, ReadingNote } from "../core/contract";
 import { pickGlobalUnits, summarizeSong } from "../overview/summary";
 import { nextUnits } from "../overview/summary";
@@ -7,13 +10,17 @@ import { buildDeck, familiesOnly } from "../song/deck";
 import { EAR_TIERS, earPhrase, scaleNotes } from "../song/ear";
 import { seeded } from "../song/rand";
 import type { Store } from "../song/leitner";
-import type { LeadSheet } from "../tunes/musicxml";
+import type { LeadSheet, MusicXmlSource } from "../tunes/musicxml";
 import { buildTimeline } from "../tunes/order";
 import { buildPracticeBrief } from "../agent/brief";
 import { createGoal } from "../song/goals";
 import { resolveSessionSet } from "../song/sessionSet";
 import { hubIdForKey, keyDetail, practiceMap, songKey } from "../overview/map";
 import { keyRelevantModes, keyStudySheet, resolveTreeSelection, skillCardId } from "../song/keyStudy";
+import { buildCatalog, filterCatalog } from "../tunes/catalog";
+import * as libraryMod from "../tunes/library";
+import * as summariesMod from "../overview/useSongSummaries";
+import { OverviewView } from "../components/OverviewView";
 
 const note = (midi: number, startBeat: number): ReadingNote => ({
   rest: false,
@@ -327,5 +334,179 @@ describe("tutor overview", () => {
     expect(custom.tuneIds).toEqual(["one"]);
     expect(custom.studyHubIds).toEqual(["M2"]);
     expect(custom.focus).toBe("scales");
+  });
+});
+
+function simpleMusicXml(title: string, fifths = 0, sections: string[] = []): string {
+  const bars = (sections.length ? sections : [""]).map((section, idx) => `
+    <measure number="${idx + 1}">
+      ${idx === 0 ? `<attributes><divisions>1</divisions><key><fifths>${fifths}</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>` : ""}
+      ${section ? `<direction placement="above"><direction-type><rehearsal>${section}</rehearsal></direction-type></direction>` : ""}
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>`).join("");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+    <score-partwise version="3.1">
+      <work><work-title>${title}</work-title></work>
+      <part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list>
+      <part id="P1">${bars}</part>
+    </score-partwise>`;
+}
+
+describe("catalog caching, sections, tags, and tuning filter", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("caches parsed metadata by entry stamp and reuses cachedSong sheets without reparsing", () => {
+    const entryA: libraryMod.TuneEntry = {
+      id: "cat-cache-a",
+      name: "Autumn Leaves",
+      xml: simpleMusicXml("Autumn Leaves", 0, ["Intro", "Verse", "Chorus", "Verse", "Solo"]),
+    };
+    const cachedXml = simpleMusicXml("Cached Song", 1, ["A", "B"]);
+    const preParsed = libraryMod.parseTuneEntry({ id: "cat-cached-b", name: "Cached Song", xml: cachedXml });
+
+    const parseSpy = vi.spyOn(libraryMod, "parseTuneEntry");
+    const first = buildCatalog([entryA], [], () => true);
+    expect(parseSpy).toHaveBeenCalledTimes(1);
+    expect(first[0].sections).toEqual(["Intro", "Verse", "Chorus", "Solo"]);
+
+    // Second call with identical stamp hits module-level metadata cache.
+    const second = buildCatalog([entryA], [], () => false);
+    expect(parseSpy).toHaveBeenCalledTimes(1);
+    expect(second[0].inSession).toBe(false);
+    expect(second[0].sections).toEqual(["Intro", "Verse", "Chorus", "Solo"]);
+
+    // When cachedSong already holds the parsed sheet, buildCatalog skips parseTuneEntry completely.
+    const cachedSpy = vi.spyOn(summariesMod, "cachedSong").mockImplementation((id) =>
+      id === "cat-cached-b" ? { sheet: preParsed, deck: buildDeck(preParsed, buildTimeline(preParsed)) } : undefined,
+    );
+    const entryB: libraryMod.TuneEntry = { id: "cat-cached-b", name: "Cached Song", xml: cachedXml };
+    const third = buildCatalog([entryB], [], () => true);
+    expect(cachedSpy).toHaveBeenCalledWith("cat-cached-b");
+    expect(parseSpy).toHaveBeenCalledTimes(1);
+    expect(third[0].sections).toEqual(["A", "B"]);
+  });
+
+  it("extracts up to 12 unique sections, populates tags, and filters by section, tag, and standard tuning", () => {
+    const manySections = Array.from({ length: 15 }, (_, i) => `Sec ${i + 1}`);
+    const stdEntry: libraryMod.TuneEntry = {
+      id: "cat-std",
+      name: "Standard Tune",
+      xml: simpleMusicXml("Standard Tune", 0, manySections),
+    };
+    const dropEntry: libraryMod.TuneEntry = {
+      id: "cat-drop",
+      name: "Drop D Riff",
+      xml: simpleMusicXml("Drop D Riff", 2, ["Intro", "Breakdown"]),
+    };
+
+    const dropSheet: LeadSheet = {
+      ...libraryMod.parseTuneEntry(dropEntry),
+      source: {
+        parts: [{ id: "P1", name: "Guitar", voices: ["1"], notes: 2 }],
+        partId: "P1",
+        partName: "Guitar",
+        voice: "1",
+        range: [38, 64],
+        hasChords: false,
+        warnings: [],
+        tuning: "Drop D",
+        capo: 2,
+        isStandardTuning: false,
+      } as MusicXmlSource,
+    };
+
+    vi.spyOn(summariesMod, "cachedSong").mockImplementation((id) =>
+      id === "cat-drop" ? { sheet: dropSheet, deck: buildDeck(dropSheet, buildTimeline(dropSheet)) } : undefined,
+    );
+
+    const catalog = buildCatalog(
+      [stdEntry, dropEntry],
+      [],
+      () => true,
+      (id) => (id === "cat-std" ? ["jazz", "beginner"] : ["metal"]),
+    );
+
+    const std = catalog.find((c) => c.id === "cat-std")!;
+    const drop = catalog.find((c) => c.id === "cat-drop")!;
+
+    expect(std.sections).toHaveLength(12);
+    expect(std.sections[11]).toBe("Sec 12");
+    expect(std.isStandardTuning).toBe(true);
+    expect(std.tuning).toBeNull();
+    expect(std.capo).toBe(0);
+    expect(std.tags).toEqual(["jazz", "beginner"]);
+
+    expect(drop.tuning).toBe("Drop D");
+    expect(drop.capo).toBe(2);
+    expect(drop.isStandardTuning).toBe(false);
+    expect(drop.tags).toEqual(["metal"]);
+
+    // Filter by standard tuning keeps standard / unknown and excludes explicit non-standard
+    expect(filterCatalog(catalog, "", "standard", "title").map((c) => c.id)).toEqual(["cat-std"]);
+    // Filter by tag
+    expect(filterCatalog(catalog, "", "all", "title", "metal").map((c) => c.id)).toEqual(["cat-drop"]);
+    // Search by section label
+    expect(filterCatalog(catalog, "breakdown", "all", "title").map((c) => c.id)).toEqual(["cat-drop"]);
+  });
+});
+
+describe("OverviewView large-library wheel scaling", () => {
+  const saved = new Map<string, string>();
+  let host: HTMLDivElement | undefined;
+  let root: Root | undefined;
+
+  afterEach(async () => {
+    await act(async () => root?.unmount());
+    root = undefined;
+    host?.remove();
+    host = undefined;
+    saved.clear();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("defaults Home's wheel to active session songs for large libraries with a toggle to show all songs", async () => {
+    saved.clear();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => { saved.set(key, value); },
+      removeItem: (key: string) => { saved.delete(key); },
+      clear: () => { saved.clear(); },
+    });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const entries: libraryMod.TuneEntry[] = Array.from({ length: 18 }, (_, i) => ({
+      id: `lib-${i}`,
+      name: `Song ${String(i).padStart(2, "0")}`,
+      xml: simpleMusicXml(`Song ${String(i).padStart(2, "0")}`, 0),
+    }));
+    localStorage.setItem("guitar-tunes-v2", JSON.stringify(entries));
+    localStorage.setItem("guitar-session-set", JSON.stringify(["lib-0", "lib-1", "lib-2"]));
+
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => root!.render(createElement(OverviewView, {
+      onOpenMode: vi.fn(),
+      onOpenSong: vi.fn(),
+      onStartPractice: vi.fn(),
+    })));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); });
+
+    // Only the 3 active session songs render on the wheel by default
+    expect(host.querySelectorAll(".hm-song-wrap")).toHaveLength(3);
+    const toggle = host.querySelector<HTMLButtonElement>(".hm-wheel-scope")!;
+    expect(toggle).toBeTruthy();
+    expect(toggle.textContent).toContain("Session (3) / All library (18)");
+
+    // Clicking the C major hub still shows all 18 library songs in that key's card
+    const cHub = host.querySelector<HTMLButtonElement>('button[aria-label^="Select key C"]')!;
+    await act(async () => cHub.click());
+    expect(host.querySelectorAll(".hm-key-tune-row")).toHaveLength(18);
+
+    // Toggling shows all 18 songs on the wheel
+    await act(async () => toggle.click());
+    expect(host.querySelectorAll(".hm-song-wrap")).toHaveLength(18);
   });
 });

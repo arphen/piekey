@@ -102,6 +102,7 @@ export function OverviewView({
   const [selectedFocus, setSelectedFocus] = useState<TreeFocus | null>(null);
   const [selectedFoundation, setSelectedFoundation] = useState<string | null>(null);
   const [mixMode, setMixMode] = useState(false);
+  const [showAllSongs, setShowAllSongs] = useState(false);
   const [adding, setAdding] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
   const demoLock = useRef(false);
@@ -142,6 +143,11 @@ export function OverviewView({
 
   const selectedKeySet = useMemo(() => new Set(selectedKeys), [selectedKeys]);
   const selectedSongSet = useMemo(() => new Set(selectedSongs), [selectedSongs]);
+  const canFilterWheel = songs.length > 16 && session.ids.length > 0 && session.ids.length < songs.length;
+  const wheelSongs = useMemo(
+    () => (canFilterWheel && !showAllSongs ? mapSongs.filter((song) => sessionIds.has(song.id) || selectedSongSet.has(song.id)) : mapSongs),
+    [canFilterWheel, showAllSongs, mapSongs, sessionIds, selectedSongSet],
+  );
 
   const centerPlan = useMemo(
     () => resolveTreeSelection({ selectedKeys, selectedSongs, selectedFocus, songs, songHubs, sessionIds: session.ids, leadId }),
@@ -582,7 +588,7 @@ export function OverviewView({
         <div className="hm-pond-bg" aria-hidden="true" data-nav-skip />
 
         <SongMap
-          songs={mapSongs}
+          songs={wheelSongs}
           map={map}
           shared={shared}
           sessionIds={sessionIds}
@@ -612,6 +618,20 @@ export function OverviewView({
           {GROUP_ORDER.map((g) => <li key={g} data-family={g}><i />{FOUNDATION_GROUPS[g].label}</li>)}
           <li data-family="song"><i />Songs</li>
         </ul>
+
+        {canFilterWheel ? (
+          <button
+            type="button"
+            className={`hm-map-mix hm-wheel-scope ${showAllSongs ? "is-on" : ""}`}
+            style={{ position: "absolute", right: 20, bottom: 18, zIndex: 4 }}
+            aria-pressed={showAllSongs}
+            onClick={() => setShowAllSongs((all) => !all)}
+            title={showAllSongs ? "Show active session songs on the wheel" : "Show all library songs on the wheel"}
+          >
+            <span className="hm-mix-dot" aria-hidden="true" />
+            <span>{showAllSongs ? `All library (${songs.length}) · Session (${session.ids.length})` : `Session (${session.ids.length}) / All library (${songs.length})`}</span>
+          </button>
+        ) : null}
 
         <div className="hm-notices">
           {loading ? <p className="hm-quiet">Opening library…</p> : null}

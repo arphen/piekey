@@ -17,9 +17,9 @@ import type { MapSong, PracticeMap } from "./map";
 // how far each node has come (it changes after every session).
 
 export const MID = TREE_SIZE / 2;
-/** Wheel orbits: 0 core, 1 petals, 2 minor keys, 3 major keys, 4 songs, 5 songs pushed out, 6–7 the steps to a keystone, 8 keystones. */
-export const WHEEL_ORBITS = [0, 66, 140, 208, 304, 346, 282, 356, 430] as const;
-export const ORBIT = { core: 0, petals: 1, minor: 2, major: 3, songs: 4, songsOut: 5, step1: 6, step2: 7, keystone: 8 } as const;
+/** Wheel orbits: 0 core, 1 petals, 2 minor keys, 3 major keys, 4 songs, 5 songs pushed out, 6–7 the steps to a keystone, 8 keystones, 9 far song ring for dense keys. */
+export const WHEEL_ORBITS = [0, 66, 140, 208, 304, 346, 282, 356, 430, 388] as const;
+export const ORBIT = { core: 0, petals: 1, minor: 2, major: 3, songs: 4, songsOut: 5, step1: 6, step2: 7, keystone: 8, songsFar: 9 } as const;
 /** The map's frame in tree space before fitting: the wheel, the song rim and room for the songs' names. */
 export const HOME_VIEW = { x: -176, y: -66, w: TREE_SIZE + 352, h: TREE_SIZE + 128 };
 
@@ -171,7 +171,9 @@ export function homeTreeSpec(songs: readonly MapSong[], tracks: readonly Techniq
   }
 
   // songs on the rim: a major key's on its own spoke, a minor key's between that spoke and the next;
-  // pushed further out where foundations already hang, and every other one when a key has several
+  // pushed further out where foundations already hang, and every other one when a key has several.
+  // Dense keys (> 3 songs) fan tightly inside their spoke corridor across up to three radial rings
+  // so songs never cross into an adjacent key's 30° sector.
   const byHub = new Map<string, MapSong[]>();
   for (const s of songs) {
     const k = parseKey(s.key);
@@ -180,16 +182,56 @@ export function homeTreeSpec(songs: readonly MapSong[], tracks: readonly Techniq
   byHub.forEach((list, hub) => {
     const minor = hub.startsWith("m");
     const pc = Number(hub.slice(1));
-    const angle = slotAngle(minor ? mod(pc + 3) : pc);
+    const baseAngle = slotAngle(minor ? mod(pc + 3) : pc);
+    const center = minor ? baseAngle + 15 : baseAngle;
     const crowded = foundationHubs.has(hub) || (minor && foundationHubs.has(hubOf(mod(pc + 3), false)));
-    list.forEach((s, i) => {
-      const fan = i - (list.length - 1) / 2;
-      const out = crowded || i % 2 === 1;
-      const id = `tune:${s.id}`;
-      const at = nodes.find((n) => n.id === hub)!;
-      at.out = [...(at.out ?? []), { to: id, shape: "s", bend: 16, kind: "song" }];
-      nodes.push({ id, kind: "song", group: "wheel", orbit: out ? ORBIT.songsOut : ORBIT.songs, angle: minor ? angle + 15 + fan * 5 : angle + fan * 9, label: s.title, title: s.title, family: "song", size: 13, data: { type: "song", songId: s.id, hubId: hub } });
-    });
+    const at = nodes.find((n) => n.id === hub)!;
+    const songLinks: TreeLinkSpec[] = [];
+
+    if (list.length <= 3) {
+      const step = minor ? 5 : 9;
+      list.forEach((s, i) => {
+        const fan = i - (list.length - 1) / 2;
+        const out = crowded || i % 2 === 1;
+        const id = `tune:${s.id}`;
+        songLinks.push({ to: id, shape: "s", bend: 16, kind: "song" });
+        nodes.push({ id, kind: "song", group: "wheel", orbit: out ? ORBIT.songsOut : ORBIT.songs, angle: center + fan * step, label: s.title, title: s.title, family: "song", size: 13, data: { type: "song", songId: s.id, hubId: hub } });
+      });
+    } else {
+      const maxOffset = minor ? 10 : 11;
+      const defaultStep = minor ? 5 : 9;
+      const rings: number[] = crowded
+        ? [ORBIT.songsOut, ORBIT.songsFar]
+        : list.length <= 6
+          ? [ORBIT.songs, ORBIT.songsOut]
+          : [ORBIT.songs, ORBIT.songsOut, ORBIT.songsFar];
+
+      const ringLists = rings.map(() => [] as { song: MapSong; idx: number }[]);
+      list.forEach((song, idx) => {
+        ringLists[idx % rings.length].push({ song, idx });
+      });
+
+      ringLists.forEach((items, ringIdx) => {
+        const orbit = rings[ringIdx];
+        const count = items.length;
+        // Stagger odd rings slightly inward so adjacent rings avoid radial alignment.
+        const ringMax = ringIdx % 2 === 1 ? maxOffset * 0.88 : maxOffset;
+        const span =
+          count <= 1
+            ? 0
+            : count === 2
+              ? Math.min(ringMax * 2, defaultStep * (ringIdx % 2 === 1 ? 0.92 : 1.45))
+              : ringMax * 2;
+        items.forEach(({ song }, pos) => {
+          const offset = count <= 1 ? 0 : -span / 2 + (pos / (count - 1)) * span;
+          const id = `tune:${song.id}`;
+          songLinks.push({ to: id, shape: "s", bend: 16, kind: "song" });
+          nodes.push({ id, kind: "song", group: "wheel", orbit, angle: center + offset, label: song.title, title: song.title, family: "song", size: 13, data: { type: "song", songId: song.id, hubId: hub } });
+        });
+      });
+    }
+
+    at.out = [...(at.out ?? []), ...songLinks];
   });
 
   return { origin: { x: MID, y: MID }, groups, nodes };

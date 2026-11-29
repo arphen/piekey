@@ -3,7 +3,7 @@ import { buildDeck } from "../song/deck";
 import { keyStudySheet } from "../song/keyStudy";
 import { foundationKey, TECHNIQUE_TRACKS } from "../song/technique";
 import { buildTimeline } from "../tunes/order";
-import { homeTreeSpec, KEYSTONES, keystoneId, MID, ORBIT } from "../overview/homeTree";
+import { homeTreeSpec, homeView, KEYSTONES, keystoneId, MID, ORBIT } from "../overview/homeTree";
 import { bearingOf, resolveTree } from "../tree/layout";
 import type { TreeSpec } from "../tree/model";
 
@@ -95,5 +95,53 @@ describe("foundations in their own key", () => {
     const card = deckOf("M2").cards.find((c) => c.id === "tech:pyramid:core")!;
     const romanAt = (beat: number) => card.context[card.steps.findIndex((s) => s !== null && (s.startBeat ?? 0) >= beat)]?.roman;
     expect([0, 4, 8, 12].map(romanAt)).toEqual(["I", "IV", "V7", "I"]);
+  });
+});
+
+describe("dense library home tree scaling", () => {
+  const signedDelta = (a: number, b: number) => (((a - b) % 360) + 540) % 360 - 180;
+
+  it("keeps dense keys strictly inside their own spoke corridor and inside homeView without disc overlap", () => {
+    const songs = [
+      ...Array.from({ length: 15 }, (_, i) => ({ id: `c-${i}`, title: `C Song ${i}`, key: "C-major", fill: 0 })),
+      ...Array.from({ length: 12 }, (_, i) => ({ id: `d-${i}`, title: `D Song ${i}`, key: "D-major", fill: 0 })),
+      ...Array.from({ length: 10 }, (_, i) => ({ id: `g-${i}`, title: `G Song ${i}`, key: "G-major", fill: 0 })),
+      ...Array.from({ length: 8 }, (_, i) => ({ id: `am-${i}`, title: `Am Song ${i}`, key: "A-minor", fill: 0 })),
+    ];
+
+    const tree = resolveTree(homeTreeSpec(songs));
+    const view = homeView(tree);
+
+    for (const n of tree.nodes) {
+      expect(n.x - n.size).toBeGreaterThanOrEqual(view.x);
+      expect(n.x + n.size).toBeLessThanOrEqual(view.x + view.w);
+      expect(n.y - n.size).toBeGreaterThanOrEqual(view.y);
+      expect(n.y + n.size).toBeLessThanOrEqual(view.y + view.h);
+    }
+
+    const songNodes = tree.nodes.filter((n) => n.kind === "song");
+    expect(songNodes).toHaveLength(45);
+
+    const byHub = new Map<string, typeof songNodes>();
+    for (const node of songNodes) {
+      if (node.data?.type !== "song") continue;
+      const hub = tree.byId.get(node.data.hubId)!;
+      const minor = node.data.hubId.startsWith("m");
+      const spokeCenter = minor ? (hub.bearing + 15) % 360 : hub.bearing;
+      const maxCorridor = minor ? 10 : 11;
+      expect(Math.abs(signedDelta(node.bearing, spokeCenter))).toBeLessThanOrEqual(maxCorridor + 1e-6);
+      byHub.set(node.data.hubId, [...(byHub.get(node.data.hubId) ?? []), node]);
+    }
+
+    // C major uses all three song rings and separates all 15 discs cleanly.
+    const cNodes = byHub.get("M0")!;
+    expect(new Set(cNodes.map((n) => n.orbit))).toEqual(new Set([ORBIT.songs, ORBIT.songsOut, ORBIT.songsFar]));
+    for (const [, list] of byHub) {
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          expect(Math.hypot(list[i].x - list[j].x, list[i].y - list[j].y)).toBeGreaterThanOrEqual(26);
+        }
+      }
+    }
   });
 });

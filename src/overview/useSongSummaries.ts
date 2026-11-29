@@ -25,8 +25,16 @@ export function cachedSong(tuneId: string): Readonly<Pick<CachedDeck, "sheet" | 
 
 function stampOf(id: string, name: string, xml: string): string {
   let hash = 0;
-  for (let i = 0; i < xml.length; i += 1) hash = (hash * 31 + xml.charCodeAt(i)) | 0;
-  return `${id}:${name}:${xml.length}:${hash}`;
+  const len = xml.length;
+  if (len <= 8192) {
+    for (let i = 0; i < len; i += 1) hash = (hash * 31 + xml.charCodeAt(i)) | 0;
+  } else {
+    for (let i = 0; i < 1024; i += 1) hash = (hash * 31 + xml.charCodeAt(i)) | 0;
+    const stride = Math.max(1, Math.floor((len - 2048) / 2048));
+    for (let i = 1024; i < len - 1024; i += stride) hash = (hash * 31 + xml.charCodeAt(i)) | 0;
+    for (let i = len - 1024; i < len; i += 1) hash = (hash * 31 + xml.charCodeAt(i)) | 0;
+  }
+  return `${id}:${name}:${len}:${hash}`;
 }
 
 export interface SongSummaries {
