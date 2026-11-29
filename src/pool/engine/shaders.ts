@@ -648,15 +648,16 @@ void main() {
     float b = 0.5 + 0.5 * cos(6.2832 * r / (lambda * uTunerWave.y) + uTunerWave.x);
     tunerGlow = vec3(0.54, 0.96, 0.68) * a * b * exp(-r * r / (uTuner.z * uTuner.z)) * uTuner.w * 0.16;
   }
-  // Keep AbyssalWater visible underneath at rest; fluid, ripples, localized wounds and earned bioluminescence emerge richly over the lagoon.
-  float earned = clamp(smoothstep(0.01, 0.52, uEmission) * 0.82 + smoothstep(0.02, 0.45, uLava) * 0.28 + localWound * 0.58, 0.0, 0.94) * (1.0 - 0.65 * lens);
+  // Keep AbyssalWater visible underneath at rest; as groove builds, the living pool takes over seamlessly
+  // (including calm lenses, which scene() already dims toward dark rest water instead of punching transparent holes).
+  float earned = clamp(smoothstep(0.01, 0.52, uEmission) * 0.88 + smoothstep(0.02, 0.45, uLava) * 0.30 + localWound * 0.58, 0.0, 1.0);
   vec3 light = glow + bloom + tunerGlow;
   vec3 rgb = colour * earned + light;
   // dynamic soft knee: dark values pass untouched, ecstatic peaks shine richly without harsh clipping
   float knee = mix(0.58, 0.84, uEmission);
   vec3 over = max(rgb - knee, 0.0);
   rgb = min(rgb, knee) + over / (1.0 + over / 0.48);
-  float alpha = clamp(max(earned, max(rgb.r, max(rgb.g, rgb.b))), 0.0, 0.96);
+  float alpha = clamp(max(earned, max(rgb.r, max(rgb.g, rgb.b))), 0.0, 1.0);
   // dither the dark gradients against banding
   float noise = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
   vec3 outRgb = min(max(rgb + (noise - 0.5) / 255.0 * alpha, 0.0), vec3(alpha));

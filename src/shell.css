@@ -293,9 +293,10 @@
   position: absolute;
   inset: 0;
 }
-.ss.fp-standalone,
+.app > .ss.fp-standalone,
 .app > .ss.guitar-tools {
-  top: var(--topbar-h, 48px);
+  position: fixed;
+  inset: var(--topbar-h, 48px) 0 0 0;
   z-index: 20;
 }
 .app .fp-standalone .ss-free.fp-room {
