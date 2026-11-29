@@ -1,4 +1,5 @@
 import { FAMOUS, type Famous } from "./theory";
+import { loadRepertoire, matchWishlistTrack, type RepertoireTrack } from "../tunes/repertoire";
 
 /**
  * Songs from the user's own Spotify playlists ("Guitar" and "Liked Songs"), mapped to the
@@ -40,8 +41,39 @@ export const LIBRARY_SIZE = 91;
 
 export const spotifyUrl = (id: string) => `https://open.spotify.com/track/${id}`;
 
+function activeWishlist(): RepertoireTrack[] {
+  try {
+    return loadRepertoire().wishlist.filter((t) => !t.skipped);
+  } catch {
+    return [];
+  }
+}
+
+function songMatchesWishlist(song: MySong, wishlist: readonly RepertoireTrack[]): boolean {
+  if (wishlist.length === 0) return false;
+  if (wishlist.some((t) => t.spotifyId === song.spotify || t.id === song.spotify)) return true;
+  return matchWishlistTrack(song.title, song.artist, wishlist) !== null;
+}
+
+export function isInUserRepertoire(song: MySong): boolean {
+  return songMatchesWishlist(song, activeWishlist());
+}
+
 export function songsFor(progressionId: string): MySong[] {
-  return MY_SONGS.filter((s) => s.progression === progressionId);
+  const base = MY_SONGS.filter((s) => s.progression === progressionId);
+  if (base.length === 0) return base;
+  const wishlist = activeWishlist();
+  if (wishlist.length === 0) return base;
+  const matched: MySong[] = [];
+  const rest: MySong[] = [];
+  for (const song of base) {
+    if (songMatchesWishlist(song, wishlist)) {
+      matched.push(song.guitar ? song : { ...song, guitar: true });
+    } else {
+      rest.push(song);
+    }
+  }
+  return [...matched, ...rest];
 }
 
 const rotations = (xs: string[]) => xs.map((_, i) => [...xs.slice(i), ...xs.slice(0, i)].join(" "));

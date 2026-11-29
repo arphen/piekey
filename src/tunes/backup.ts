@@ -4,6 +4,7 @@ import { recordLibraryChange, recordStorageChange } from "../sync/journal";
 import { syncableStorageKey, validAttemptConditions, validGoalData } from "../sync/model";
 import { CURRICULUM_KEY, validCurriculumConfig } from "../song/curriculum";
 import { CUSTOM_EXERCISES_KEY, validCustomExerciseBook } from "../song/customExercises";
+import { REPERTOIRE_KEY, validRepertoireStore } from "./repertoire";
 import { whilePracticeIdle } from "../platform/practiceWindow";
 
 const LIBRARY = "guitar-tunes-v2";
@@ -136,6 +137,11 @@ export function parseBackup(raw: string): PracticeBackup {
       let curriculum: unknown;
       try { curriculum = JSON.parse(entry); } catch { throw new Error("The curriculum settings in the backup are not readable."); }
       if (!validCurriculumConfig(curriculum)) throw new Error("The curriculum settings in the backup are invalid.");
+    }
+    if (key === REPERTOIRE_KEY) {
+      let repertoire: unknown;
+      try { repertoire = JSON.parse(entry); } catch { throw new Error("The repertoire settings in the backup are not readable."); }
+      if (!validRepertoireStore(repertoire)) throw new Error("The repertoire settings in the backup are invalid.");
     }
   }
   return { format: FORMAT, version: 1, createdAt: typeof backup.createdAt === "string" ? backup.createdAt : "", recordings: "excluded", tunes: backup.tunes, storage: portable };
