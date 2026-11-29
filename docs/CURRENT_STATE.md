@@ -76,6 +76,18 @@ handoff remains a separate hardware/lifecycle check. Progress recordings now hav
 Restart and seek buttons for the played cursor, sharing one routed player per comparison. Controls,
 cleanup and late-start cancellation have mounted coverage; physical audio remains unverified.
 
+## Songsterr & Spotify repertoire scaling (2026-11-29)
+
+- **Smarter Guitar Pro (`.gp`) tuning, capo & chord inference (`src/tunes/guitarpro.ts`, `src/tunes/musicxml.ts`)**:
+  - Extracts track guitar tunings (Standard, Drop D, Eb/D/C Standard, Drop Db/C, Open G/D, DADGAD, or custom note lists) and capo frets into MusicXML `<staff-details>` / `<staff-tuning>` / `<capo>`, exposed on `LeadSheet.source` (`tuning`, `capo`, `isStandardTuning`) with non-standard/capo warnings; fixes fallback GP note MIDI resolution when `<Property name="Midi">` is absent.
+  - When a `.gp` score has no explicit `DiagramCollection` chord symbols, infers deduplicated `<harmony>` symbols from polyphonic strummed guitar tracks via `nameVoicing`.
+- **Local-first Spotify Exportify Repertoire, Wishlist & Collection Tags (`src/tunes/repertoire.ts`, `src/components/SpotifyRepertoirePanel.tsx`, `src/ear/library.ts`, `src/sync/model.ts`, `src/tunes/backup.ts`)**:
+  - Synced & backed-up store (`guitar-repertoire-v1`, bounded & validated) for Exportify `.csv`/`.zip` playlist imports with smart electronic/techno auto-deselect preview, fuzzy Songsterr/library matching, 1-click Songsterr search & Spotify listen links, custom song tags/collections, and dynamic prioritization of user repertoire tracks in `ear/library.ts`.
+- **Dense-library Home tree scaling, Catalog caching & Section Jumps (`src/overview/homeTree.ts`, `src/components/OverviewView.tsx`, `src/overview/useSongSummaries.ts`, `src/tunes/catalog.ts`, `src/components/LibraryGrid.tsx`, `src/components/TuneView.tsx`)**:
+  - Keeps dense keys (>3 songs) strictly inside their spoke corridors across up to 3 radial rings (`ORBIT.songsFar`); large libraries (>16 songs with an explicit session set) default Home's wheel to active session songs with an on-wheel `Session / All library` toggle.
+  - Caches parsed catalog metadata and stride-hashes large score XML; Library surfaces Songbook / Spotify Wishlist modes, `"Standard tuning"` and collection/vibe tag filters, tuning/capo pills, inline tag editing, and sections; Song view adds header tuning/capo/Spotify pills and 1-click section jump chips that loop/select exact playing-order passages.
+- **Verified:** `make check` (typecheck, repo map freshness, 46 suites / 553 tests passed), `npm run build:quiet`, plus local Node verification against real Exportify `.zip` and Songsterr `.gp` files. **Runtime-unverified:** live browser layout/interactions, drag-drop in a real browser, and physical guitar/audio sessions.
+
 ## Exercise pacing, flow & song-arc overhaul (2026-11-26 / 2026-11-28)
 
 - **Custom Exercise Recorder, Score Mistake Editor & Unified Curriculum Overview (2026-11-28)**:

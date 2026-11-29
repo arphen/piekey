@@ -219,7 +219,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/InputBar.tsx` — `InputBar:17`
 - `src/components/LeadSheet.tsx` — `LeadSheet:35`, `ChordSymbol:210`
 - `src/components/LearnView.tsx` — `LearnView:34`
-- `src/components/LibraryGrid.tsx` — `LibraryGrid:21`
+- `src/components/LibraryGrid.tsx` — `LibraryGrid:39`
 - `src/components/OverviewView.tsx` — `OverviewView:75`
 - `src/components/PassiveTree.tsx` — `TreeView:9`, `NodeSkinProps:16`, `NodeSkin:25`, `TreeSkins:32`, `stagePoint:39`, `progressClasses:44`, `PassiveTree:49`
 - `src/components/PracticeAtmosphere.tsx` — `PracticeAtmosphere:15`, `BeatPulse:188`
@@ -238,11 +238,12 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/SkillTree.tsx` — `SkillTree:18`
 - `src/components/SongCoach.tsx` — `RoomSurface:99`, `RoomRequest:101`, `RoomHandle:106`, `openPractice:260`, `SongCoach:330`, `SongCoachRoom:338`
 - `src/components/SongMap.tsx` — `SongMap:138`
+- `src/components/SpotifyRepertoirePanel.tsx` — `SpotifyRepertoirePanel:27`
 - `src/components/Transport.tsx` — `Transport:18`
 - `src/components/TriadWheel.tsx` — `TriadWheel:48`
 - `src/components/TriadsView.tsx` — `TriadsView:153`
 - `src/components/TunePicker.tsx` — `TunePicker:14`
-- `src/components/TuneView.tsx` — `PracticeLaunchOptions:41`, `TuneView:57`
+- `src/components/TuneView.tsx` — `PracticeLaunchOptions:42`, `TuneView:58`
 - `src/components/UnitCard.tsx` — `UnitCard:22`
 - `src/components/WisteriaArt.tsx` — `scallopPath:12`, `calyxPath:30`, `leafPath:46`, `WisteriaDefs:205`, `WisteriaUnderlay:262`, `CoreMedallion:456`, `HubMedallion:486`, `SkillBlossom:553`, `NotableFrame:600`, `KeystoneFrame:649`, `TravelBead:704`, `PetalCradle:714`, `SongMedallion:728`
 - `src/components/goal-chooser.css`
