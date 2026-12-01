@@ -93,9 +93,7 @@ export class Renderer {
   private bloomA: Target | null = null;
   private bloomB: Target | null = null;
   private floaterLayer: Target | null = null;
-  private heatIdle = 20; // skip heat passes completely until lava actually wakes in deep flow
-  private flowPhase = 0.25; // both flow fields start part-way, so neither restarts at once
-  private flowMix = 0.5;
+  private heatIdle = 20; // skip heat passes completely until mist actually wakes in groove
   private readonly arrays = { rects: new Float32Array(64), meta: new Float32Array(64), a8: new Float32Array(32), b8: new Float32Array(32), c4: new Float32Array(16), w4: new Float32Array(16), t8: new Float32Array(24), r8: new Float32Array(8), f2: new Float32Array(8), sprites: new Float32Array(SPRITES.flat()) };
   private readonly timer: { ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null; free: WebGLQuery[]; busy: WebGLQuery[]; ms: number | null };
 
@@ -321,7 +319,7 @@ export class Renderer {
     };
     advect(velocity, Math.exp((-LN2 * dt) / Math.max(0.2, s.velocityHalfLife)));
 
-    // Heat only runs while there is lava, and for a while after so the blobs can cool and sink.
+    // Heat/mist only runs while there is mist, and for a while after so it drifts away softly.
     this.heatIdle = params.lava > 0.001 || s.emitters.length ? 0 : this.heatIdle + dt;
     if (this.heatIdle < 20) {
       this.run(P.heat, heat.write, (u) => {
@@ -339,159 +337,34 @@ export class Renderer {
       heat.swap();
     }
 
-    // two flow phases half a period apart: each restarts from the plain photograph while unseen
-    const before = this.flowPhase;
-    this.flowPhase += dt / Math.max(1, params.flowPeriod);
-    const resetA = Math.floor(this.flowPhase) !== Math.floor(before) ? 1 : 0;
-    const resetB = Math.floor(this.flowPhase + 0.5) !== Math.floor(before + 0.5) ? 1 : 0;
-    this.flowMix = 1 - Math.abs(2 * (this.flowPhase - Math.floor(this.flowPhase)) - 1);
-    this.run(P.marble, marble.write, (u) => {
-      this.bind(u, "uVelocity", velocity.read.texture, 0);
-      this.bind(u, "uMarble", marble.read.texture, 1);
-      this.f1(u, "uDt", dt);
-      this.f1(u, "uAspect", this.aspect);
-      this.f2(u, "uReset", resetA, resetB);
-    });
-    marble.swap();
-
-    // slow, deep-water rolling swells: capped at 3 sub-steps so ripples glide dreamlike and light on GPU
-    const steps = Math.max(1, Math.min(3, Math.round((dt * 0.15 * waves.read.height) / 0.67)));
-    const damp = Math.exp((-LN2 * dt) / steps / Math.max(0.1, params.rippleHalfLife));
-    for (let i = 0; i < steps; i++) {
-      this.run(P.waves, waves.write, (u) => {
-        this.f2(u, "uTexel", 1 / waves.read.width, 1 / waves.read.height);
-        this.f1(u, "uAspect", this.aspect);
-        this.bind(u, "uWaves", waves.read.texture, 0);
-        this.f1(u, "uK", 0.38);
-        this.f1(u, "uDamp", damp);
-        this.stones(u, i === 0 ? s.stones : [], (st) => st.amp * 0.040, (st) => st.radius, false, true);
-        this.rects(u, s.rects);
-      });
-      waves.swap();
-    }
-
     this.run(P.dye, dye.write, (u) => {
       this.bind(u, "uVelocity", velocity.read.texture, 0);
       this.bind(u, "uSource", dye.read.texture, 1);
       this.f1(u, "uDt", dt);
       this.f1(u, "uAspect", this.aspect);
       this.f1(u, "uDecay", Math.exp((-LN2 * dt) / 3.8));
-      this.stones(u, s.stones, (st) => st.amp * (st.dye ?? 1) * 0.22, (st) => st.radius * 1.6, true);
+      this.stones(u, s.stones, (st) => st.amp * (st.dye ?? 1) * 0.16, (st) => st.radius * 1.8, true);
     });
     dye.swap();
-
-    const particles = this.particles;
-    if (particles && this.tier.floaters > 0) {
-      this.run(P.particles, particles.write, (u) => {
-        this.bind(u, "uParticles", particles.read.texture, 0);
-        this.bind(u, "uVelocity", velocity.read.texture, 1);
-        this.bind(u, "uCurl", curl.texture, 2);
-        this.f1(u, "uDt", dt);
-        this.f1(u, "uAspect", this.aspect);
-        this.f2(u, "uDriftVelocity", s.driftVelocity[0], s.driftVelocity[1]);
-      });
-      particles.swap();
-    }
   }
 
-  /** Draws the pool to the canvas. Safe to call without a step (a still frame). */
+  /** Draws the translucent mist & tuner-moiré veil over the unbroken foreground water. Safe to call without a step. */
   render(s: FrameState): void {
     const gl = this.gl;
-    const { marble, waves, heat, dye, bloomA, bloomB, floaterLayer, photo, leaf } = this;
-    if (!marble || !waves || !heat || !dye || !bloomA || !bloomB || !floaterLayer || !photo || !leaf) return;
+    const { heat, dye } = this;
+    if (!heat || !dye) return;
     gl.bindVertexArray(this.vao);
     const params = s.params;
-    const visible = this.particles ? Math.min(this.tier.floaters, params.floaters) : 0;
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, floaterLayer.fbo);
-    gl.viewport(0, 0, floaterLayer.width, floaterLayer.height);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    if (visible > 0.01 && this.particles) {
-      const u = this.p.floaters;
-      gl.useProgram(u.program);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      this.bind(u, "uParticles", this.particles.read.texture, 0);
-      this.bind(u, "uWaves", waves.read.texture, 1);
-      this.bind(u, "uPhoto", this.origin ?? photo, 2);
-      this.f1(u, "uAspect", this.aspect);
-      this.f1(u, "uPhotoScale", PHOTO_SCALE);
-      this.f1(u, "uVisible", visible);
-      gl.uniform4fv(this.uniform(u, "uSprite"), this.arrays.sprites);
-      gl.uniform1i(this.uniform(u, "uSpriteCount"), SPRITES.length);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.ceil(visible));
-      gl.disable(gl.BLEND);
-    }
-
-    const scene = (u: Program) => {
-      this.bind(u, "uPhoto", photo, 0);
-      this.bind(u, "uLeaf", leaf, 1);
-      this.bind(u, "uMarble", marble.read.texture, 2);
-      this.bind(u, "uWaves", waves.read.texture, 3);
-      this.bind(u, "uHeat", heat.read.texture, 4);
-      this.bind(u, "uDye", dye.read.texture, 5);
-      this.bind(u, "uFloaters", floaterLayer.texture, 6);
+    this.run(this.p.composite, null, (u) => {
+      this.bind(u, "uHeat", heat.read.texture, 0);
+      this.bind(u, "uDye", dye.read.texture, 1);
       this.f1(u, "uAspect", this.aspect);
       this.f1(u, "uTime", s.time);
-      this.f2(u, "uDrift", s.drift[0], s.drift[1]);
-      this.f1(u, "uPhotoScale", PHOTO_SCALE);
-      this.f1(u, "uSaturation", params.saturation);
-      this.f1(u, "uSepia", params.sepia);
-      this.f1(u, "uBrightness", params.brightness);
-      this.f1(u, "uContrast", params.contrast);
-      this.f1(u, "uSpread", params.spread);
-      this.f1(u, "uDawn", s.dawn);
       this.f1(u, "uEmission", params.emission);
-      this.f1(u, "uKick", s.kick);
       this.f1(u, "uLava", Math.min(0.85, params.lava));
-      const decay = Math.max(0, Math.min(1, s.decay ?? 0));
-      this.f1(u, "uRefract", 0.036);
-      this.f1(u, "uDyeGain", 0.02 + params.emission * 0.11);
-      this.f1(u, "uDecay", decay);
+      this.f1(u, "uDyeGain", 0.02 + params.emission * 0.10);
       this.f1(u, "uCalmDepth", Math.min(1, params.spread * 1.4));
-      gl.uniform3f(this.uniform(u, "uTint"), s.tint[0], s.tint[1], s.tint[2]);
-      const { w4 } = this.arrays;
-      w4.fill(0);
-      const nw = Math.min(4, s.wounds?.length ?? 0);
-      for (let i = 0; i < nw; i++) {
-        const w = s.wounds![i];
-        w4.set([w.x, w.y, w.radius, w.severity], i * 4);
-      }
-      gl.uniform4fv(this.uniform(u, "uWounds"), w4);
-      gl.uniform1i(this.uniform(u, "uWoundCount"), nw);
-      const h = s.heal;
-      gl.uniform4f(this.uniform(u, "uHeal"), h?.x ?? 0, h?.y ?? 0, h?.age ?? 10, h?.strength ?? 0);
-      this.f2(u, "uWaveTexel", 1 / waves.read.width, 1 / waves.read.height);
-      this.f1(u, "uWaveCell", 1 / waves.read.height);
-      const { c4 } = this.arrays;
-      const n = Math.min(4, s.rings.length);
-      s.rings.slice(0, n).forEach((r, i) => c4.set([r.x, r.y, r.age, r.strength], i * 4));
-      gl.uniform4fv(this.uniform(u, "uRings"), c4);
-      gl.uniform1i(this.uniform(u, "uRingCount"), n);
-      const { f2 } = this.arrays;
-      const nf = Math.min(2, s.flashes.length);
-      s.flashes.slice(0, nf).forEach((f, i) => f2.set([f.x, f.y, f.radius, f.amount], i * 4));
-      gl.uniform4fv(this.uniform(u, "uFlash"), f2);
-      gl.uniform1i(this.uniform(u, "uFlashCount"), nf);
-      this.f1(u, "uFlowMix", this.flowMix);
-      const turning = this.pond && s.morph ? s.morph : null;
-      this.bind(u, "uPhotoB", this.pond ?? photo, 8);
-      this.f1(u, "uMorph", turning ? Math.max(0, Math.min(1, turning.amount)) : 0);
-      this.f2(u, "uMorphSeed", turning?.seed[0] ?? 0, turning?.seed[1] ?? 0);
       this.rects(u, s.rects);
-    };
-
-    const bloom = params.bloom * (this.tier.bloom > 0 ? 1 : 0);
-    if (bloom > 0.001) {
-      this.run(this.p.bright, bloomA, scene);
-      this.run(this.p.blur, bloomB, (u) => { this.bind(u, "uSource", bloomA.texture, 0); this.f2(u, "uStep", 1 / bloomA.width, 0); });
-      this.run(this.p.blur, bloomA, (u) => { this.bind(u, "uSource", bloomB.texture, 0); this.f2(u, "uStep", 0, 1 / bloomA.height); });
-    }
-    this.run(this.p.composite, null, (u) => {
-      scene(u);
-      this.bind(u, "uBloom", bloom > 0.001 ? bloomA.texture : this.black, 7);
-      this.f1(u, "uBloomGain", bloom);
       const t = s.tuner;
       gl.uniform4f(this.uniform(u, "uTuner"), t?.x ?? 0, t?.y ?? 0, t?.radius ?? 0.1, t?.amount ?? 0);
       this.f2(u, "uTunerWave", t?.phase ?? 0, t?.ratio ?? 1);

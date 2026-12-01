@@ -638,35 +638,52 @@ void main() {
 }
 `;
 
-export const COMPOSITE = `${HEAD}${SCENE}
-uniform sampler2D uBloom;
-uniform float uBloomGain;
+export const COMPOSITE = `${HEAD}${RECTS}
+uniform sampler2D uHeat;
+uniform sampler2D uDye;
+uniform float uAspect;
+uniform float uTime;
+uniform float uEmission;
+uniform float uLava;
+uniform float uDyeGain;
+uniform float uCalmDepth;
 uniform vec4 uTuner; // xy, z radius, w amount
 uniform vec2 uTunerWave; // x phase, y wavelength ratio
 uniform vec2 uResolution;
 void main() {
-  vec3 colour; vec3 glow; float lens; float localWound;
-  scene(vUv, colour, glow, lens, localWound);
-  vec3 bloom = texture(uBloom, vUv).rgb * uBloomGain * 0.26 * (1.0 - 0.75 * lens);
+  vec2 p = vUv * vec2(uAspect, 1.0);
+  // Keep text and dial areas extra serene so the unbroken foreground water stays crisp and legible.
+  float calm = 0.0;
+  for (int i = 0; i < 16; i++) {
+    if (i >= uRectCount) break;
+    if (flag(uRectMeta[i].y, 2.0)) {
+      calm = max(calm, 1.0 - smoothstep(-0.02, 0.09, rectSdf(p, uRects[i], uRectMeta[i].x)));
+    }
+  }
+  float quiet = mix(1.0, 0.28, calm * uCalmDepth);
+
+  // Pure drifting nocturnal harbor mist/fog from the advected heat field (no photo warping, no yellow leaves).
+  float h = texture(uHeat, vUv).x;
+  float mist = smoothstep(0.14, 0.68, h) * uLava;
+  float veil = smoothstep(0.04, 0.42, h) * (1.0 - smoothstep(0.50, 0.96, h)) * uLava;
+  vec3 mistCol = mix(vec3(0.03, 0.16, 0.22), vec3(0.10, 0.36, 0.34), smoothstep(0.22, 0.78, h));
+  // Keep any note dye strictly in the deep cool cyan-emerald harbor spectrum (never yellow).
+  vec3 dyeRaw = texture(uDye, vUv).rgb;
+  float dyeLuma = dot(dyeRaw, vec3(0.2126, 0.7152, 0.0722));
+  vec3 coolDye = vec3(0.08, 0.56, 0.52) * dyeLuma * uDyeGain * 0.45;
+
   vec3 tunerGlow = vec3(0.0);
   if (uTuner.w > 0.001) {
-    // Two ring sets, the second detuned; their moiré moves at the string's real beat frequency.
-    float r = length(vUv * vec2(uAspect, 1.0) - uTuner.xy);
+    float r = length(p - uTuner.xy);
     float lambda = 0.016;
     float a = 0.5 + 0.5 * cos(6.2832 * r / lambda);
     float b = 0.5 + 0.5 * cos(6.2832 * r / (lambda * uTunerWave.y) + uTunerWave.x);
-    tunerGlow = vec3(0.54, 0.96, 0.68) * a * b * exp(-r * r / (uTuner.z * uTuner.z)) * uTuner.w * 0.16;
+    tunerGlow = vec3(0.22, 0.86, 0.68) * a * b * exp(-r * r / (uTuner.z * uTuner.z)) * uTuner.w * 0.16;
   }
-  // Keep AbyssalWater visible underneath at rest; as groove builds, the living pool takes over gently.
-  float earned = clamp(smoothstep(0.02, 0.62, uEmission) * 0.84 + smoothstep(0.03, 0.48, uLava) * 0.26 + localWound * 0.52, 0.0, 1.0);
-  vec3 light = glow + bloom + tunerGlow;
-  vec3 rgb = colour * earned + light;
-  // nocturnal soft knee: keeps dark harbor depth intact and prevents green washout
-  float knee = mix(0.36, 0.50, uEmission);
-  vec3 over = max(rgb - knee, 0.0);
-  rgb = min(rgb, knee) + over / (1.0 + over / 0.22);
-  float alpha = clamp(max(earned, max(rgb.r, max(rgb.g, rgb.b))), 0.0, 1.0);
-  // dither the dark gradients against banding
+
+  float fogAlpha = clamp((mist * 0.24 + veil * 0.12) * (0.45 + 0.55 * uEmission) * quiet, 0.0, 0.34);
+  vec3 rgb = mistCol * fogAlpha + (coolDye + mistCol * veil * 0.14) * quiet + tunerGlow;
+  float alpha = clamp(max(fogAlpha, max(rgb.r, max(rgb.g, rgb.b))), 0.0, 0.42);
   float noise = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
   vec3 outRgb = min(max(rgb + (noise - 0.5) / 255.0 * alpha, 0.0), vec3(alpha));
   o = vec4(outRgb, alpha);
