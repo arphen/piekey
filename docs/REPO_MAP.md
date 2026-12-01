@@ -196,7 +196,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/setup.ts` — `InputSetup:2`, `AudioSetup:7`, `currentInputSetup:14`, `currentAudioSetup:15`, `setInputSetup:16`, `setOutputSetup:17`, `sameInputSetup:18`, `sameAudioSetup:20`
 - `src/audio/usePlayer.ts` — `usePlayer:57`
 - `src/audio/useTakePlayback.ts` — `useTakePlayback:23`
-- `src/components/AbyssalWater.tsx` — `WaterScene:8`, `WaterDrive:19`, `publishWaterDrive:44`, `wakeWaterDrive:55`, `hasLiveAbyssalWater:60`, `useLiveAbyssalWater:70`, `AbyssalWater:547`
+- `src/components/AbyssalWater.tsx` — `WaterScene:8`, `WaterDrive:19`, `setLivingPoolActive:45`, `publishWaterDrive:55`, `wakeWaterDrive:66`, `hasLiveAbyssalWater:71`, `useLiveAbyssalWater:81`, `AbyssalWater:587`
 - `src/components/Calibrate.tsx` — `Calibrate:34`
 - `src/components/CampfireView.tsx` — `CampfireView:21`
 - `src/components/ChordBox.tsx` — `ChordBox:15`
@@ -302,7 +302,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/pool/engine/shaders.ts` — `VERTEX:14`, `CURL:58`, `FORCES:71`, `DIVERGENCE:131`, `PRESSURE:144`, `GRADIENT:160`, `ADVECT:176`, `HEAT:189`, `MARBLE:214`, `WAVES:228`, `DYE:255`, `PARTICLES:279`, `FLOATER_VERTEX:302`, `FLOATER_FRAGMENT:332`, `BRIGHT:623`, `BLUR:631` (+2 more)
 - `src/pool/golden.ts` — `PHI:3`, `GOLDEN_ANGLE:4`, `FIBONACCI:5`, `PHRASE_WRAP:6`, `phyllotaxis:11`, `spiral:19`, `goldenSpread:26`, `wander:29`, `mulberry32:36`
 - `src/pool/groove.ts` — `GrooveFrame:11`, `GrooveContext:12`, `GrooveOnset:17`, `GrooveState:19`, `createGroove:62`
-- `src/pool/host.ts` — `createHost:51`, `PoolHost:55`
+- `src/pool/host.ts` — `createHost:52`, `PoolHost:56`
 - `src/pool/mode.ts` — `RoomMode:6`, `RoomEffective:7`, `ROOM_MODES:8`, `parseRoomMode:27`, `nextRoomMode:32`, `setRoomMode:46`, `cycleRoomMode:52`, `probeLiving:55`, `markLivingDegraded:70`, `RoomInputs:81`, `RoomResolution:82`, `resolveRoom:84`, `useRoomRender:106`, `resetRoomForTests:117`
 - `src/pool/params.ts` — `GROOVE_ANCHORS:5`, `ANCHORS:7`, `PoolParams:26`, `at:32`, `poolParams:38`, `tintFor:52`, `decayTint:62`, `applyDecay:79`
 - `src/pool/pool.css`

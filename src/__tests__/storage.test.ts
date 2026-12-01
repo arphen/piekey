@@ -4,7 +4,7 @@ import { clearStorageError, getStorageIssues, retryStorageWrites, setStoredItem 
 import { loadStore } from "../song/leitner";
 import { createBackup, parseBackup, restoreBackup } from "../tunes/backup";
 import { writeTuneXml } from "../tunes/database";
-import { getLibraryIssues, LARGE_TUNE_CHARS, loadCompleteLibraryAsync, loadLibraryAsync, removeLibraryEntry, saveLibrary } from "../tunes/library";
+import { getLibraryIssues, LARGE_TUNE_CHARS, loadCompleteLibraryAsync, loadLibraryAsync, parseTuneEntry, removeLibraryEntry, saveLibrary } from "../tunes/library";
 
 const database = vi.hoisted(() => ({ files: new Map<string, string>(), fail: false }));
 vi.mock("../platform/practiceWindow", () => ({ whilePracticeIdle: async (action: () => Promise<void>) => { await action(); return true; } }));
@@ -201,5 +201,16 @@ describe("one-file practice backup", () => {
     expect(await restoreBackup(backup)).toBe(false);
     expect(loadStore(entry.id).meta?.title).toBe("Latest playing");
     expect(getStorageIssues().some((issue) => issue.area === "backup-restore")).toBe(true);
+  });
+
+  it("caches parseTuneEntry by entry identity, options, and XML content", () => {
+    const first = parseTuneEntry(entry);
+    const second = parseTuneEntry({ ...entry });
+    expect(second).toBe(first);
+    const shifted = parseTuneEntry({ ...entry, octaveShift: -12 });
+    expect(shifted).not.toBe(first);
+    const edited = parseTuneEntry({ ...entry, xml: entry.xml.replace("<step>C</step>", "<step>D</step>") });
+    expect(edited).not.toBe(first);
+    expect(edited.bars[0].notes[0].midi).not.toBe(first.bars[0].notes[0].midi);
   });
 });

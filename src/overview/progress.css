@@ -50,8 +50,7 @@
   padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(5, 14, 28, 0.74);
-  backdrop-filter: blur(12px);
+  background: rgba(5, 14, 28, 0.84);
   color: var(--ink-soft);
   font-size: 12.5px;
   transition: transform 0.2s cubic-bezier(0.22, 1.4, 0.36, 1), border-color 0.18s, background 0.18s, color 0.18s;
@@ -75,9 +74,9 @@
   padding: 22px 24px;
   border: 1px solid var(--line-strong);
   border-radius: 20px;
-  background: linear-gradient(165deg, rgba(6, 16, 32, 0.8), rgba(4, 10, 22, 0.9));
-  backdrop-filter: blur(16px) saturate(1.22);
-  -webkit-backdrop-filter: blur(16px) saturate(1.22);
+  background: linear-gradient(165deg, rgba(6, 16, 32, 0.84), rgba(4, 10, 22, 0.92));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 20px 52px rgba(0, 6, 16, 0.52), 0 0 0 1px rgba(90, 232, 107, 0.06) inset;
 }
 
@@ -136,9 +135,9 @@
   padding: 18px 20px;
   border: 1px solid var(--line-strong);
   border-radius: 18px;
-  background: linear-gradient(155deg, rgba(7, 20, 38, 0.8), rgba(4, 11, 22, 0.9));
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: linear-gradient(155deg, rgba(7, 20, 38, 0.84), rgba(4, 11, 22, 0.92));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   overflow: hidden;
   transition: transform 0.22s cubic-bezier(0.22, 1.4, 0.36, 1), border-color 0.2s, box-shadow 0.22s;
 }

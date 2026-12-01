@@ -39,6 +39,17 @@ const waterDrives: { current: WaterDrive }[] = [];
 const waterDriveWakers = new Set<() => void>();
 const liveListeners = new Set<() => void>();
 const notifyLive = () => { liveListeners.forEach((fn) => fn()); };
+let livingPoolActive = false;
+
+/** Lets PoolHost tell AbyssalWater when the WebGL2 living pool is actively drawing on top, so both GPUs don't fight. */
+export function setLivingPoolActive(active: boolean): void {
+  livingPoolActive = active;
+}
+
+function readStillMode(): boolean {
+  try { return localStorage.getItem("guitar-room-render") === "still"; }
+  catch { return false; }
+}
 
 /** Registers the active decorative driver (last mounted wins; nested tools cleanly push/pop). */
 export function publishWaterDrive(drive: { current: WaterDrive }): () => void {
@@ -216,6 +227,10 @@ uniform float noteHue;
 uniform vec4 swells[3]; // xy origin, z age (s), w strength: responsive liquid note swells
 uniform vec4 wounds[4]; // xy pos, z radius, w severity: localized dying algae patches
 uniform vec4 healWave; // xy pos, z age (s), w strength: bioluminescent restoration wave
+uniform float hasWakes;
+uniform float hasBeatWaves;
+uniform float hasSwells;
+uniform float hasWounds;
 uniform sampler2D texA;
 uniform sampler2D texB;
 
@@ -301,68 +316,85 @@ void main() {
   swirl += spiralEddy(p, c2, 0.54, (-0.26 + 0.14 * cos(t * 0.06)) * vigor);
   swirl += spiralEddy(p, c3, 0.44, (0.20 * sin(t * 0.09 + 1.5)) * vigor);
   // Expressive harmonic note eddy that follows the player's pitch smoothly across the lagoon.
-  swirl += spiralEddy(p, notePos, 0.50, (noteHue * 2.0 - 1.0) * noteWarmth * (0.18 + 0.46 * bloom));
+  if (noteWarmth > 0.001) {
+    swirl += spiralEddy(p, notePos, 0.50, (noteHue * 2.0 - 1.0) * noteWarmth * (0.18 + 0.46 * bloom));
+  }
 
   // Responsive liquid swells gliding across the harbor as notes land.
   vec2 waveShift = vec2(0.0);
   float swellLight = 0.0;
-  for (int i = 0; i < 3; i++) {
-    vec4 sw = swells[i];
-    if (sw.w <= 0.001) continue;
-    vec2 d = p - sw.xy;
-    float dist = length(d) + 1e-4;
-    float radius = sw.z * 0.29; // organic deep-water propagation
-    float band = dist - radius;
-    float env = exp(-band * band / 0.026) * exp(-sw.z * 0.48) * sw.w;
-    float wave = sin(band * 22.0) * env;
-    waveShift += (d / dist) * wave * 0.036;
-    swellLight += env * (0.5 + 0.5 * cos(band * 16.0));
+  if (hasSwells > 0.5) {
+    for (int i = 0; i < 3; i++) {
+      vec4 sw = swells[i];
+      if (sw.w <= 0.001) continue;
+      vec2 d = p - sw.xy;
+      float dist = length(d) + 1e-4;
+      float radius = sw.z * 0.29; // organic deep-water propagation
+      float band = dist - radius;
+      float env = exp(-band * band / 0.026) * exp(-sw.z * 0.48) * sw.w;
+      float wave = sin(band * 22.0) * env;
+      waveShift += (d / dist) * wave * 0.036;
+      swellLight += env * (0.5 + 0.5 * cos(band * 16.0));
+    }
   }
 
   // Slow crossing ambient ocean swells rolling continuously across the lagoon.
-  float swellA = sin(p.x * 3.8 + p.y * 1.5 - t * 0.48);
-  float swellB = sin(-p.x * 2.4 + p.y * 3.5 - t * 0.36 + 1.2);
+  float phaseA = p.x * 3.8 + p.y * 1.5 - t * 0.48;
+  float phaseB = -p.x * 2.4 + p.y * 3.5 - t * 0.36 + 1.2;
+  float swellA = sin(phaseA);
+  float swellB = sin(phaseB);
+  float cosA = cos(phaseA);
+  float cosB = cos(phaseB);
   waveShift += vec2(
-    cos(p.x * 3.8 + p.y * 1.5 - t * 0.48) * 0.008 - cos(-p.x * 2.4 + p.y * 3.5 - t * 0.36 + 1.2) * 0.005,
-    cos(p.x * 3.8 + p.y * 1.5 - t * 0.48) * 0.004 + cos(-p.x * 2.4 + p.y * 3.5 - t * 0.36 + 1.2) * 0.007
+    cosA * 0.008 - cosB * 0.005,
+    cosA * 0.004 + cosB * 0.007
   );
   float oceanSheen = (0.5 + 0.5 * (swellA * 0.6 + swellB * 0.4));
 
   // Accumulating concentric rolling swells gliding continuously outward on heard beats (metronome & timed play).
   float beatWaveNormal = 0.0;
   float beatWaveGold = 0.0;
-  vec2 beatWaveShift = vec2(0.0);
-  float bd = length(p);
-  vec2 bDir = (p / max(bd, 1e-4)) * smoothstep(0.0, 0.06, bd);
-  for (int i = 0; i < 8; i++) {
-    vec4 bw = beatWaves[i];
-    if (bw.y <= 0.002) continue;
-    float age = bw.x;
-    float attack = smoothstep(0.0, 0.32, age);
-    float fade = exp(-age * 0.52) * (1.0 - smoothstep(3.4, 5.2, age));
-    float bRadius = 0.06 + age * 0.21;
-    float bBand = bd - bRadius;
-    float bEnv = exp(-bBand * bBand / 0.044) * attack * fade * bw.y;
-    beatWaveShift += bDir * sin(bBand * 8.5) * bEnv * 0.022;
-    beatWaveNormal += bEnv * (1.0 - bw.z);
-    beatWaveGold += bEnv * bw.z;
+  if (hasBeatWaves > 0.5) {
+    vec2 beatWaveShift = vec2(0.0);
+    float bd = length(p);
+    vec2 bDir = (p / max(bd, 1e-4)) * smoothstep(0.0, 0.06, bd);
+    for (int i = 0; i < 8; i++) {
+      vec4 bw = beatWaves[i];
+      if (bw.y <= 0.002) continue;
+      float age = bw.x;
+      float attack = smoothstep(0.0, 0.32, age);
+      float fade = exp(-age * 0.52) * (1.0 - smoothstep(3.4, 5.2, age));
+      float bRadius = 0.06 + age * 0.21;
+      float bBand = bd - bRadius;
+      float bEnv = exp(-bBand * bBand / 0.044) * attack * fade * bw.y;
+      beatWaveShift += bDir * sin(bBand * 8.5) * bEnv * 0.022;
+      beatWaveNormal += bEnv * (1.0 - bw.z);
+      beatWaveGold += bEnv * bw.z;
+    }
+    waveShift += beatWaveShift / (1.0 + length(beatWaveShift) * 10.0);
   }
-  waveShift += beatWaveShift / (1.0 + length(beatWaveShift) * 10.0);
 
   // 4-node viscous pointer wake: silky, weighted swirl trailing smoothly behind the cursor.
-  swirl += spiralEddy(p, wake0, 0.30, wakeSpin.x * 0.36);
-  swirl += spiralEddy(p, wake1, 0.36, wakeSpin.y * 0.28);
-  swirl += spiralEddy(p, wake2, 0.42, wakeSpin.z * 0.20);
-  swirl += spiralEddy(p, wake3, 0.48, wakeSpin.w * 0.13);
+  if (hasWakes > 0.5) {
+    swirl += spiralEddy(p, wake0, 0.30, wakeSpin.x * 0.36);
+    swirl += spiralEddy(p, wake1, 0.36, wakeSpin.y * 0.28);
+    swirl += spiralEddy(p, wake2, 0.42, wakeSpin.z * 0.20);
+    swirl += spiralEddy(p, wake3, 0.48, wakeSpin.w * 0.13);
+  }
 
   // Calm click stone-drop: smooth attack envelope (zero 1-frame flash) + single expanding ripple.
-  float burstEnv = smoothstep(0.0, 0.28, burstAge) * exp(-burstAge * 1.15);
-  float burstDecay = burstPower * burstEnv;
-  float distB = length(p - burstPos);
-  float ringRadius = burstAge * 0.30;
-  float ringWave = exp(-pow((distB - ringRadius) / 0.12, 2.0)) * burstDecay;
-  swirl += spiralEddy(p, burstPos, 0.36, burstDecay * 0.32);
-  swirl += normalize(p - burstPos + vec2(0.0001)) * ringWave * 0.018;
+  float burstDecay = 0.0;
+  float distB = 10.0;
+  float ringWave = 0.0;
+  if (burstPower > 0.002 && burstAge < 4.5) {
+    float burstEnv = smoothstep(0.0, 0.28, burstAge) * exp(-burstAge * 1.15);
+    burstDecay = burstPower * burstEnv;
+    distB = length(p - burstPos);
+    float ringRadius = burstAge * 0.30;
+    ringWave = exp(-pow((distB - ringRadius) / 0.12, 2.0)) * burstDecay;
+    swirl += spiralEddy(p, burstPos, 0.36, burstDecay * 0.32);
+    swirl += normalize(p - burstPos + vec2(0.0001)) * ringWave * 0.018;
+  }
 
   // Curl of low-frequency noise stretches organic algae filaments across the abyss.
   vec2 q = p * 1.5 + drift * 0.55;
@@ -376,7 +408,9 @@ void main() {
   vec3 raw = abyssColor;
   if (hasTexA > 0.5) {
     float waveMorph = clamp(morph + 0.18 * sin(t * 0.09 + f0 * 3.0) * (1.0 - step(0.99, morph)), 0.0, 1.0);
-    float front = clamp(waveMorph * 1.55 - fbm(p * 1.45 + vec2(panX * 0.7, 0.31)) * 0.55, 0.0, 1.0);
+    float front = hasTexB > 0.5 && waveMorph > 0.002
+      ? clamp(waveMorph * 1.55 - fbm(p * 1.45 + vec2(panX * 0.7, 0.31)) * 0.55, 0.0, 1.0)
+      : 0.0;
     vec2 mCurl = curl * 0.24;
     vec3 colA = texture2D(texA, photoUv(coord + mCurl * front)).rgb;
     if (hasTexB > 0.5 && front > 0.002) {
@@ -405,14 +439,16 @@ void main() {
   // Localized dying patches ("wounds") left by mistakes: only those few patches wither while the rest of the lagoon keeps shining.
   float woundMask = 0.0;
   float woundRim = 0.0;
-  for (int i = 0; i < 4; i++) {
-    vec4 wd = wounds[i];
-    if (wd.w <= 0.005) continue;
-    float d = length(p - wd.xy);
-    float organic = (f0 - 0.5) * wd.z * 0.68;
-    float core = (1.0 - smoothstep(wd.z * 0.22, wd.z * 1.15, d + organic)) * wd.w;
-    woundMask = max(woundMask, core);
-    woundRim = max(woundRim, exp(-pow((d + organic - wd.z * 0.85) / max(wd.z * 0.32, 0.025), 2.0)) * wd.w);
+  if (hasWounds > 0.5) {
+    for (int i = 0; i < 4; i++) {
+      vec4 wd = wounds[i];
+      if (wd.w <= 0.005) continue;
+      float d = length(p - wd.xy);
+      float organic = (f0 - 0.5) * wd.z * 0.68;
+      float core = (1.0 - smoothstep(wd.z * 0.22, wd.z * 1.15, d + organic)) * wd.w;
+      woundMask = max(woundMask, core);
+      woundRim = max(woundRim, exp(-pow((d + organic - wd.z * 0.85) / max(wd.z * 0.32, 0.025), 2.0)) * wd.w);
+    }
   }
   float globalVeil = clamp(decay * 0.10 + miss * 0.06, 0.0, 0.18);
   float wilt = clamp(woundMask * 0.95 + globalVeil, 0.0, 1.0);
@@ -489,17 +525,21 @@ void main() {
   color += ringGlow * (0.12 + 0.36 * matMask + 0.30 * veinMask) * (0.20 + 0.30 * bloom);
 
   // Bioluminescence Layer 2: subtle, silky pointer wake shimmer along the trailing eddies.
-  float wakeLight =
-    exp(-dot(p - wake0, p - wake0) / 0.065) * wakeEnergy.x +
-    exp(-dot(p - wake1, p - wake1) / 0.095) * wakeEnergy.y * 0.72 +
-    exp(-dot(p - wake2, p - wake2) / 0.130) * wakeEnergy.z * 0.46 +
-    exp(-dot(p - wake3, p - wake3) / 0.170) * wakeEnergy.w * 0.24;
-  color += mix(glowColor, flareColor, 0.32) * (0.14 + 1.05 * matMask + 0.65 * veinMask) * wakeLight * 0.20;
+  if (hasWakes > 0.5) {
+    float wakeLight =
+      exp(-dot(p - wake0, p - wake0) / 0.065) * wakeEnergy.x +
+      exp(-dot(p - wake1, p - wake1) / 0.095) * wakeEnergy.y * 0.72 +
+      exp(-dot(p - wake2, p - wake2) / 0.130) * wakeEnergy.z * 0.46 +
+      exp(-dot(p - wake3, p - wake3) / 0.170) * wakeEnergy.w * 0.24;
+    color += mix(glowColor, flareColor, 0.32) * (0.14 + 1.05 * matMask + 0.65 * veinMask) * wakeLight * 0.20;
+  }
 
   // Bioluminescence Layer 3: understated click ripple & gentle bloom (no abrupt flash).
-  float burstCore = exp(-distB * distB / 0.12) * burstDecay;
-  float burstLight = (burstCore * 0.45 + ringWave * 0.75) * (0.18 + 0.95 * matMask);
-  color += mix(glowColor, flareColor, 0.38) * burstLight * 0.20;
+  if (burstDecay > 0.001) {
+    float burstCore = exp(-distB * distB / 0.12) * burstDecay;
+    float burstLight = (burstCore * 0.45 + ringWave * 0.75) * (0.18 + 0.95 * matMask);
+    color += mix(glowColor, flareColor, 0.38) * burstLight * 0.20;
+  }
 
   // Directional transition wash: calm luminous current sweeping across the abyss on tab switches.
   float sweepGlow = (surge * 0.18 + speed * 0.14 + abs(scrollVel) * 0.06) * (0.14 + 1.05 * matMask);
@@ -578,7 +618,8 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
           depth: false,
           stencil: false,
           powerPreference: "low-power",
-          preserveDrawingBuffer: true,
+          preserveDrawingBuffer: false,
+          failIfMajorPerformanceCaveat: true,
         });
       } catch {
         gl = null;
@@ -639,6 +680,7 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       "calmCenter", "vortex", "surge", "wake0", "wake1", "wake2", "wake3",
       "wakeSpin", "wakeEnergy", "burstPos", "burstAge", "burstPower",
       "playEnergy", "bloom", "zone", "decay", "miss", "sway", "downbeat", "beatWaves", "notePos", "noteWarmth", "noteHue", "swells", "wounds", "healWave",
+      "hasWakes", "hasBeatWaves", "hasSwells", "hasWounds",
       "texA", "texB",
     ];
     const u = Object.fromEntries(names.map((name) => [name, gpu.getUniformLocation(program, name)]));
@@ -741,6 +783,7 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       if (!immediate) {
         surge = Math.min(0.65, surge + 0.34);
       }
+      painted = false;
       ensureImg(cfg.primary, (imgA) => {
         if (sceneRef.current !== next) return;
         if (texAUrl !== cfg.primary) {
@@ -748,6 +791,7 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
           texAUrl = cfg.primary;
           hasTexA = true;
           if (!immediate) morph = 0.1;
+          painted = false;
         }
         start();
       });
@@ -758,6 +802,7 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
           texBUrl = cfg.secondary;
           hasTexB = true;
           targetMorph = 0.34;
+          painted = false;
         }
         start();
       });
@@ -818,25 +863,72 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
     };
 
     const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    let stillPref = readStillMode();
+    const isMoving = () => !motion?.matches && !stillPref;
+
+    // Adaptive resolution & frame-rate tiers with a self-throttling governor so slow GPUs/browsers stay smooth.
+    const QUALITY = [
+      { maxScale: 0.28, maxEdge: 360, activeFps: 14, idleFps: 6 },
+      { maxScale: 0.38, maxEdge: 520, activeFps: 20, idleFps: 8 },
+      { maxScale: 0.50, maxEdge: 720, activeFps: 28, idleFps: 12 },
+    ] as const;
+    let tier = 2;
+    let govWindowAt = 0;
+    let slowWindows = 0;
+    const workSamples: number[] = [];
+    const gapSamples: number[] = [];
+
+    const degradeToFallback = () => {
+      failed = true;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      waterDriveWakers.delete(wakeFromDrive);
+      if (waterDriveWakers.size === 0) notifyLive();
+      release();
+      gpu.getExtension("WEBGL_lose_context")?.loseContext();
+      setFallback(true);
+    };
 
     const paint = (now: number) => {
       frame = 0;
       if (disposed || failed || document.hidden || gpu.isContextLost() || suspendedRef.current) return;
-      const moving = !motion?.matches;
-      const targetFps = 30;
-      if (moving && previous && now - previous < 1000 / targetFps) {
+      const moving = isMoving();
+      const q = QUALITY[tier];
+      const drivePeek = activeWaterDrive();
+      const driveActive = Boolean(
+        drivePeek &&
+          (drivePeek.beatActive ||
+            (drivePeek.playing && now - drivePeek.heardAt < 2500)),
+      );
+      const interactive =
+        driveActive ||
+        Math.abs(panVel) > 0.015 ||
+        Math.abs(scrollVel) > 0.015 ||
+        surge > 0.03 ||
+        ptrEnergyTarget > 0.02 ||
+        wakes[0].energy > 0.02 ||
+        (burst.power > 0.01 && burst.age < 3.5) ||
+        activeBeatWaves.length > 0 ||
+        activeSwells.length > 0 ||
+        healWave.age < 3.6;
+      const baseFps = interactive ? q.activeFps : q.idleFps;
+      const targetFps = livingPoolActive && !interactive ? Math.min(baseFps, 6) : baseFps;
+      const targetMs = 1000 / targetFps;
+      if (moving && previous && now - previous < targetMs - 2) {
         frame = requestAnimationFrame(paint);
         return;
       }
-      const dtMs = previous ? Math.min(100, now - previous) : 33;
+      const gapMs = previous ? now - previous : 0;
+      const dtMs = previous ? Math.min(180, gapMs) : 33;
       const dt = dtMs / 1000;
       previous = now;
       if (moving) elapsed += dt;
+      const workStart = performance.now();
 
       if (changedSize) {
         const rect = el.getBoundingClientRect();
         const longEdge = Math.max(rect.width, rect.height, 1);
-        const scale = Math.min(0.62, 920 / longEdge);
+        const scale = Math.min(q.maxScale, q.maxEdge / longEdge);
         el.width = Math.max(1, Math.round(rect.width * scale));
         el.height = Math.max(1, Math.round(rect.height * scale));
         gpu.viewport(0, 0, el.width, el.height);
@@ -1083,19 +1175,69 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       gpu.uniform1f(u.noteHue, smoothNoteHue);
       gpu.uniform4fv(u.swells, swellBuf);
       gpu.uniform4fv(u.wounds, woundBuf);
+      const wakeSum =
+        wakes[0].energy + wakes[1].energy + wakes[2].energy + wakes[3].energy +
+        Math.abs(wakes[0].spin) + Math.abs(wakes[1].spin) + Math.abs(wakes[2].spin) + Math.abs(wakes[3].spin);
       gpu.uniform4f(u.healWave, healWave.x, healWave.y, healWave.age, moving ? healWave.strength : 0);
+      gpu.uniform1f(u.hasWakes, moving && wakeSum > 0.002 ? 1 : 0);
+      gpu.uniform1f(u.hasBeatWaves, moving && activeBeatWaves.length > 0 ? 1 : 0);
+      gpu.uniform1f(u.hasSwells, moving && activeSwells.length > 0 ? 1 : 0);
+      gpu.uniform1f(u.hasWounds, wounds.length > 0 ? 1 : 0);
       gpu.drawArrays(gpu.TRIANGLES, 0, 6);
       painted = true;
+
+      if (moving && gapMs > 0) {
+        const workMs = performance.now() - workStart;
+        workSamples.push(workMs);
+        gapSamples.push(gapMs);
+        if (!govWindowAt) govWindowAt = now;
+        if (now - govWindowAt >= 3000 && workSamples.length >= 6) {
+          const p90 = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length * 0.9)] ?? 0;
+          const pWork = p90(workSamples);
+          const pGap = p90(gapSamples);
+          workSamples.length = 0;
+          gapSamples.length = 0;
+          govWindowAt = now;
+          const slow = pWork > 16 || (pGap > Math.max(70, targetMs * 1.85));
+          if (slow) {
+            if (tier > 0) {
+              tier -= 1;
+              changedSize = true;
+              slowWindows = 0;
+            } else if ((pWork > 26 || pGap > 210) && ++slowWindows >= 2) {
+              degradeToFallback();
+              return;
+            }
+          } else {
+            slowWindows = 0;
+          }
+        }
+      }
 
       if (moving) frame = requestAnimationFrame(paint);
     };
 
     const start = () => {
-      if (motion?.matches && painted && !changedSize) return;
+      if (!isMoving() && painted && !changedSize) return;
       if (!disposed && !failed && !document.hidden && !suspendedRef.current && !frame) {
         previous = 0;
         frame = requestAnimationFrame(paint);
       }
+    };
+
+    const onRenderPref = () => {
+      const nextStill = readStillMode();
+      if (nextStill === stillPref) return;
+      stillPref = nextStill;
+      painted = false;
+      if (stillPref && frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      start();
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === "guitar-room-render" || event.key === null) onRenderPref();
     };
 
     wakeRef.current = (gentleSurge) => {
@@ -1131,6 +1273,8 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
     window.addEventListener("pointerdown", onPointerDown, { passive: true });
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("keydown", onKeyDown, { passive: true });
+    window.addEventListener("guitar-room-render-change", onRenderPref);
+    window.addEventListener("storage", onStorage);
     document.addEventListener("visibilitychange", visibility);
     motion?.addEventListener("change", start);
     el.addEventListener("webglcontextlost", lost);
@@ -1150,6 +1294,8 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("guitar-room-render-change", onRenderPref);
+      window.removeEventListener("storage", onStorage);
       document.removeEventListener("visibilitychange", visibility);
       motion?.removeEventListener("change", start);
       el.removeEventListener("webglcontextlost", lost);

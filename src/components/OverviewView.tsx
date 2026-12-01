@@ -143,11 +143,52 @@ export function OverviewView({
 
   const selectedKeySet = useMemo(() => new Set(selectedKeys), [selectedKeys]);
   const selectedSongSet = useMemo(() => new Set(selectedSongs), [selectedSongs]);
-  const canFilterWheel = songs.length > 16 && session.ids.length > 0 && session.ids.length < songs.length;
-  const wheelSongs = useMemo(
-    () => (canFilterWheel && !showAllSongs ? mapSongs.filter((song) => sessionIds.has(song.id) || selectedSongSet.has(song.id)) : mapSongs),
-    [canFilterWheel, showAllSongs, mapSongs, sessionIds, selectedSongSet],
-  );
+  const WHEEL_CAP = 16;
+  const narrowedSession = session.ids.length > 0 && session.ids.length < songs.length && session.ids.length <= WHEEL_CAP;
+  const canFilterWheel = mapSongs.length > WHEEL_CAP;
+  const wheelSongs = useMemo(() => {
+    if (!canFilterWheel || showAllSongs) return mapSongs;
+    if (narrowedSession) {
+      return mapSongs.filter((song) => sessionIds.has(song.id) || selectedSongSet.has(song.id));
+    }
+    // Large un-narrowed library: keep the wheel crisp by picking up to 16 representative songs
+    // (lead + selected first, then recently played / progressed, spread across keys).
+    const picked: MapSong[] = [];
+    const seen = new Set<string>();
+    const perKey = new Map<string, number>();
+    const take = (song: MapSong) => {
+      if (seen.has(song.id)) return;
+      seen.add(song.id);
+      picked.push(song);
+      const hub = songHubs.get(song.id) ?? song.key;
+      perKey.set(hub, (perKey.get(hub) ?? 0) + 1);
+    };
+    for (const song of mapSongs) {
+      if (song.id === leadId || selectedSongSet.has(song.id)) take(song);
+    }
+    const ranked = [...mapSongs]
+      .filter((song) => !seen.has(song.id))
+      .sort((a, b) => {
+        const aIn = sessionIds.has(a.id) ? 1 : 0;
+        const bIn = sessionIds.has(b.id) ? 1 : 0;
+        if (aIn !== bIn) return bIn - aIn;
+        const aLast = byId.get(a.id)?.lastPlayed ?? "";
+        const bLast = byId.get(b.id)?.lastPlayed ?? "";
+        if (aLast !== bLast) return bLast.localeCompare(aLast);
+        if (a.fill !== b.fill) return b.fill - a.fill;
+        return a.title.localeCompare(b.title);
+      });
+    for (const song of ranked) {
+      if (picked.length >= WHEEL_CAP) break;
+      const hub = songHubs.get(song.id) ?? song.key;
+      if ((perKey.get(hub) ?? 0) < 2) take(song);
+    }
+    for (const song of ranked) {
+      if (picked.length >= WHEEL_CAP) break;
+      take(song);
+    }
+    return picked;
+  }, [canFilterWheel, showAllSongs, narrowedSession, mapSongs, sessionIds, selectedSongSet, leadId, songHubs, byId]);
 
   const centerPlan = useMemo(
     () => resolveTreeSelection({ selectedKeys, selectedSongs, selectedFocus, songs, songHubs, sessionIds: session.ids, leadId }),
@@ -626,10 +667,16 @@ export function OverviewView({
             style={{ position: "absolute", right: 20, bottom: 18, zIndex: 4 }}
             aria-pressed={showAllSongs}
             onClick={() => setShowAllSongs((all) => !all)}
-            title={showAllSongs ? "Show active session songs on the wheel" : "Show all library songs on the wheel"}
+            title={showAllSongs ? "Show compact set of songs on the wheel" : "Show all library songs on the wheel"}
           >
             <span className="hm-mix-dot" aria-hidden="true" />
-            <span>{showAllSongs ? `All library (${songs.length}) · Session (${session.ids.length})` : `Session (${session.ids.length}) / All library (${songs.length})`}</span>
+            <span>
+              {showAllSongs
+                ? `All library (${mapSongs.length}) · Compact`
+                : narrowedSession
+                  ? `Session (${wheelSongs.length}) / All library (${mapSongs.length})`
+                  : `Showing ${wheelSongs.length} of ${mapSongs.length} · Show all`}
+            </span>
           </button>
         ) : null}
 

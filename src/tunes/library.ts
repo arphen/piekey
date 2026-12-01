@@ -243,9 +243,21 @@ export function sameTuneContent(a: Pick<TuneEntry, "xml" | "partId" | "voice">, 
   } catch { return false; }
 }
 
+const MAX_PARSED_CACHE = 400;
+const parsedCache = new Map<string, { xml: string; sheet: LeadSheet }>();
+
 /** All consumers must parse through this seam to preserve the entry's durable identity. */
 export function parseTuneEntry(entry: TuneEntry): LeadSheet {
-  return { ...parseMusicXml(entry.xml, entry.name, { partId: entry.partId, voice: entry.voice, octaveShift: entry.octaveShift }), id: entry.id };
+  const key = `${entry.id}\0${entry.name}\0${entry.partId ?? ""}\0${entry.voice ?? ""}\0${entry.octaveShift ?? 0}\0${entry.xml.length}`;
+  const hit = parsedCache.get(key);
+  if (hit && hit.xml === entry.xml) return hit.sheet;
+  const sheet: LeadSheet = {
+    ...parseMusicXml(entry.xml, entry.name, { partId: entry.partId, voice: entry.voice, octaveShift: entry.octaveShift }),
+    id: entry.id,
+  };
+  if (parsedCache.size >= MAX_PARSED_CACHE) parsedCache.clear();
+  parsedCache.set(key, { xml: entry.xml, sheet });
+  return sheet;
 }
 
 export function loadCurrentTuneId(): string | null {

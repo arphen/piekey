@@ -104,9 +104,7 @@
   padding: 0 14px 0 11px;
   border: 1px solid rgba(200, 158, 255, 0.28);
   border-radius: 999px;
-  background: rgba(10, 12, 24, 0.8);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(10, 12, 24, 0.88);
   color: #e9e0f8;
   font: 500 12.5px/1 var(--font-botanical);
   letter-spacing: 0.01em;
@@ -167,7 +165,6 @@
   stroke-width: 1.75;
   stroke-linecap: round;
   stroke-dasharray: 5 5;
-  animation: hm-vein-flow 1.4s linear infinite;
   pointer-events: none;
 }
 .hm-center-vein.is-custom-mix { stroke: rgba(242, 209, 120, 0.88); stroke-width: 2; }
@@ -227,8 +224,8 @@
   fill: none;
   stroke: rgba(206, 168, 255, 0.42);
   stroke-width: 1.15;
+  opacity: 0.48;
   pointer-events: none;
-  animation: hm-hub-ring 3.6s ease-out infinite;
 }
 .hm-scion-svg.is-key .hm-scion-ring { stroke: #94f29e; stroke-width: 2.2; }
 .hm-scion-svg.is-key .hm-scion-crest { stroke: rgba(148, 242, 158, 0.78); }
@@ -443,16 +440,6 @@
 .hm-raceme {
   transform-box: fill-box;
   transform-origin: top center;
-  animation: hm-raceme-sway 13s ease-in-out infinite alternate;
-}
-.hm-raceme--1 { animation-duration: 16s; animation-delay: -4.5s; }
-.hm-raceme--2 { animation-duration: 19s; animation-delay: -9s; }
-@keyframes hm-raceme-sway {
-  0% { transform: rotate(-1.5deg); }
-  100% { transform: rotate(1.7deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hm-raceme { animation: none; }
 }
 
 .hm-raceme-stem {
@@ -728,15 +715,9 @@
   fill: none;
   stroke: rgba(216, 182, 255, 0.52);
   stroke-width: 1.15;
+  opacity: 0.42;
   pointer-events: none;
-  animation: hm-hub-ring 3.4s ease-out infinite;
 }
-@keyframes hm-hub-ring {
-  0% { opacity: 0.75; transform: scale(0.94); }
-  75% { opacity: 0; transform: scale(1.36); }
-  100% { opacity: 0; transform: scale(1.36); }
-}
-@media (prefers-reduced-motion: reduce) { .hm-hub-pulse, .hm-scion-pulse { animation: none; opacity: 0.45; } }
 
 /* ---------- the tree: foundations (ornate botanical cameos) ---------- */
 
@@ -853,7 +834,7 @@
   fill: none;
   stroke: rgba(230, 199, 124, 0.76);
   stroke-width: 1.35;
-  animation: hm-breathe 3.2s ease-in-out infinite;
+  opacity: 0.82;
 }
 
 .hm-song-wrap {
@@ -908,6 +889,14 @@
 .hm-song.is-session .hm-song-name { color: #f6efff; }
 .hm-song.is-selected .hm-song-disc { box-shadow: 0 0 0 4px rgba(200, 158, 255, 0.24); }
 .hm-song.is-selected .hm-song-name { color: var(--wisteria-soft); }
+/* When showing a dense library (>18 songs) on the wheel, reveal non-lead/non-selected names on hover so labels never collide. */
+.hm-map.is-dense .hm-song:not(:hover, :focus-visible, .is-selected, .is-lead) .hm-song-name {
+  opacity: 0;
+  pointer-events: none;
+}
+.hm-map.is-dense .hm-song-wrap {
+  --disc: max(20px, calc((22 + 12 * var(--fill, 0)) / var(--vw) * 100%));
+}
 
 /* tiny direct session toggle badge on each song node */
 .home .hm-song-pick {
@@ -1148,8 +1137,8 @@
   border: 1px solid rgba(206, 178, 242, 0.3);
   border-radius: 16px;
   background: rgba(10, 11, 24, 0.92);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 20px 48px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(213, 184, 120, 0.12) inset;
   scrollbar-width: thin;
   animation: hm-rise 0.2s ease-out both;
@@ -1203,9 +1192,7 @@
   padding: 7px 14px;
   border: 1px solid rgba(206, 178, 242, 0.34);
   border-radius: 999px;
-  background: rgba(10, 11, 24, 0.88);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(10, 11, 24, 0.9);
   color: var(--ink);
   font: 500 12.5px/1.2 var(--font-botanical);
   white-space: nowrap;

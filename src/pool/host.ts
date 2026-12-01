@@ -12,6 +12,7 @@ import { readPower } from "./power";
 import { createGroove } from "./groove";
 import { goldenSpread, GOLDEN_ANGLE, mulberry32, phyllotaxis, spiral, wander } from "./golden";
 import { applyDecay, decayTint, poolParams, tintFor } from "./params";
+import { setLivingPoolActive } from "../components/AbyssalWater";
 import { CALM, GLASS, Renderer, ROCK, TIERS, type FrameState, type Heal, type PoolRect, type Ring, type Stone, type Swirl, type Vec3, type Vortex, type Wound } from "./engine/renderer";
 
 // Owns the renderer's life: when it draws, how often, at what quality, and what it hears. The
@@ -309,6 +310,7 @@ export class PoolHost {
   /** The atmosphere hides its photographic layers once the pool really draws. */
   private mark(): void {
     const show = this.ready && !this.retired && this.canvas.isConnected;
+    setLivingPoolActive(show);
     if (show) this.adopted?.setAttribute("data-pool", "ready");
     else this.adopted?.removeAttribute("data-pool");
   }

@@ -52,32 +52,60 @@ export function useSongSummaries(revision = 0): SongSummaries {
 
   useEffect(() => {
     let gone = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     void loadLibraryAsync().then((entries) => {
       if (gone) return;
       const songs: SongSummary[] = [];
       const ids = new Set(entries.map((entry) => entry.id));
       for (const id of cache.keys()) if (!ids.has(id)) cache.delete(id);
 
-      for (const entry of entries) {
-        try {
-          const stamp = `${stampOf(entry.id, entry.name, entry.xml)}:${entry.partId ?? ""}:${entry.voice ?? ""}:${entry.octaveShift ?? 0}`;
-          let cached = cache.get(entry.id);
-          if (!cached || cached.stamp !== stamp) {
-            const sheet = parseTuneEntry(entry);
-            cached = { stamp, sheet, deck: buildDeck(sheet, buildTimeline(sheet)) };
-            cache.set(entry.id, cached);
+      let index = 0;
+      let lastPublish = performance.now();
+      const finish = () => {
+        if (gone) return;
+        setState({ songs: [...songs], currentTuneId: loadCurrentTuneId(), loading: false, error: null, issues: getLibraryIssues() });
+      };
+      const step = () => {
+        timer = null;
+        if (gone) return;
+        const sliceStart = performance.now();
+        let builtUncached = 0;
+        while (index < entries.length) {
+          const entry = entries[index++];
+          try {
+            const stamp = `${stampOf(entry.id, entry.name, entry.xml)}:${entry.partId ?? ""}:${entry.voice ?? ""}:${entry.octaveShift ?? 0}`;
+            let cached = cache.get(entry.id);
+            if (!cached || cached.stamp !== stamp) {
+              const sheet = parseTuneEntry(entry);
+              cached = { stamp, sheet, deck: buildDeck(sheet, buildTimeline(sheet)) };
+              cache.set(entry.id, cached);
+              builtUncached += 1;
+            }
+            songs.push(summarizeSong(cached.sheet, cached.deck, loadStore(cached.sheet.id), undefined, loadActiveGoal(cached.sheet, cached.deck)));
+          } catch {
+            // One unreadable import should not hide the rest of the library.
           }
-          songs.push(summarizeSong(cached.sheet, cached.deck, loadStore(cached.sheet.id), undefined, loadActiveGoal(cached.sheet, cached.deck)));
-        } catch {
-          // One unreadable import should not hide the rest of the library.
+          // Yield to the browser when parsing a large uncached library so the UI stays responsive.
+          if (builtUncached >= 3 && index < entries.length && performance.now() - sliceStart >= 14) {
+            const now = performance.now();
+            if (now - lastPublish >= 140) {
+              lastPublish = now;
+              setState({ songs: [...songs], currentTuneId: loadCurrentTuneId(), loading: true, error: null, issues: getLibraryIssues() });
+            }
+            timer = setTimeout(step, 0);
+            return;
+          }
         }
-      }
-
-      setState({ songs, currentTuneId: loadCurrentTuneId(), loading: false, error: null, issues: getLibraryIssues() });
+        finish();
+      };
+      step();
     }).catch(() => {
       if (!gone) setState({ songs: [], currentTuneId: null, loading: false, error: "Your saved library could not be opened. It has not been changed.", issues: getLibraryIssues() });
     });
-    return () => { gone = true; };
+    return () => {
+      gone = true;
+      if (timer !== null) clearTimeout(timer);
+    };
   }, [goals, revision]);
 
   return state;

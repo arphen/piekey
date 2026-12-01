@@ -574,7 +574,7 @@ export function SongMap({
   const anchor = popover ? (popover.anchor === "core" ? { x: view.x + 40, y: MID } : anchorNode) : undefined;
 
   return (
-    <div className="hm-map" onClick={(event) => { if (event.target === event.currentTarget) onClearSelection(); }}>
+    <div className={`hm-map ${songs.length > 18 ? "is-dense" : ""}`} onClick={(event) => { if (event.target === event.currentTarget) onClearSelection(); }}>
       <div className="hm-map-tools">
         {onAddSong ? (
           <button type="button" className="hm-map-add" onClick={onAddSong} title="Import or add a song to the map">

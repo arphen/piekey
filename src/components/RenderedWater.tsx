@@ -250,7 +250,7 @@ export function RenderedWater({ playing, warmth, flow, hitSerial = 0, beat, leve
     const el = canvas.current;
     if (!el) return;
     let gl: WebGLRenderingContext | null = null;
-    try { gl = el.getContext("webgl", { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, powerPreference: "low-power", preserveDrawingBuffer: false }); }
+    try { gl = el.getContext("webgl", { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, powerPreference: "low-power", preserveDrawingBuffer: false, failIfMajorPerformanceCaveat: true }); }
     catch { /* The photographic room remains available when GPU access is denied. */ }
     if (!gl) { el.dataset.renderer = "unavailable"; return; }
     const gpu = gl;
