@@ -291,7 +291,7 @@
 
 .guitar-tools-metronome {
   display: grid;
-  grid-template-columns: 1.05fr 0.95fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
   justify-content: center;
   gap: clamp(24px, 4.5vw, 52px);
@@ -300,6 +300,7 @@
 .guitar-tools-clock {
   display: grid;
   justify-items: center;
+  min-width: 0;
 }
 .guitar-tools-clock > .guitar-tools-overline { margin-bottom: 14px; }
 .guitar-tools-bar-length {
@@ -319,7 +320,7 @@
   border-radius: 10px;
   background: rgba(5, 14, 28, 0.84);
   color: var(--tool-accent);
-  font: 500 16px/1 var(--font-mono);
+  font: 500 15px/34px var(--font-mono);
   text-align: center;
   cursor: pointer;
 }
@@ -337,7 +338,9 @@
 
 .guitar-tools-settings {
   width: 100%;
+  min-width: 0;
   max-width: 390px;
+  box-sizing: border-box;
   margin: 0 auto;
   padding: 22px 22px 18px;
   border: 1px solid var(--line-strong);
@@ -529,7 +532,19 @@
 .guitar-tools .guitar-tools-resume { min-height: 36px; padding: 6px 12px; border: 1px solid rgba(86, 232, 112, 0.44); border-radius: 999px; color: var(--tool-accent); font-size: 11px; }
 .guitar-tools .input-bar .input-meter,
 .guitar-tools .input-bar .input-heard { display: none; }
-.guitar-tools .input-select { max-width: 190px; min-height: 36px; border: 1px solid var(--line); border-radius: 10px; background: rgba(5, 14, 28, 0.88); color: var(--ink-soft); font-size: 11px; }
+.guitar-tools .input-select {
+  width: auto;
+  max-width: 190px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(5, 14, 28, 0.88);
+  color: var(--ink-soft);
+  font: 400 12px/34px var(--font-ui);
+  cursor: pointer;
+}
 .guitar-tools .input-note,
 .guitar-tools .input-error { max-width: 280px; color: var(--ink-soft); font-size: 10px; }
 .guitar-tools .ss-pad { z-index: 2; }
@@ -542,13 +557,15 @@
   .guitar-tools-metronome .beat-pulse-face { width: 250px; }
   .guitar-tools-foot { margin-top: 8px; padding-top: 10px; }
 }
-@media (max-width: 760px) {
-  .guitar-tools-flow { width: calc(100% - 32px); padding-top: 14px; }
+@media (max-width: 880px) {
+  .guitar-tools-flow { width: calc(100% - 32px); padding-top: 10px; padding-bottom: 14px; }
+  .guitar-tools-metronome { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 10px 0; }
+  .guitar-tools-metronome .beat-pulse-face { width: clamp(210px, 32vh, 256px); }
+}
+@media (max-width: 680px) {
   .guitar-tools-foot { grid-template-columns: 1fr auto; gap: 12px; }
   .guitar-tools-input { grid-column: 1 / -1; justify-self: center; }
   .guitar-tools .input-bar { justify-content: center; }
-  .guitar-tools-metronome { grid-template-columns: 1fr; gap: 20px; }
-  .guitar-tools-metronome .beat-pulse-face { width: 240px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .guitar-tools *,

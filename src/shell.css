@@ -106,7 +106,7 @@
 }
 .shell-start, .shell-end { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .shell-end { justify-content: flex-end; gap: 4px; }
-.app .brand { padding: 0; gap: 8px; min-width: 0; }
+.app .brand { padding: 0; gap: 8px; min-width: 0; min-height: 0; }
 .app .brand-mark { color: var(--algae); opacity: 0.9; filter: drop-shadow(0 0 8px rgba(90, 232, 107, 0.4)); }
 .app .brand-mark svg { width: 16px; height: 16px; }
 .app .brand h1 {
@@ -289,7 +289,7 @@
   .app .shell-end .device-sync-trigger { padding: 0 8px; }
   .app .shell-back { padding: 0 9px; }
   .app .tabs {
-    justify-content: center;
+    justify-content: safe center;
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -297,7 +297,7 @@
   .app .tabs button { padding: 0 9px; font-size: 12px; gap: 5px; }
   .app .tabs .tabs-rule { margin: 0 4px; }
 }
-@media (max-width: 860px) {
+@media (max-width: 960px) {
   .app .tabs button { padding: 0 10px; }
   .app .tabs button span { display: none; }
   .app .tabs button::after,
@@ -333,7 +333,10 @@
 }
 .app.tab-play .app-legal,
 .app.tab-free .app-legal,
-.app.has-tools .app-legal { display: none; }
+.app.has-tools .app-legal,
+.app.tab-play .platform-status,
+.app.tab-free .platform-status,
+.app.has-tools .platform-status { display: none; }
 /* playing with the mouse still, the header steps back like the room's own chrome */
 .app .topbar { transition: opacity 0.6s ease; view-transition-name: app-topbar; }
 body:has(.room-host:not([hidden]) .ss.is-idle.is-exercise) .app .topbar:not(:hover, :focus-within) { opacity: 0.14; }
