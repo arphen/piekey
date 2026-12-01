@@ -67,9 +67,9 @@
   padding: 24px 24px 20px;
   border: 1px solid var(--line-strong);
   border-radius: 22px;
-  background: linear-gradient(165deg, rgba(6, 18, 34, 0.82), rgba(4, 10, 22, 0.92));
-  backdrop-filter: blur(18px) saturate(1.25);
-  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  background: linear-gradient(165deg, rgba(6, 18, 34, 0.84), rgba(4, 10, 22, 0.92));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 22px 54px rgba(0, 6, 16, 0.56), inset 0 1px 0 rgba(56, 232, 198, 0.08);
   transition: border-color 0.25s, box-shadow 0.25s;
 }
@@ -294,23 +294,43 @@
   grid-template-columns: 1.05fr 0.95fr;
   align-items: center;
   justify-content: center;
-  gap: 56px;
+  gap: clamp(24px, 4.5vw, 52px);
   width: min(880px, 100%);
 }
+.guitar-tools-clock {
+  display: grid;
+  justify-items: center;
+}
 .guitar-tools-clock > .guitar-tools-overline { margin-bottom: 14px; }
-.guitar-tools-bar-length { display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin: -6px 0 12px; }
+.guitar-tools-bar-length {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 0 0 16px;
+}
 .guitar-tools-bar-length select {
+  width: auto;
+  min-width: 58px;
+  height: 36px;
   min-height: 36px;
-  padding: 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: rgba(7, 15, 11, 0.78);
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: rgba(5, 14, 28, 0.84);
   color: var(--tool-accent);
-  font: 400 17px/1 var(--font-display);
+  font: 500 16px/1 var(--font-mono);
+  text-align: center;
   cursor: pointer;
 }
-.guitar-tools-bar-length option { background: #0b1610; color: var(--ink); }
-.guitar-tools-bar-length > span { color: var(--ink-soft); font: 400 9.5px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; }
+.guitar-tools-bar-length option { background: #071324; color: var(--ink); }
+.guitar-tools-bar-length > span {
+  color: var(--ink-soft);
+  font: 400 10px/1.2 var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
 .guitar-tools-metronome .beat-pulse { margin: 0 auto; }
 .guitar-tools-metronome .beat-pulse-face { width: clamp(260px, 40vh, 350px); }
 .guitar-tools-metronome .beat-pulse-number { font-size: 76px; }
@@ -322,28 +342,30 @@
   padding: 22px 22px 18px;
   border: 1px solid var(--line-strong);
   border-radius: 22px;
-  background: linear-gradient(165deg, rgba(6, 18, 34, 0.82), rgba(4, 10, 22, 0.92));
-  backdrop-filter: blur(18px) saturate(1.25);
-  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  background: linear-gradient(165deg, rgba(6, 18, 34, 0.84), rgba(4, 10, 22, 0.92));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 22px 54px rgba(0, 6, 16, 0.56);
 }
-.guitar-tools-tempo { display: flex; justify-content: center; align-items: center; gap: 28px; margin: 4px 0 18px; }
+.guitar-tools-tempo { display: flex; justify-content: center; align-items: center; gap: 24px; margin: 4px 0 18px; }
 .guitar-tools .guitar-tools-tempo-step {
-  display: flex;
-  align-items: baseline;
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
   width: 48px;
+  height: 48px;
   min-height: 48px;
-  border: 1px solid var(--line);
+  padding: 0;
+  border: 1px solid var(--line-strong);
   border-radius: 50%;
-  background: rgba(5, 14, 28, 0.76);
-  font: 300 24px/1 var(--font-ui);
+  background: rgba(5, 14, 28, 0.82);
+  font: 400 20px/1 var(--font-ui);
   color: var(--tool-accent);
   transition: border-color 0.18s, background 0.18s;
 }
 .guitar-tools .guitar-tools-tempo-step:hover { border-color: rgba(86, 232, 112, 0.52); background: rgba(12, 32, 48, 0.88); }
-.guitar-tools-tempo-step small { font: 400 10px/1 var(--font-mono); }
+.guitar-tools-tempo-step small { font: 500 11px/1 var(--font-mono); margin-top: 1px; }
 .guitar-tools-tempo > label { display: grid; gap: 6px; color: var(--ink-soft); font-size: 10px; }
 .guitar-tools-tempo > label > span { display: flex; align-items: baseline; justify-content: center; gap: 5px; }
 .guitar-tools-tempo input {
@@ -439,14 +461,27 @@
   margin-top: 12px;
   border-top: 1px solid var(--line);
 }
-.guitar-tools .guitar-tools-guitar { display: inline-flex; align-items: center; justify-self: start; gap: 10px; min-height: 42px; color: var(--ink-soft); text-align: left; }
-.guitar-tools-guitar > svg { width: 36px; height: 36px; flex: none; fill: none; stroke: var(--line-strong); stroke-width: 1; }
+.guitar-tools .guitar-tools-guitar {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 10px;
+  min-height: 42px;
+  padding: 4px 12px 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(4, 11, 22, 0.72);
+  color: var(--ink-soft);
+  text-align: left;
+}
+.guitar-tools .guitar-tools-guitar:hover { border-color: var(--line-strong); color: var(--ink); }
+.guitar-tools-guitar > svg { width: 34px; height: 34px; flex: none; fill: none; stroke: var(--line-strong); stroke-width: 1; }
 .guitar-tools-guitar > svg > path { stroke: var(--ink-soft); }
 .guitar-tools-guitar .guitar-tools-summon { stroke: var(--tool-accent); stroke-width: 1.5; stroke-dasharray: 1; stroke-dashoffset: 1; transform: rotate(-90deg); transform-origin: center; }
-.guitar-tools-guitar > span { display: grid; gap: 4px; font-size: 11px; }
-.guitar-tools-guitar small { max-width: 200px; font: 400 9px/1.5 var(--font-mono); color: rgba(150, 173, 155, 0.65); }
+.guitar-tools-guitar > span { display: grid; gap: 3px; font-size: 11px; }
+.guitar-tools-guitar small { max-width: 210px; font: 400 9px/1.4 var(--font-mono); color: var(--ink-soft); }
 
-.guitar-tools-room-options { display: grid; justify-items: center; gap: 4px; }
+.guitar-tools-room-options { display: grid; justify-items: center; gap: 5px; }
 .guitar-tools .guitar-tools-render {
   display: inline-flex;
   align-items: center;
@@ -455,7 +490,7 @@
   padding: 0 11px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: rgba(5, 14, 28, 0.74);
+  background: rgba(5, 14, 28, 0.78);
   color: var(--ink-soft);
   font-size: 10px;
 }
@@ -463,7 +498,16 @@
 .guitar-tools-render > span { font: 500 10px/1 var(--font-mono); color: var(--ink-soft); }
 .guitar-tools-render[aria-pressed="true"] > span { color: var(--tool-accent); }
 
-.guitar-tools-input-state { display: flex; align-items: center; gap: 7px; color: var(--ink-soft); font: 400 9.5px/1.4 var(--font-mono); }
+.guitar-tools-input-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(4, 11, 22, 0.62);
+  color: var(--ink-soft);
+  font: 400 9.5px/1.4 var(--font-mono);
+}
 .guitar-tools-input-state > i { width: 5px; height: 5px; border-radius: 50%; background: var(--ink-faint); }
 .guitar-tools-input-state.is-listening > i { background: var(--tool-accent); box-shadow: 0 0 8px rgba(90, 232, 107, 0.55); }
 

@@ -123,7 +123,7 @@ void main() {
   v.y += uBuoyancy * texture(uHeat, vUv).x * uDt;
   v += uPush;
   float speed = length(v);
-  if (speed > 0.18) v *= 0.18 / speed; // syrupy pond currents, never frantic turbulence
+  if (speed > 0.10) v *= 0.10 / speed; // calm slow harbor currents, never frantic turbulence
   o = vec4(slip(p, v), 0.0, 1.0);
 }
 `;
@@ -494,14 +494,14 @@ void scene(vec2 uv, out vec3 colour, out vec3 glow, out float lens, out float lo
   float hb = texture(uWaves, uv - vec2(0.0, uWaveTexel.y)).x;
   float ht = texture(uWaves, uv + vec2(0.0, uWaveTexel.y)).x;
   vec2 grad = vec2(hr - hl, ht - hb) / (2.0 * uWaveCell);
-  // Slow, hypnotic crossing ocean swells rolling continuously beneath the fluid and beat ripples.
-  float swellA = sin(p.x * 4.2 + p.y * 1.9 - uTime * 0.52);
-  float swellB = sin(-p.x * 2.6 + p.y * 3.8 - uTime * 0.38 + 1.4);
+  // Long, soft crossing ocean swells rolling unhurriedly beneath the still harbor.
+  float swellA = sin(p.x * 2.1 + p.y * 0.9 - uTime * 0.32);
+  float swellB = sin(-p.x * 1.4 + p.y * 1.9 - uTime * 0.24 + 1.4);
   vec2 oceanGrad = vec2(
-    cos(p.x * 4.2 + p.y * 1.9 - uTime * 0.52) * 0.11 - cos(-p.x * 2.6 + p.y * 3.8 - uTime * 0.38 + 1.4) * 0.06,
-    cos(p.x * 4.2 + p.y * 1.9 - uTime * 0.52) * 0.05 + cos(-p.x * 2.6 + p.y * 3.8 - uTime * 0.38 + 1.4) * 0.09
+    cos(p.x * 2.1 + p.y * 0.9 - uTime * 0.32) * 0.075 - cos(-p.x * 1.4 + p.y * 1.9 - uTime * 0.24 + 1.4) * 0.045,
+    cos(p.x * 2.1 + p.y * 0.9 - uTime * 0.32) * 0.035 + cos(-p.x * 1.4 + p.y * 1.9 - uTime * 0.24 + 1.4) * 0.065
   );
-  vec2 totalGrad = grad + oceanGrad * mix(1.0, 0.35, calm);
+  vec2 totalGrad = grad * 0.65 + oceanGrad * mix(1.0, 0.35, calm);
   vec4 marble = texture(uMarble, uv);
   float refraction = uRefract * mix(1.0, 0.3, calm) * (1.0 + 1.5 * glass);
   vec2 still = p + totalGrad * refraction;
@@ -544,25 +544,25 @@ void scene(vec2 uv, out vec3 colour, out vec3 glow, out float lens, out float lo
   vec3 darkMat = mix(restDarkMat, decayDarkMat, wilt * 0.88);
   vec3 photoTint = mix(vec3(0.34, 0.70, 0.74), vec3(0.68, 0.40, 0.16), wilt * 0.85);
   vec3 photoDetail = pow(grade(raw, uSaturation * (1.0 - woundMask * 0.55), clamp(uSepia + woundMask * 0.75, 0.0, 1.0)), vec3(uContrast)) * photoTint;
-  vec3 pond = mix(darkMat, photoDetail, 0.42 + 0.34 * smoothstep(0.28, 0.96, uBrightness));
-  float matVis = clamp(matMask * (0.46 + 0.48 * uBrightness) * mask, 0.0, 0.86);
+  vec3 pond = mix(darkMat, photoDetail, 0.32 + 0.32 * smoothstep(0.24, 0.72, uBrightness));
+  float matVis = clamp(matMask * (0.34 + 0.34 * uBrightness) * mask, 0.0, 0.72);
   colour = mix(base, pond, matVis);
   // Darken dead wound cores slightly so a few dying patches genuinely read against the living glow
   colour *= (1.0 - woundMask * 0.36);
   // what this point looked like at rest: calm lenses lean back toward deep abyssal water so text keeps contrast
-  vec3 rest = mix(base, restDarkMat, matMask * 0.32 * roomMaskAtRest(uv));
+  vec3 rest = mix(base, restDarkMat, matMask * 0.28 * roomMaskAtRest(uv));
   float quiet = mix(1.0, 0.24, calm);
   calm *= uCalmDepth;
   lens = calm;
 
-  // Deep jewel bioluminescence: nocturnal cyan-emerald and acid jade without washing out to white or strobing
-  float algae = smoothstep(0.045, 0.22, greenness) * smoothstep(0.18, 0.56, luma);
-  vec3 peakIridescence = mix(vec3(0.06, 0.78, 0.58), vec3(0.36, 0.90, 0.20), smoothstep(0.25, 0.85, waterNoise + uEmission * 0.35));
-  vec3 neon = mix(vec3(0.08, 0.76, 0.56), mix(peakIridescence, uTint, 0.32), smoothstep(0.04, 0.62, uEmission));
+  // Deep jewel bioluminescence: stays close to dark still water at cruise, opening softly during rare crescendos.
+  float algae = smoothstep(0.055, 0.24, greenness) * smoothstep(0.20, 0.58, luma);
+  vec3 peakIridescence = mix(vec3(0.05, 0.68, 0.52), vec3(0.26, 0.78, 0.26), smoothstep(0.28, 0.86, waterNoise + uEmission * 0.28));
+  vec3 neon = mix(vec3(0.06, 0.64, 0.50), mix(peakIridescence, uTint, 0.26), smoothstep(0.06, 0.68, uEmission));
   vec3 emberHue = mix(vec3(0.76, 0.48, 0.14), vec3(0.42, 0.18, 0.06), woundMask);
   neon = mix(neon, emberHue, woundMask * 0.82);
   float alive = 1.0 - woundMask * 0.72;
-  glow = algae * neon * raw.g * (0.06 + uEmission * 0.92) * (1.0 + uKick * 0.12) * alive * (0.46 + 0.54 * mask) * quiet;
+  glow = algae * neon * raw.g * (0.03 + uEmission * 0.46) * (1.0 + uKick * 0.08) * alive * (0.42 + 0.58 * mask) * quiet;
   // Dying wound bruise halo: faint bruised amber rim where living algae meet a dying patch
   glow += vec3(0.68, 0.36, 0.10) * woundRim * (0.16 + 0.24 * matMask) * quiet;
 
@@ -573,27 +573,27 @@ void scene(vec2 uv, out vec3 colour, out vec3 glow, out float lens, out float lo
     float hRing = exp(-pow((hd - hRadius) / 0.055, 2.0)) * exp(-uHeal.z * 1.05);
     float hCore = exp(-(hd * hd) / 0.045) * exp(-uHeal.z * 1.6);
     vec3 healCol = mix(vec3(0.20, 0.86, 0.52), vec3(0.64, 0.86, 0.30), hCore);
-    glow += healCol * (hRing * 0.72 + hCore * 0.48) * uHeal.w * (0.45 + 0.85 * algae) * quiet;
+    glow += healCol * (hRing * 0.56 + hCore * 0.38) * uHeal.w * (0.45 + 0.85 * algae) * quiet;
   }
 
-  // Rolling wave crests catch deep aquatic sheen and gentle caustics (no harsh white glare)
+  // Long rolling wave crests catch soft aquatic sheen without busy choppy highlights.
   vec3 n = normalize(vec3(-totalGrad, 1.0));
-  float spec = pow(max(dot(n, normalize(vec3(-0.25, 0.35, 1.0))), 0.0), 32.0);
-  float waveSheen = clamp(length(grad) * 0.44, 0.0, 0.24) + (0.5 + 0.5 * (swellA * 0.6 + swellB * 0.4)) * 0.04;
-  vec3 sheenCol = mix(vec3(0.14, 0.66, 0.64), vec3(0.40, 0.72, 0.38), uEmission * 0.42);
+  float spec = pow(max(dot(n, normalize(vec3(-0.25, 0.35, 1.0))), 0.0), 28.0);
+  float waveSheen = clamp(length(grad) * 0.22, 0.0, 0.13) + (0.5 + 0.5 * (swellA * 0.6 + swellB * 0.4)) * 0.035;
+  vec3 sheenCol = mix(vec3(0.10, 0.54, 0.56), vec3(0.26, 0.62, 0.38), uEmission * 0.38);
   sheenCol = mix(sheenCol, vec3(0.62, 0.38, 0.16), woundMask * 0.65);
-  vec3 rippleLight = sheenCol * (spec * 0.22 + waveSheen) * mix(1.0, 0.28, calm);
+  vec3 rippleLight = sheenCol * (spec * 0.12 + waveSheen) * mix(1.0, 0.28, calm);
   colour += rippleLight;
-  glow += rippleLight * 0.34;
+  glow += rippleLight * 0.22;
 
-  // warm blobs rise: translucent, backlit leaf veins glowing through like a slow lava lamp
+  // Soft nocturnal harbor mist drifting gently through the dark water as groove settles in.
   float t = texture(uHeat, uv).x;
-  float blob = smoothstep(0.38, 0.56, t) * uLava;
-  float halo = exp(-abs(t - 0.48) * 10.0) * smoothstep(0.05, 0.2, t) * uLava;
-  vec3 leaf = texture(uLeaf, vec2(local.x, -local.y) * 0.55 + uDrift * 0.4).rgb;
-  vec3 backlit = leaf * vec3(0.92, 0.86, 0.44) + uTint * 0.14;
-  colour = mix(colour, backlit * 0.68, blob * 0.54 * mix(1.0, 0.5, calm) * alive);
-  glow += (backlit * blob * 0.32 + uTint * halo * 0.26) * alive * quiet;
+  float mist = smoothstep(0.18, 0.62, t) * uLava;
+  float mistVeil = smoothstep(0.06, 0.42, t) * (1.0 - smoothstep(0.45, 0.92, t)) * uLava;
+  vec3 leaf = texture(uLeaf, vec2(local.x, -local.y) * 0.42 + uDrift * 0.35).rgb;
+  vec3 mistCol = mix(vec3(0.06, 0.28, 0.30), vec3(0.18, 0.44, 0.34) + leaf * vec3(0.14, 0.16, 0.08), mist);
+  colour = mix(colour, mistCol, mist * 0.36 * mix(1.0, 0.45, calm) * alive);
+  glow += (mistCol * mist * 0.18 + mix(vec3(0.10, 0.46, 0.44), uTint, 0.35) * mistVeil * 0.14) * alive * quiet;
 
   // notes leave luminous liquid trails
   glow += texture(uDye, uv).rgb * uDyeGain * quiet;
@@ -647,7 +647,7 @@ uniform vec2 uResolution;
 void main() {
   vec3 colour; vec3 glow; float lens; float localWound;
   scene(vUv, colour, glow, lens, localWound);
-  vec3 bloom = texture(uBloom, vUv).rgb * uBloomGain * 0.48 * (1.0 - 0.75 * lens);
+  vec3 bloom = texture(uBloom, vUv).rgb * uBloomGain * 0.26 * (1.0 - 0.75 * lens);
   vec3 tunerGlow = vec3(0.0);
   if (uTuner.w > 0.001) {
     // Two ring sets, the second detuned; their moiré moves at the string's real beat frequency.
@@ -657,15 +657,14 @@ void main() {
     float b = 0.5 + 0.5 * cos(6.2832 * r / (lambda * uTunerWave.y) + uTunerWave.x);
     tunerGlow = vec3(0.54, 0.96, 0.68) * a * b * exp(-r * r / (uTuner.z * uTuner.z)) * uTuner.w * 0.16;
   }
-  // Keep AbyssalWater visible underneath at rest; as groove builds, the living pool takes over seamlessly
-  // (including calm lenses, which scene() already dims toward dark rest water instead of punching transparent holes).
-  float earned = clamp(smoothstep(0.01, 0.52, uEmission) * 0.88 + smoothstep(0.02, 0.45, uLava) * 0.30 + localWound * 0.58, 0.0, 1.0);
+  // Keep AbyssalWater visible underneath at rest; as groove builds, the living pool takes over gently.
+  float earned = clamp(smoothstep(0.02, 0.62, uEmission) * 0.84 + smoothstep(0.03, 0.48, uLava) * 0.26 + localWound * 0.52, 0.0, 1.0);
   vec3 light = glow + bloom + tunerGlow;
   vec3 rgb = colour * earned + light;
-  // nocturnal soft knee: preserves deep emerald/cyan saturation and prevents highlights from blowing out to white
-  float knee = mix(0.46, 0.60, uEmission);
+  // nocturnal soft knee: keeps dark harbor depth intact and prevents green washout
+  float knee = mix(0.36, 0.50, uEmission);
   vec3 over = max(rgb - knee, 0.0);
-  rgb = min(rgb, knee) + over / (1.0 + over / 0.24);
+  rgb = min(rgb, knee) + over / (1.0 + over / 0.22);
   float alpha = clamp(max(earned, max(rgb.r, max(rgb.g, rgb.b))), 0.0, 1.0);
   // dither the dark gradients against banding
   float noise = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);

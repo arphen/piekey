@@ -338,20 +338,20 @@ void main() {
     }
   }
 
-  // Slow crossing ambient ocean swells rolling continuously across the lagoon.
-  float phaseA = p.x * 3.8 + p.y * 1.5 - t * 0.48;
-  float phaseB = -p.x * 2.4 + p.y * 3.5 - t * 0.36 + 1.2;
+  // Long, soft crossing ambient ocean swells rolling unhurriedly across the lagoon.
+  float phaseA = p.x * 2.0 + p.y * 0.85 - t * 0.30;
+  float phaseB = -p.x * 1.3 + p.y * 1.85 - t * 0.22 + 1.2;
   float swellA = sin(phaseA);
   float swellB = sin(phaseB);
   float cosA = cos(phaseA);
   float cosB = cos(phaseB);
   waveShift += vec2(
-    cosA * 0.008 - cosB * 0.005,
-    cosA * 0.004 + cosB * 0.007
+    cosA * 0.006 - cosB * 0.004,
+    cosA * 0.003 + cosB * 0.005
   );
   float oceanSheen = (0.5 + 0.5 * (swellA * 0.6 + swellB * 0.4));
 
-  // Accumulating concentric rolling swells gliding continuously outward on heard beats (metronome & timed play).
+  // Broad, soft rolling swells gliding outward on heard beats (few clean long waves, no stacked chop).
   float beatWaveNormal = 0.0;
   float beatWaveGold = 0.0;
   if (hasBeatWaves > 0.5) {
@@ -362,16 +362,16 @@ void main() {
       vec4 bw = beatWaves[i];
       if (bw.y <= 0.002) continue;
       float age = bw.x;
-      float attack = smoothstep(0.0, 0.32, age);
-      float fade = exp(-age * 0.52) * (1.0 - smoothstep(3.4, 5.2, age));
-      float bRadius = 0.06 + age * 0.21;
+      float attack = smoothstep(0.0, 0.42, age);
+      float fade = exp(-age * 0.62) * (1.0 - smoothstep(2.6, 4.2, age));
+      float bRadius = 0.08 + age * 0.19;
       float bBand = bd - bRadius;
-      float bEnv = exp(-bBand * bBand / 0.044) * attack * fade * bw.y;
-      beatWaveShift += bDir * sin(bBand * 8.5) * bEnv * 0.022;
+      float bEnv = exp(-bBand * bBand / 0.075) * attack * fade * bw.y;
+      beatWaveShift += bDir * sin(bBand * 5.2) * bEnv * 0.014;
       beatWaveNormal += bEnv * (1.0 - bw.z);
       beatWaveGold += bEnv * bw.z;
     }
-    waveShift += beatWaveShift / (1.0 + length(beatWaveShift) * 10.0);
+    waveShift += beatWaveShift / (1.0 + length(beatWaveShift) * 14.0);
   }
 
   // 4-node viscous pointer wake: silky, weighted swirl trailing smoothly behind the cursor.
@@ -489,20 +489,22 @@ void main() {
   float stenchGlow = veinMask * (0.11 + 0.14 * breath) * (0.48 + 0.66 * rim);
   color += mix(glowColor, woundGlow, woundMask * 0.78) * stenchGlow * alive;
 
-  // Bioluminescence Layer 1b: deep nocturnal emerald-cyan-chartreuse glow (never clipping to white)
-  vec3 electricCyan = vec3(0.06, 0.78, 0.66);
-  vec3 chlorophyll = vec3(0.14, 0.88, 0.36);
-  vec3 moltenLime = vec3(0.46, 0.88, 0.18);
-  vec3 poisonNeon = mix(mix(electricCyan, chlorophyll, noteHue), moltenLime, clamp(zone * 0.50 + f0 * 0.30 * bloom, 0.0, 0.78));
+  // Bioluminescence Layer 1b: restrained nocturnal emerald-cyan glow, staying close to the still dark pond.
+  vec3 electricCyan = vec3(0.05, 0.68, 0.58);
+  vec3 chlorophyll = vec3(0.10, 0.76, 0.34);
+  vec3 moltenLime = vec3(0.30, 0.78, 0.22);
+  vec3 poisonNeon = mix(mix(electricCyan, chlorophyll, noteHue), moltenLime, clamp(zone * 0.42 + f0 * 0.24 * bloom, 0.0, 0.70));
   vec3 liveNeon = mix(poisonNeon, woundGlow, woundMask * 0.80);
-  vec3 birchGold = vec3(0.68, 0.74, 0.34);
-  float noteNear = exp(-dot(p - notePos, p - notePos) / 0.28) * noteWarmth;
-  float zoneGlow = bloom * 0.30 + zone * 0.84 + swellLight * (0.20 + 0.38 * bloom) + noteNear * (0.14 + 0.30 * bloom + 0.22 * zone) + playEnergy * bloom * 0.18;
-  color += liveNeon * veinMask * raw.g * zoneGlow * alive * (0.40 + 0.80 * rim);
-  // Subtle translucent peak aurora wash over floating mats when deep in the zone (calm center stays legible).
-  color += mix(glowColor, flareColor, 0.30) * matMask * zone * (0.08 + 0.10 * playEnergy) * alive * (0.22 + 0.78 * rim);
+  vec3 birchGold = vec3(0.60, 0.68, 0.34);
+  float noteNear = noteWarmth > 0.001 ? exp(-dot(p - notePos, p - notePos) / 0.34) * noteWarmth : 0.0;
+  float zoneGlow = bloom * 0.16 + zone * 0.46 + swellLight * (0.10 + 0.22 * bloom) + noteNear * (0.08 + 0.18 * bloom + 0.12 * zone) + playEnergy * bloom * 0.10;
+  color += liveNeon * veinMask * raw.g * zoneGlow * alive * (0.36 + 0.74 * rim);
+  // Subtle translucent harbor mist over floating mats during crescendos (calm center stays legible).
+  float mist = smoothstep(0.26, 0.84, f0) * smoothstep(0.18, 0.85, bloom);
+  color = mix(color, vec3(0.05, 0.24, 0.26), mist * 0.18 * alive * (0.28 + 0.72 * rim));
+  color += mix(glowColor, flareColor, 0.24) * matMask * zone * (0.05 + 0.06 * playEnergy) * alive * (0.22 + 0.78 * rim);
   // Soft rolling ambient swell sheen over the dark water
-  color += vec3(0.04, 0.24, 0.22) * oceanSheen * (0.12 + 0.26 * matMask) * (0.35 + 0.65 * rim);
+  color += vec3(0.03, 0.20, 0.19) * oceanSheen * (0.10 + 0.20 * matMask) * (0.35 + 0.65 * rim);
   // Bruised amber rim strictly around localized dying wounds.
   color += vec3(0.72, 0.38, 0.12) * woundRim * (0.14 + 0.28 * matMask) * (0.25 + 0.75 * rim);
 
@@ -513,16 +515,16 @@ void main() {
     float hRing = exp(-pow((hd - hRadius) / 0.065, 2.0)) * exp(-healWave.z * 1.0);
     float hCore = exp(-(hd * hd) / 0.055) * exp(-healWave.z * 1.5);
     vec3 healCol = mix(vec3(0.18, 0.86, 0.52), vec3(0.64, 0.86, 0.30), hCore);
-    color += healCol * (hRing * 0.42 + hCore * 0.30) * healWave.w * (0.45 + 0.85 * matMask);
+    color += healCol * (hRing * 0.34 + hCore * 0.24) * healWave.w * (0.45 + 0.85 * matMask);
   }
 
-  // Rolling heard-beat tide: cohesive aquatic caustic sheen (no flashing yellow/green strobes).
-  vec3 baseTideColor = mix(vec3(0.08, 0.72, 0.62), liveNeon, bloom * 0.65);
-  vec3 downbeatTideColor = mix(baseTideColor, birchGold, 0.28);
-  vec3 tideColor = mix(baseTideColor, birchGold, downbeat * 0.22);
-  color += tideColor * veinMask * sway * (0.08 + 0.20 * bloom + 0.22 * zone) * alive * (0.35 + 0.65 * rim);
+  // Rolling heard-beat tide: soft aquatic caustic sheen without busy overlapping rings.
+  vec3 baseTideColor = mix(vec3(0.07, 0.60, 0.54), liveNeon, bloom * 0.45);
+  vec3 downbeatTideColor = mix(baseTideColor, birchGold, 0.22);
+  vec3 tideColor = mix(baseTideColor, birchGold, downbeat * 0.18);
+  color += tideColor * veinMask * sway * (0.05 + 0.12 * bloom + 0.14 * zone) * alive * (0.35 + 0.65 * rim);
   vec3 ringGlow = baseTideColor * beatWaveNormal + downbeatTideColor * beatWaveGold;
-  color += ringGlow * (0.12 + 0.36 * matMask + 0.30 * veinMask) * (0.20 + 0.30 * bloom);
+  color += ringGlow * (0.09 + 0.26 * matMask + 0.22 * veinMask) * (0.20 + 0.24 * bloom);
 
   // Bioluminescence Layer 2: subtle, silky pointer wake shimmer along the trailing eddies.
   if (hasWakes > 0.5) {
@@ -545,12 +547,12 @@ void main() {
   float sweepGlow = (surge * 0.18 + speed * 0.14 + abs(scrollVel) * 0.06) * (0.14 + 1.05 * matMask);
   color += mix(glowColor, flareColor, clamp(surge, 0.0, 1.0) * 0.38) * sweepGlow * (0.40 + 0.60 * rim);
 
-  // Subtle dark-blue vignette + nocturnal soft knee so peaks stay deeply emerald/cyan instead of blowing out to white.
+  // Subtle dark-blue vignette + nocturnal soft knee so water stays deep and close to the still harbor.
   float vig = smoothstep(1.32, 0.22, centerDist);
   color *= mix(0.64, 1.02, vig);
-  float knee = mix(0.44, 0.60, zone);
+  float knee = mix(0.38, 0.50, zone);
   vec3 over = max(color - knee, 0.0);
-  color = min(color, knee) + over / (1.0 + over / 0.26);
+  color = min(color, knee) + over / (1.0 + over / 0.22);
 
   // Subtle dither against dark-blue banding.
   float dither = (hash12(gl_FragCoord.xy) - 0.5) / 255.0;
@@ -961,24 +963,26 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       burst.age += dt;
       morph = lerp(morph, targetMorph + Math.sin(elapsed * 0.08) * 0.18, 1 - Math.exp(-dt * 0.55));
 
-      // Dynamic marine flywheel: calm dark low at rest, responsive climb, sustained excitement through minor slips, ecstatic peak!
+      // Paced marine flywheel: stays calmly near still water at cruise, with rare ~36s crescendo swells & ~55s afterglow.
       const drive = activeWaterDrive();
       const heard = Boolean(drive && drive.playing && now - drive.heardAt < 2200);
       if (heard) engineMs = Math.min(30000, engineMs + dtMs);
       else engineMs = Math.max(0, engineMs - dtMs * 0.25);
 
-      smoothEnergy += ((heard ? drive?.level ?? 0 : 0) - smoothEnergy) * (1 - Math.exp(-dtMs / 550));
-      const spunUp = Math.pow(Math.max(0, Math.min(1, engineMs / 22000)), 1.18);
-      // Unscored rooms (Metronome, un-gridded Free Play: flow === undefined) can reach full peak; scored rooms keep momentum across minor slips.
+      smoothEnergy += ((heard ? drive?.level ?? 0 : 0) - smoothEnergy) * (1 - Math.exp(-dtMs / 650));
+      const spunUp = Math.pow(Math.max(0, Math.min(1, engineMs / 26000)), 1.25);
       const quality = drive
         ? drive.flow === undefined
           ? 1
           : 0.52 + 0.48 * Math.max(0, Math.min(1, (drive.flow - 0.25) / 0.65))
         : 0.52;
-      const targetBloom = heard ? Math.max(0, Math.min(1, spunUp * quality)) : 0;
-      bloom += (targetBloom - bloom) * (1 - Math.exp(-dtMs / (targetBloom > bloom ? 3400 : 11500)));
-      // Transcendent algae embrace builds naturally from mid-groove and soars dynamically at the top.
-      const zone = Math.pow(Math.max(0, Math.min(1, bloom)), 1.55);
+      const rawGroove = heard ? Math.max(0, Math.min(1, spunUp * quality)) : 0;
+      // Gentle ~95s crescendo-and-afterglow cadence while playing steadily: cruise ~0.46, rare peak ~0.88.
+      const cycle = Math.sin(elapsed * (Math.PI * 2 / 95) - Math.PI / 2);
+      const peakLift = Math.pow(Math.max(0, (cycle - 0.35) / 0.65), 2.0) * 0.42;
+      const targetBloom = rawGroove > 0 ? Math.min(0.92, rawGroove * 0.48 + rawGroove * peakLift) : 0;
+      bloom += (targetBloom - bloom) * (1 - Math.exp(-dtMs / (targetBloom > bloom ? 4200 : 12000)));
+      const zone = Math.pow(Math.max(0, Math.min(1, bloom)), 1.65);
 
       // Localized dying wounds + active healing waves (mistakes scar discrete spots instead of browning the whole lagoon).
       const targetDecay = drive && drive.playing ? Math.max(0, Math.min(1, drive.decay ?? 0)) : 0;
@@ -1019,18 +1023,18 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       }
       healWave.age += dt;
 
-      // Rhythmic luminescence tide + accumulating concentric waves on heard beats (never resets prior waves).
+      // Broad rolling waves on heard beats: keep at most 4 spaced swells so waves never pile into chop.
       if (drive && drive.beatActive && drive.beatIndex >= 0 && drive.beatSerial !== lastBeatSerial) {
         lastBeatSerial = drive.beatSerial;
         const isDownbeat = !drive.beatCounting && drive.beatIndex === 0;
-        const amp = drive.beatCounting ? 0.38 : isDownbeat ? 0.92 : 0.54;
+        const amp = drive.beatCounting ? 0.24 : isDownbeat ? 0.58 : 0.34;
         beatTarget = Math.max(beatTarget, amp);
         activeBeatWaves.push({ age: 0, power: amp, downbeat: isDownbeat ? 1 : 0 });
-        if (activeBeatWaves.length > 8) activeBeatWaves.shift();
+        if (activeBeatWaves.length > 4) activeBeatWaves.shift();
       }
       for (let i = activeBeatWaves.length - 1; i >= 0; i--) {
         activeBeatWaves[i].age += dt;
-        if (activeBeatWaves[i].age > 5.4) activeBeatWaves.splice(i, 1);
+        if (activeBeatWaves[i].age > 4.4) activeBeatWaves.splice(i, 1);
       }
       beatTarget *= Math.exp(-dt / 0.85);
       beatSway += (beatTarget - beatSway) * (1 - Math.exp(-dt / 0.32));
@@ -1061,11 +1065,11 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
         }
         lastHitSerial = drive.hitSerial;
       }
-      // Pitched guitar note attacks also ripple the water in Metronome, Free Play, and improvised phrases!
+      // Pitched guitar note attacks send occasional broad swells without stacking waves on fast passages.
       if (drive && drive.onsetSerial !== undefined && drive.onsetSerial !== lastOnsetSerial) {
-        if (lastOnsetSerial >= 0 && drive.playing && now - lastSwellQueuedAt > 110) {
-          const delayMs = 200 - 140 * bloom;
-          queueSwell(drive.noteX * 0.72, drive.noteY * 0.72, 0.32 + 0.68 * bloom, delayMs);
+        if (lastOnsetSerial >= 0 && drive.playing && now - lastSwellQueuedAt > 340) {
+          const delayMs = 220 - 110 * bloom;
+          queueSwell(drive.noteX * 0.72, drive.noteY * 0.72, 0.22 + 0.42 * bloom, delayMs);
         }
         lastOnsetSerial = drive.onsetSerial;
       }

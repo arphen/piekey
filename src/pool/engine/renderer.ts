@@ -444,10 +444,10 @@ export class Renderer {
       this.f1(u, "uDawn", s.dawn);
       this.f1(u, "uEmission", params.emission);
       this.f1(u, "uKick", s.kick);
-      this.f1(u, "uLava", Math.min(1, params.lava * 1.5));
+      this.f1(u, "uLava", Math.min(0.85, params.lava));
       const decay = Math.max(0, Math.min(1, s.decay ?? 0));
-      this.f1(u, "uRefract", 0.088);
-      this.f1(u, "uDyeGain", 0.05 + params.emission * 0.24);
+      this.f1(u, "uRefract", 0.036);
+      this.f1(u, "uDyeGain", 0.02 + params.emission * 0.11);
       this.f1(u, "uDecay", decay);
       this.f1(u, "uCalmDepth", Math.min(1, params.spread * 1.4));
       gl.uniform3f(this.uniform(u, "uTint"), s.tint[0], s.tint[1], s.tint[2]);

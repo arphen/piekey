@@ -76,6 +76,13 @@ export class PoolHost {
   private changedSize = true;
   private readonly groove = createGroove();
   private override: number | null = null;
+  // Pacing envelope: sustained playing cruises calmly near the still pond; rare earned crescendos
+  // swell gracefully for ~15–20s and exhale into a ~55s dark afterglow before building again.
+  private tension = 0;
+  private peakPhase = 0; // 0 = resting/building, >0 = elapsed seconds inside the 36s crescendo arc
+  private refractory = 0; // seconds of post-peak afterglow calm remaining
+  private visualGroove = 0;
+  private lastNoteWaveAt = -Infinity;
   private phrase = { n: 0, at: -Infinity, centre: { x: 0.9, y: 0.5 }, count: 0 };
   private stones: Stone[] = [];
   private pendingStones: { due: number; stone: Stone }[] = []; // delayed far-away propeller swells arriving through the water
@@ -418,21 +425,24 @@ export class PoolHost {
     }
     const g = this.level();
     const state = this.groove.state;
-    // Tactile liquid response: short ripple travel when cold (~240ms), nearly immediate (~60ms) in the zone.
-    const delayMs = 240 - 180 * g;
-    const baseTint = tintFor(state.tonic, state.mode);
-    const swell: Stone = {
-      x: point.x, y: point.y,
-      radius: Math.max(0.028, 0.064 * Math.pow(2, -(midi - 40) / 28)),
-      amp: velocity * (0.30 + 0.54 * g) * (0.72 + 0.32 * state.energy),
-      tint: baseTint,
-    };
-    this.pendingStones.push({ due: now + delayMs, stone: swell });
-    if (this.pendingStones.length > 16) this.pendingStones.shift();
-    // Melodic swirl: each pitched note gently curls the nearby algae currents without whipping them hectic.
-    const dir = (midi % 2 ? 1 : -1) * (0.005 + 0.011 * g) * velocity;
-    this.swirls.push({ x: point.x, y: point.y, impulse: dir, radius: 0.18 + 0.10 * g });
-    if (this.swirls.length > 4) this.swirls.shift();
+    // Throttle note wave drops so fast passages produce a few broad, soft rolling swells instead of overlapping chop.
+    if (now - this.lastNoteWaveAt >= 340) {
+      this.lastNoteWaveAt = now;
+      const delayMs = 220 - 110 * g;
+      const baseTint = tintFor(state.tonic, state.mode);
+      const swell: Stone = {
+        x: point.x, y: point.y,
+        radius: Math.max(0.068, 0.11 * Math.pow(2, -(midi - 40) / 36)),
+        amp: velocity * (0.14 + 0.22 * g) * (0.72 + 0.28 * state.energy),
+        tint: baseTint,
+      };
+      this.pendingStones.push({ due: now + delayMs, stone: swell });
+      if (this.pendingStones.length > 8) this.pendingStones.shift();
+      // Broad, gentle melodic drift without tight whirlpools.
+      const dir = (midi % 2 ? 1 : -1) * (0.002 + 0.005 * g) * velocity;
+      this.swirls.push({ x: point.x, y: point.y, impulse: dir, radius: 0.26 + 0.12 * g });
+      if (this.swirls.length > 3) this.swirls.shift();
+    }
     this.lastEvent = now;
   }
 
@@ -445,17 +455,65 @@ export class PoolHost {
     const state = this.groove.state;
     const freshTint = tintFor(state.tonic, state.mode);
     this.healWave = { x: target.x, y: target.y, age: 0, strength: healed ? 1.0 : Math.min(0.85, 0.45 + amount) };
-    this.stones.push({ x: target.x, y: target.y, radius: 0.032, amp: healed ? 0.78 : 0.48, tint: [Math.min(1, freshTint[0] * 1.1 + 0.15), Math.min(1, freshTint[1] * 1.15 + 0.15), freshTint[2]] });
+    this.stones.push({ x: target.x, y: target.y, radius: 0.068, amp: healed ? 0.36 : 0.22, tint: [Math.min(1, freshTint[0] * 1.1 + 0.15), Math.min(1, freshTint[1] * 1.15 + 0.15), freshTint[2]] });
     if (healed) {
-      this.rings.push({ x: target.x, y: target.y, age: 0, strength: 0.75 });
-      if (this.rings.length > 4) this.rings.shift();
+      this.rings.push({ x: target.x, y: target.y, age: 0, strength: 0.55 });
+      if (this.rings.length > 3) this.rings.shift();
       this.wounds.shift();
     }
     this.decayImpulse = Math.max(0, this.decayImpulse - amount * 0.65);
     this.lastEvent = now;
   }
 
-  private level(): number { return this.override ?? this.groove.state.groove; }
+  private level(): number { return this.override ?? this.visualGroove; }
+
+  /** Advances the videogame-like crescendo & afterglow pacing curve from raw musical groove. */
+  private paceGroove(dt: number): number {
+    if (this.override !== null) return this.override;
+    const raw = this.groove.state.groove;
+    if (dt > 0) {
+      if (this.peakPhase > 0) {
+        this.peakPhase += dt;
+        // If the player stops completely mid-crescendo, let the peak ebb faster.
+        if (raw < 0.2) this.peakPhase += dt * 1.5;
+        if (this.peakPhase >= 36) {
+          this.peakPhase = 0;
+          this.tension = 0;
+          this.refractory = 55; // ~55s of calm afterglow before the next crescendo builds
+        }
+      } else if (this.refractory > 0) {
+        this.refractory = Math.max(0, this.refractory - dt);
+      } else if (raw >= 0.52) {
+        // ~48s of sustained locked-in playing builds enough tension for a rare crescendo swell.
+        this.tension = Math.min(1, this.tension + (dt / 48) * ((raw - 0.35) / 0.65));
+        if (this.tension >= 1) {
+          this.tension = 0;
+          this.peakPhase = 0.01;
+        }
+      } else {
+        this.tension = Math.max(0, this.tension - dt / 24);
+      }
+    }
+    // Smooth 36s crescendo envelope: 8s rise -> 10s soft crest -> 18s unhurried exhale.
+    let crescendo = 0;
+    if (this.peakPhase > 0) {
+      const p = this.peakPhase;
+      const smooth = (x: number) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
+      if (p < 8) crescendo = smooth(p / 8);
+      else if (p < 18) crescendo = 1;
+      else crescendo = 1 - smooth((p - 18) / 18);
+    }
+    // Calm cruise stays close to the dark still pond (<= 0.52); rare crescendos lift toward ~0.92.
+    const cruise = Math.pow(raw, 1.2) * 0.52;
+    const target = Math.min(0.96, cruise + crescendo * 0.44 * Math.max(0.45, raw));
+    if (dt > 0) {
+      const tau = target > this.visualGroove ? 2.4 : 4.2;
+      this.visualGroove += (target - this.visualGroove) * (1 - Math.exp(-dt / tau));
+    } else {
+      this.visualGroove = target;
+    }
+    return this.visualGroove;
+  }
 
   private events(now: number): void {
     const aspect = this.aspect();
@@ -473,8 +531,12 @@ export class PoolHost {
       if (event.kind === "tune") this.tune = { cents: event.cents, frequency: event.frequency, at: now };
       else if (event.kind === "bloom") {
         const at = this.anchors.get(event.at ?? "focus") ?? this.anchors.get("cursor") ?? { x: aspect / 2, y: 0.5, r: 0 };
-        this.rings.push({ x: at.x, y: at.y, age: 0, strength: event.strength * (0.45 + 0.85 * g) });
-        if (this.rings.length > 4) this.rings.shift();
+        this.rings.push({ x: at.x, y: at.y, age: 0, strength: event.strength * (0.28 + 0.50 * g) });
+        if (this.rings.length > 3) this.rings.shift();
+        // A clean pass nudges the crescendo builder forward without forcing constant peaks.
+        if (this.peakPhase === 0 && this.refractory <= 0 && event.strength >= 0.6) {
+          this.tension = Math.min(1, this.tension + 0.28 * event.strength);
+        }
         // A clean pass or streak bloom restores all remaining wounds with a lush wave.
         if (this.wounds.length) this.healWound(event.strength >= 0.7 ? 1.2 : 0.45, now);
         if (event.strength >= 0.7) this.wounds = [];
@@ -519,17 +581,17 @@ export class PoolHost {
         this.lastEvent = now;
       }
     }
-    // A heard beat, never a timer: broad, rolling concentric swells in the wave field—no flashing rim strobes or traffic-light dye pops.
+    // A heard beat, never a timer: broad, soft rolling swells—never sharp choppy rings.
     const beat = this.bus.top()?.props.beat;
     if (beat?.active && beat.index >= 0 && beat.serial !== this.beatSerial) {
       this.beatSerial = beat.serial;
       const dial = this.anchors.get("metronome");
-      const amp = beat.counting ? 0.36 : beat.index === 0 ? 0.85 : 0.56;
-      const tint: Vec3 = [0.24, 0.74, 0.62];
+      const amp = beat.counting ? 0.18 : beat.index === 0 ? 0.42 : 0.24;
+      const tint: Vec3 = [0.20, 0.64, 0.56];
       if (dial) {
-        this.stones.push({ x: dial.x, y: dial.y, radius: 0.052, amp: amp * (0.58 + 0.42 * g), tint, ring: dial.r * 0.96, dye: 0 });
+        this.stones.push({ x: dial.x, y: dial.y, radius: 0.095, amp: amp * (0.58 + 0.32 * g), tint, ring: dial.r * 0.98, dye: 0 });
       } else {
-        this.stones.push({ x: aspect / 2, y: 0.03, radius: 0.085, amp: amp * (0.42 + 0.48 * g), tint, dye: 0 });
+        this.stones.push({ x: aspect / 2, y: 0.03, radius: 0.12, amp: amp * (0.42 + 0.34 * g), tint, dye: 0 });
       }
       this.lastEvent = now;
     } else if (!beat?.active) this.beatSerial = beat?.serial ?? -1;
@@ -583,7 +645,7 @@ export class PoolHost {
 
   private frameState(dt: number, now: number): FrameState {
     const aspect = this.aspect();
-    const g = this.level();
+    const g = this.paceGroove(dt);
     const propDecay = Math.max(0, Math.min(1, this.bus.top()?.props.decay ?? 0));
     if (dt > 0) {
       this.decayImpulse *= Math.exp(-dt / 2.2);
@@ -648,7 +710,7 @@ export class PoolHost {
         const oy = r.hy + 0.04 - Math.abs(dy);
         if (ox > 0 && oy > 0) { if (ox < oy) x += Math.sign(dx || 1) * ox; else y += Math.sign(dy || 1) * oy; }
       }
-      vortices.push({ x, y, spin: (i % 2 ? -1 : 1) * weight * (0.14 + 0.38 * g) * (1 + kick * 0.25), radius: 0.14 + 0.03 * i });
+      vortices.push({ x, y, spin: (i % 2 ? -1 : 1) * weight * (0.06 + 0.16 * g) * (1 + kick * 0.18), radius: 0.24 + 0.05 * i });
     }
 
     // the constellation drifts, wandering on golden-ratio periods
@@ -657,8 +719,8 @@ export class PoolHost {
     this.driftVelocity = [Math.cos(heading) * speed, Math.sin(heading) * speed * 0.6];
     this.drift = [this.drift[0] + this.driftVelocity[0] * dt, this.drift[1] + this.driftVelocity[1] * dt];
 
-    const heat = Math.max(0, g - 0.30) * (0.48 + state.energy) * params.lava;
-    const emitters = heat > 0.001 ? Array.from({ length: 5 }, (_, k) => ({ x: aspect * goldenSpread(k + 1), y: 0.015, rate: heat * 1.25 * (0.6 + 0.4 * wander(t, 29 * (k + 1) * 0.37, k)), radius: 0.056 })) : [];
+    const heat = Math.max(0, g - 0.24) * (0.42 + 0.58 * state.energy) * params.lava;
+    const emitters = heat > 0.001 ? Array.from({ length: 4 }, (_, k) => ({ x: aspect * goldenSpread(k + 1), y: 0.02, rate: heat * 0.85 * (0.65 + 0.35 * wander(t, 34 * (k + 1) * 0.37, k)), radius: 0.095 })) : [];
     this.rings = this.rings.map((r) => ({ ...r, age: r.age + dt })).filter((r) => r.age < 7);
 
     return {

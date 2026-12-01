@@ -93,9 +93,12 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   min-height: 48px;
-  padding: 0 clamp(14px, 2vw, 24px);
+  padding: 0 clamp(12px, 1.8vw, 24px);
   background: rgba(4, 10, 20, 0.82);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
@@ -137,6 +140,7 @@
 .app .tabs {
   align-self: stretch;
   gap: 2px;
+  min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
@@ -146,11 +150,13 @@
 }
 .app .tabs button {
   position: relative;
+  flex: 0 0 auto;
   min-height: 48px;
-  padding: 0 18px;
+  padding: 0 13px;
   border-radius: 0;
   color: var(--ink-faint);
   font-size: 13px;
+  white-space: nowrap;
   gap: 7px;
   transition: color 0.2s, background 0.2s;
 }
@@ -271,14 +277,31 @@
   .app.dir-left > .room-host:not([hidden]) { animation: none; }
 }
 
-@media (max-width: 1100px) {
-  .app .brand h1 { display: none; }
+@media (max-width: 1180px) {
+  .app .topbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 0 12px;
+  }
+  .app .brand h1,
+  .app .shell-end .device-sync-trigger span,
+  .app .shell-back span { display: none; }
+  .app .shell-end .device-sync-trigger { padding: 0 8px; }
+  .app .shell-back { padding: 0 9px; }
+  .app .tabs {
+    justify-content: center;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .app .tabs::-webkit-scrollbar { display: none; }
+  .app .tabs button { padding: 0 9px; font-size: 12px; gap: 5px; }
+  .app .tabs .tabs-rule { margin: 0 4px; }
 }
-@media (max-width: 760px) {
-  .app .topbar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
-  .app .tabs button { padding: 0 11px; }
-  .app .tabs button span, .app .shell-end .device-sync-trigger span, .app .shell-back span { display: none; }
-  .app .shell-back { padding: 0 10px; }
+@media (max-width: 860px) {
+  .app .tabs button { padding: 0 10px; }
+  .app .tabs button span { display: none; }
+  .app .tabs button::after,
+  .app .tabs .tab-ink { left: 8px; right: 8px; }
   .app .brand { display: none; }
 }
 
