@@ -328,15 +328,17 @@ vec3 sampleCell(vec2 P, vec2 v, float depth, float t) {
   return sampleTexById(id, uv);
 }
 
-// Samples the 7-photograph lagoon with contour-modulated height emergence and optional exact
-// photo-derived elevation gradient (evaluated only over active winning cells for speed & C^1 continuity).
+// Samples the 7-photograph lagoon with contour-modulated height emergence and optional smooth
+// macro-scale elevation & gradient (central difference at eps=0.052 so fine photo grain never
+// turns parallax or vein flow into frosted-glass blur).
 vec3 sampleLagoon(
   vec2 coord,
   float scale,
   float depth,
   float cPhase,
   float t,
-  bool wantGrad,
+  bool wantMacro,
+  out float outMacroH,
   out vec2 outGrad
 ) {
   vec2 P = coord * scale;
@@ -365,7 +367,7 @@ vec3 sampleLagoon(
   // Contour-harmonic height emergence: elevation bands of the 3 overlapping photographs take turns
   // rising organically through crevices and submerging back on a slow breathing cycle.
   float contourFreq = 7.5 + 5.0 * depth;
-  vec3 hMod = h + (0.028 + 0.092 * depth) * sin(h * contourFreq - cPhase);
+  vec3 hMod = h + (0.028 + 0.095 * depth) * sin(h * contourFreq - cPhase);
   vec3 cellSeeds = vec3(
     hash12(vA + vec2(5.1, 9.7)),
     hash12(vB + vec2(5.1, 9.7)),
@@ -374,49 +376,69 @@ vec3 sampleLagoon(
   vec3 cellOsc = sin(vec3(t * 0.18) + cellSeeds);
 
   vec3 fade = smoothstep(0.02, 0.26, w);
-  float hGain = 0.22 + 0.14 * depth;
+  float hGain = 0.22 + 0.15 * depth;
   vec3 score = w
     + hGain * hMod * smoothstep(0.05, 0.34, w)
     + (0.022 + 0.075 * depth) * cellOsc * smoothstep(0.06, 0.36, w);
   float top = max(score.x, max(score.y, score.z));
-  float sharp = 9.5 + 7.0 * depth;
+  float sharp = 10.5 + 7.5 * depth;
   vec3 bw = exp((score - top) * sharp) * fade;
   float sum = bw.x + bw.y + bw.z;
   bw = sum > 1e-5 ? bw / sum : w;
 
+  vec3 col = cA * bw.x + cB * bw.y + cC * bw.z;
+  outMacroH = dot(h, bw);
   outGrad = vec2(0.0);
-  if (wantGrad) {
-    float eps = 0.011;
-    vec2 Px = P + vec2(eps, 0.0);
-    vec2 Py = P + vec2(0.0, eps);
-    float h0L = 0.0;
-    float hX = 0.0;
-    float hY = 0.0;
+
+  if (wantMacro) {
+    // Broad central-difference macro kernel (eps=0.052): captures real ribbon/mat topography
+    // while keeping individual photographic grains razor-sharp and wet.
+    float eps = 0.052;
+    vec2 Pxp = P + vec2(eps, 0.0);
+    vec2 Pxm = P - vec2(eps, 0.0);
+    vec2 Pyp = P + vec2(0.0, eps);
+    vec2 Pym = P - vec2(0.0, eps);
+    float gx = 0.0;
+    float gy = 0.0;
+    float hm = 0.0;
     float wSum = 0.0;
-    if (bw.x > 0.04) {
-      h0L += bw.x * h.x;
-      hX += bw.x * algaeHeight(sampleCell(Px, vA, depth, t));
-      hY += bw.x * algaeHeight(sampleCell(Py, vA, depth, t));
+    if (bw.x > 0.06) {
+      float xp = algaeHeight(sampleCell(Pxp, vA, depth, t));
+      float xm = algaeHeight(sampleCell(Pxm, vA, depth, t));
+      float yp = algaeHeight(sampleCell(Pyp, vA, depth, t));
+      float ym = algaeHeight(sampleCell(Pym, vA, depth, t));
+      gx += bw.x * (xp - xm);
+      gy += bw.x * (yp - ym);
+      hm += bw.x * 0.25 * (xp + xm + yp + ym);
       wSum += bw.x;
     }
-    if (bw.y > 0.04) {
-      h0L += bw.y * h.y;
-      hX += bw.y * algaeHeight(sampleCell(Px, vB, depth, t));
-      hY += bw.y * algaeHeight(sampleCell(Py, vB, depth, t));
+    if (bw.y > 0.06) {
+      float xp = algaeHeight(sampleCell(Pxp, vB, depth, t));
+      float xm = algaeHeight(sampleCell(Pxm, vB, depth, t));
+      float yp = algaeHeight(sampleCell(Pyp, vB, depth, t));
+      float ym = algaeHeight(sampleCell(Pym, vB, depth, t));
+      gx += bw.y * (xp - xm);
+      gy += bw.y * (yp - ym);
+      hm += bw.y * 0.25 * (xp + xm + yp + ym);
       wSum += bw.y;
     }
-    if (bw.z > 0.04) {
-      h0L += bw.z * h.z;
-      hX += bw.z * algaeHeight(sampleCell(Px, vC, depth, t));
-      hY += bw.z * algaeHeight(sampleCell(Py, vC, depth, t));
+    if (bw.z > 0.06) {
+      float xp = algaeHeight(sampleCell(Pxp, vC, depth, t));
+      float xm = algaeHeight(sampleCell(Pxm, vC, depth, t));
+      float yp = algaeHeight(sampleCell(Pyp, vC, depth, t));
+      float ym = algaeHeight(sampleCell(Pym, vC, depth, t));
+      gx += bw.z * (xp - xm);
+      gy += bw.z * (yp - ym);
+      hm += bw.z * 0.25 * (xp + xm + yp + ym);
       wSum += bw.z;
     }
     if (wSum > 0.01) {
-      outGrad = vec2(hX - h0L, hY - h0L) / (eps * wSum);
+      outGrad = vec2(gx, gy) / (2.0 * eps * wSum);
+      outMacroH = hm / wSum;
     }
   }
 
-  return cA * bw.x + cB * bw.y + cC * bw.z;
+  return col;
 }
 
 void main() {
@@ -527,60 +549,59 @@ void main() {
   vec3 raw = abyssColor;
   vec2 grad = vec2(0.0);
   float hLive = 0.0;
+  float hMacro = 0.0;
 
   if (hasTex > 0.5) {
-    // Pass 1: Read macro algae elevation & its exact photographic gradient to derive the tangent vein field.
+    // Pass 1: Read smooth macro algae topography & tangent field (zero grain noise -> zero frost).
     vec2 grad0;
-    vec3 baseRaw = sampleLagoon(coord, 1.05, depth, cPhase, t, true, grad0);
-    float h0 = algaeHeight(baseRaw);
+    sampleLagoon(coord, 1.05, depth, cPhase, t, true, hMacro, grad0);
     vec2 tangent = vec2(-grad0.y, grad0.x);
-    vec2 flowDir = tangent / (length(tangent) + 1.5);
+    vec2 flowDir = tangent / (length(tangent) + 1.1);
 
-    // Pass 2: Steep 3D relief parallax + self-driven harmonic vein crawl along the photo's own curves.
+    // Pass 2: Smooth macro 3D relief parallax + self-driven harmonic vein crawl along ribbon curves.
     vec2 viewTilt = vec2(sin(t * 0.23 + p.y * 0.65), cos(t * 0.18 - p.x * 0.65)) * (0.65 + 0.35 * depth);
-    viewTilt += vec2(cos(t * 0.62), sin(t * 0.62)) * sway * 0.46;
+    viewTilt += vec2(cos(t * 0.62), sin(t * 0.62)) * sway * 0.48;
     if (hasWakes > 0.5 && ptrNear > 0.01) {
       viewTilt += clamp((wake0 - p) * 2.4, vec2(-1.0), vec2(1.0)) * ptrNear * 0.95;
     }
-    vec2 parallax = (h0 - 0.36) * viewTilt * (0.009 + 0.032 * depth);
-    float crawlWave = 0.58 * sin(t * 0.36 + h0 * 4.2 + f0 * 2.2) + 0.42 * sin(t * 0.21 - h0 * 2.8 + p.x * 0.9);
+    vec2 parallax = (hMacro - 0.34) * viewTilt * (0.011 + 0.036 * depth);
+    float crawlWave = 0.58 * sin(t * 0.36 + hMacro * 4.5 + f0 * 2.2) + 0.42 * sin(t * 0.21 - hMacro * 3.0 + p.x * 0.9);
     vec2 veinCrawl = flowDir * (0.006 + 0.028 * depth) * crawlWave;
 
     vec2 liveCoord = coord + parallax + veinCrawl;
-    bool recomputeGrad = depth > 0.24;
-    vec2 gradLive;
-    raw = sampleLagoon(liveCoord, 1.05, depth, cPhase, t, recomputeGrad, gradLive);
-    grad = recomputeGrad ? gradLive : grad0;
+    float dummyH;
+    vec2 dummyG;
+    raw = sampleLagoon(liveCoord, 1.05, depth, cPhase, t, false, dummyH, dummyG);
+    grad = grad0;
     hLive = algaeHeight(raw);
 
-    // Pass 3: Recursive 2.28x micro-octave detail unfolding strictly inside bright algae mats during groove.
-    float detailAmp = smoothstep(0.20, 0.88, depth) * smoothstep(0.18, 0.58, hLive);
+    // Pass 3: Crisp multiplicative 2.28x micro-octave unfolding strictly inside bright algae mats
+    // (carves darker wet crevices and finer fractal tendrils without ever lifting blacks into fog).
+    float detailAmp = smoothstep(0.22, 0.88, depth) * smoothstep(0.20, 0.60, hLive);
     if (detailAmp > 0.015) {
       vec2 microCoord = liveCoord * 2.28 + vec2(3.7, -2.1)
-        + flowDir * (0.048 * sin(t * 0.29 + hLive * 3.0))
+        + flowDir * (0.048 * sin(t * 0.29 + hMacro * 3.2))
         + vec2(t * 0.008, -t * 0.006);
-      vec2 dummyG;
-      vec3 micro = sampleLagoon(microCoord, 1.05, depth * 0.85, cPhase * 1.35 + 1.4, t * 1.25, false, dummyG);
+      vec3 micro = sampleLagoon(microCoord, 1.05, depth * 0.85, cPhase * 1.35 + 1.4, t * 1.25, false, dummyH, dummyG);
       float microH = algaeHeight(micro);
-      raw = mix(raw, raw * (0.58 + 0.98 * micro) + micro * 0.24, detailAmp * 0.56);
-      hLive = mix(hLive, hLive * 0.72 + microH * 0.42, detailAmp * 0.55);
-      grad += flowDir * (microH - 0.36) * detailAmp * 0.55;
+      raw = raw * mix(vec3(1.0), 0.50 + 1.18 * micro, detailAmp * 0.62);
+      hLive = mix(hLive, hLive * (0.68 + 0.62 * microH), detailAmp * 0.55);
     }
 
-    // Pass 4: Cool aquatic micro-ridge chromatic dispersion strictly along sloped filament edges.
-    float ridgeSlope = clamp(length(grad) * 0.42, 0.0, 1.0);
-    if (depth > 0.24 && ridgeSlope > 0.08) {
+    // Pass 4: Subtle deep-liquid chromatic refraction strictly along smooth macro ribbon slopes.
+    float ridgeSlope = clamp(length(grad) * 0.58, 0.0, 1.0);
+    if (depth > 0.28 && ridgeSlope > 0.12) {
       vec2 ridgeDir = grad / (length(grad) + 1e-4);
-      float disp = (0.003 + 0.007 * zone) * smoothstep(0.24, 0.95, depth) * ridgeSlope;
-      vec2 dummyG;
-      vec3 dispFwd = sampleLagoon(liveCoord + ridgeDir * disp, 1.05, depth, cPhase, t, false, dummyG);
+      float disp = (0.0025 + 0.006 * zone) * smoothstep(0.28, 0.95, depth) * ridgeSlope;
+      vec3 dispFwd = sampleLagoon(liveCoord + ridgeDir * disp, 1.05, depth, cPhase, t, false, dummyH, dummyG);
       vec3 dispBack = max(2.0 * raw - dispFwd, 0.0);
-      raw = vec3(mix(raw.r, dispBack.r, 0.24), raw.g, mix(raw.b, dispFwd.b, 0.56));
+      raw = vec3(mix(raw.r, dispBack.r, 0.18), raw.g, mix(raw.b, dispFwd.b, 0.44));
     }
   } else {
     float w = smoothstep(0.32, 0.78, f0);
     raw = mix(abyssColor, glowColor * 0.32, w * 0.50);
     hLive = algaeHeight(raw);
+    hMacro = hLive;
   }
 
   // Isolate bright algae veins and floating mats from darker water channels.
@@ -589,89 +610,89 @@ void main() {
   float matMask = smoothstep(0.04, 0.19, greenness) * smoothstep(0.18, 0.55, luma);
   float veinMask = smoothstep(0.10, 0.26, greenness) * smoothstep(0.30, 0.66, luma);
 
-  // Nocturnal abyssal dark-blue water base.
-  vec3 deepOcean = abyssColor * (0.85 + 0.90 * smoothstep(0.08, 0.84, f0));
-  vec3 waterSheen = vec3(0.009, 0.044, 0.125) * smoothstep(0.28, 0.86, f0) * (0.68 + 0.32 * oceanSheen);
+  // Deep glossy nocturnal Prussian-blue abyssal water.
+  vec3 deepOcean = abyssColor * (0.82 + 0.88 * smoothstep(0.08, 0.84, f0));
+  vec3 waterSheen = vec3(0.006, 0.036, 0.115) * smoothstep(0.30, 0.88, f0) * (0.68 + 0.32 * oceanSheen);
   vec3 baseWater = deepOcean + waterSheen;
 
-  // True 3D relief normal with breathing topographic contour terracing; beats rock the virtual light.
-  float slope = clamp(length(grad) * 0.42, 0.0, 1.0);
-  float contourCos = cos(hLive * (11.0 + 6.0 * zone) - cPhase);
-  float contourTerrace = 1.0 + depth * (0.26 + 0.42 * zone) * contourCos;
-  vec3 N = normalize(vec3(-grad * (0.48 + 1.18 * depth) * contourTerrace, 1.0));
+  // Smooth macro 3D normal with subtle breathing contour ripple; beats rock the virtual light.
+  float slope = clamp(length(grad) * 0.58, 0.0, 1.0);
+  float contourCos = cos(hMacro * (9.5 + 5.5 * zone) - cPhase);
+  float contourTerrace = 1.0 + depth * (0.24 + 0.38 * zone) * contourCos;
+  vec3 N = normalize(vec3(-grad * (0.62 + 1.35 * depth) * contourTerrace, 1.0));
   float lAng = t * 0.15 + sway * 0.68 + noteHue * 1.6;
   vec3 L = normalize(vec3(cos(lAng) * 0.72, sin(lAng) * 0.72, 0.66));
   float ndl = dot(N, L);
 
-  // Tactile 3D crevice shadow & raised-ridge contrast sculpted directly into the algae photograph.
-  float reliefShade = mix(1.0, clamp(0.60 + 0.82 * ndl, 0.36, 1.58), 0.28 + 0.64 * depth);
+  // Wet chiaroscuro 3D relief: deep wet obsidian crevices & richly saturated raised algae ridges.
+  float reliefShade = mix(1.0, clamp(0.56 + 0.84 * ndl, 0.38, 1.46), 0.24 + 0.56 * depth);
 
   vec3 coolMat = mix(
-    vec3(0.008, 0.046, 0.102),
-    vec3(0.028, 0.168, 0.152),
+    vec3(0.005, 0.036, 0.084),
+    vec3(0.018, 0.148, 0.118),
     smoothstep(0.16, 0.72, luma)
   );
   vec3 mutedMat = mix(
-    vec3(0.010, 0.022, 0.044),
-    vec3(0.030, 0.062, 0.084),
+    vec3(0.008, 0.018, 0.038),
+    vec3(0.024, 0.052, 0.072),
     smoothstep(0.16, 0.72, luma)
   );
   vec3 darkMat = mix(coolMat, mutedMat, dimVeil * 0.75);
-  vec3 photoTint = mix(vec3(0.30, 0.66, 0.72), vec3(0.22, 0.84, 0.68), bloom * 0.55 + zone * 0.35);
-  vec3 photoDetail = pow(max(raw, 0.0), vec3(2.40 - bloom * 0.28 - zone * 0.22)) * photoTint;
-  vec3 algaeBody = mix(darkMat, photoDetail, 0.46 + bloom * 0.24 + zone * 0.20) * reliefShade;
+  // Deep saturated wet jewel emerald/jade (never pale chalky mint).
+  vec3 photoTint = mix(vec3(0.18, 0.72, 0.58), vec3(0.14, 0.88, 0.54), bloom * 0.55 + zone * 0.35);
+  vec3 photoDetail = pow(max(raw, 0.0), vec3(2.55 - bloom * 0.24 - zone * 0.18)) * photoTint;
+  vec3 algaeBody = mix(darkMat, photoDetail, 0.52 + bloom * 0.22 + zone * 0.18) * reliefShade;
 
-  float matVis = mix(0.38 * (1.0 - calmCenter * (0.50 - zone * 0.20)) + bloom * 0.09 + zone * 0.14, 0.72 + bloom * 0.09 + zone * 0.10, rim);
-  vec3 color = mix(baseWater, algaeBody, clamp(matMask * matVis, 0.0, 0.86));
-  color *= (1.0 - woundMask * 0.22);
+  float matVis = mix(0.40 * (1.0 - calmCenter * (0.50 - zone * 0.20)) + bloom * 0.09 + zone * 0.14, 0.76 + bloom * 0.08 + zone * 0.10, rim);
+  vec3 color = mix(baseWater, algaeBody, clamp(matMask * matVis, 0.0, 0.88));
+  color *= (1.0 - woundMask * 0.24);
 
-  // Cool nocturnal spectrum for 3D ridge subsurface light & topographic contour gleam (zero rainbow/yellow).
-  vec3 deepTeal = vec3(0.05, 0.56, 0.64);
-  vec3 emerald = vec3(0.10, 0.78, 0.48);
-  vec3 seafoamCyan = vec3(0.18, 0.88, 0.76);
+  // Deep saturated nocturnal jewel hues for tight wet specular & topographic contour iridescence.
+  vec3 deepTeal = vec3(0.03, 0.46, 0.54);
+  vec3 emerald = vec3(0.06, 0.78, 0.42);
+  vec3 liquidJade = vec3(0.10, 0.86, 0.62);
   vec3 axisCol = mix(
     mix(deepTeal, emerald, noteHue * 0.75 + 0.15),
-    seafoamCyan,
-    clamp(zone * 0.55 + depth * 0.25, 0.0, 0.84)
+    liquidJade,
+    clamp(zone * 0.55 + depth * 0.22, 0.0, 0.82)
   );
-  vec3 ridgeCol = mix(axisCol, vec3(0.46, 0.90, 0.78), downbeat * 0.28 * (0.3 + 0.7 * depth));
 
-  // Grazing 3D subsurface rim glow strictly along raised algae flanks.
-  float rimSpec = pow(max(ndl, 0.0), 5.0) * slope * matMask * (0.14 + 0.76 * depth);
-  color += ridgeCol * rimSpec * 0.40 * alive;
+  // Tight glossy wet specular glint strictly on the steepest curved liquid crests (zero matte frost).
+  float wetSpec = pow(max(ndl, 0.0), 18.0) * slope * matMask * (0.18 + 0.72 * depth);
+  color += liquidJade * wetSpec * 0.42 * alive;
 
-  // Breathing topographic isoline shimmer gliding subtly through the photographic grain.
-  float iso = pow(0.5 + 0.5 * sin(hLive * (12.0 + 7.0 * zone) - cPhase), 5.0);
-  float isoGleam = iso * matMask * (0.30 + 0.70 * slope) * (0.04 + 0.36 * smoothstep(0.16, 0.95, depth));
-  color += axisCol * isoGleam * 0.34 * alive;
+  // Sharp, liquid-oil topographic contour iridescence gliding through macro elevation bands.
+  float iso = pow(0.5 + 0.5 * sin(hMacro * (11.0 + 6.5 * zone) - cPhase), 10.0);
+  float isoIridescence = iso * veinMask * (0.35 + 0.65 * slope) * (0.04 + 0.42 * smoothstep(0.18, 0.95, depth));
+  color += mix(emerald, deepTeal, 0.35 + 0.35 * sin(cPhase * 0.7)) * isoIridescence * 0.36 * alive;
 
   // Languid ambient vein bioluminescence & harmonic resonance strictly inside real algae veins.
-  float breath = 0.5 + 0.5 * sin(t * 0.32 + hLive * 4.5 + p.x * 1.1);
-  float ambientGlow = veinMask * (0.08 + 0.10 * breath) * (0.48 + 0.62 * rim);
+  float breath = 0.5 + 0.5 * sin(t * 0.32 + hMacro * 4.5 + p.x * 1.1);
+  float ambientGlow = veinMask * (0.07 + 0.09 * breath) * (0.48 + 0.62 * rim);
   color += glowColor * ambientGlow * alive;
 
-  float harmonicGlow = bloom * 0.16 + zone * 0.46 + swellLocal * (0.12 + 0.20 * bloom) + noteNear * (0.10 + 0.18 * bloom + 0.12 * zone) + playEnergy * bloom * 0.08;
+  float harmonicGlow = bloom * 0.18 + zone * 0.48 + swellLocal * (0.14 + 0.22 * bloom) + noteNear * (0.12 + 0.18 * bloom + 0.12 * zone) + playEnergy * bloom * 0.08;
   color += axisCol * veinMask * raw.g * harmonicGlow * alive * (0.36 + 0.72 * rim);
 
-  // Subtle healing & pointer/click ridge illumination (tightly bound to real algae relief, never flat blobs).
+  // Subtle wet ridge luminescence for heal/pointer/click (tightly bound to real veins & glossy slopes).
   if (healLocal > 0.005) {
-    color += vec3(0.16, 0.82, 0.66) * healLocal * (0.18 + 0.62 * slope + 0.45 * matMask) * 0.30;
+    color += emerald * healLocal * (0.15 + 0.60 * slope + 0.50 * veinMask) * 0.32;
   }
   if (ptrNear > 0.005) {
-    color += mix(glowColor, flareColor, 0.45) * ptrNear * (0.10 + 0.65 * slope + 0.42 * veinMask) * 0.14;
+    color += mix(emerald, liquidJade, 0.4) * ptrNear * (0.06 + 0.55 * slope + 0.48 * veinMask) * 0.14;
   }
   if (burstLocal > 0.005) {
-    color += mix(glowColor, flareColor, 0.45) * burstLocal * (0.12 + 0.68 * slope + 0.40 * matMask) * 0.20;
+    color += mix(emerald, liquidJade, 0.45) * burstLocal * (0.08 + 0.60 * slope + 0.45 * veinMask) * 0.20;
   }
 
   // Directional transition sheen while panning between tabs.
-  float sweepGlow = (surge * 0.12 + speed * 0.12 + abs(scrollVel) * 0.05) * (0.12 + 0.75 * matMask);
-  color += mix(glowColor, flareColor, clamp(surge, 0.0, 1.0) * 0.40) * sweepGlow * (0.40 + 0.60 * rim);
+  float sweepGlow = (surge * 0.10 + speed * 0.10 + abs(scrollVel) * 0.04) * (0.12 + 0.75 * veinMask);
+  color += mix(glowColor, flareColor, clamp(surge, 0.0, 1.0) * 0.35) * sweepGlow * (0.40 + 0.60 * rim);
 
-  // Subtle dark-blue vignette + nocturnal soft knee so water stays deep and legible behind UI.
+  // Subtle dark-blue vignette + deep glossy soft knee.
   float vig = smoothstep(1.32, 0.22, centerDist);
-  color *= mix(0.64, 1.02, vig);
-  float knee = mix(0.40, 0.52, zone);
+  color *= mix(0.62, 1.02, vig);
+  float knee = mix(0.40, 0.54, zone);
   vec3 over = max(color - knee, 0.0);
   color = min(color, knee) + over / (1.0 + over / 0.22);
 
