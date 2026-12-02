@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type CSSProperties } from "react";
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from "react";
 import { midiOf } from "../listen/pitch";
 import type { InputApi } from "../listen/useInput";
 import { createOnsets } from "../song/freeplay";
@@ -185,10 +185,11 @@ const DIAL_TICKS = Array.from({ length: 72 }, (_, i) => ({
 const TEMPO_STEP = 4; // as the guitar menu and the keys move it
 
 /** A weighted sweep and resonance begin on each heard beat. Nothing loops independently. `onTempo`: quiet slower/faster steps beside the dial. */
-export function BeatPulse({ beat, bpm, compact = false, onTempo }: { beat: BeatSignal; bpm?: number; compact?: boolean; onTempo?: (delta: number) => void }) {
+export function BeatPulse({ beat, bpm, compact = false, onTempo, tempoInput }: { beat: BeatSignal; bpm?: number; compact?: boolean; onTempo?: (delta: number) => void; tempoInput?: ReactNode }) {
   const active = beat.active && beat.index >= 0;
   const id = useId().replace(/:/g, "");
   const duration = 60 / (bpm || 80);
+  const faceLabel = `${bpm ? `${bpm} beats per minute` : "Waiting for a tempo"}${active ? `, ${beat.beats} beats per bar${beat.counting ? ", count-in" : ""}` : ", pulse resting"}`;
   return (
     <div
       className={`beat-pulse ${compact ? "beat-pulse--compact" : ""} ${active ? "is-active" : ""} ${beat.index === 0 ? "is-downbeat" : ""}`}
@@ -197,12 +198,12 @@ export function BeatPulse({ beat, bpm, compact = false, onTempo }: { beat: BeatS
       <div className="beat-pulse-dialbox">
       <div
         className="beat-pulse-face"
-        role="img"
-        aria-label={`${bpm ? `${bpm} beats per minute` : "Waiting for a tempo"}${active ? `, ${beat.beats} beats per bar${beat.counting ? ", count-in" : ""}` : ", pulse resting"}`}
+        role={tempoInput ? "group" : "img"}
+        aria-label={faceLabel}
         data-pool={compact ? undefined : "glass rock calm"}
         data-pool-anchor={compact ? undefined : "metronome"}
       >
-        <svg className="beat-pulse-dial" viewBox="0 0 320 320" fill="none">
+        <svg className="beat-pulse-dial" viewBox="0 0 320 320" fill="none" aria-hidden="true">
           <defs>
             <linearGradient id={`${id}-metal`} x1="24" y1="14" x2="286" y2="306" gradientUnits="userSpaceOnUse"><stop stopColor="#dbd7bc" stopOpacity=".65" /><stop offset=".34" stopColor="#9cae94" stopOpacity=".1" /><stop offset=".7" stopColor="#a8b89b" stopOpacity=".28" /><stop offset="1" stopColor="#d3ae7a" stopOpacity=".5" /></linearGradient>
             <radialGradient id={`${id}-pool`}><stop stopColor="#afc49d" stopOpacity=".05" /><stop offset=".8" stopColor="#afc49d" stopOpacity=".01" /><stop offset="1" stopColor="#afc49d" stopOpacity=".06" /></radialGradient>
@@ -220,15 +221,15 @@ export function BeatPulse({ beat, bpm, compact = false, onTempo }: { beat: BeatS
         {active ? <span className="beat-pulse-resonance" key={`r${beat.serial}`}><i /><i /><i /></span> : null}
         <span className={`beat-pulse-swing ${active ? "is-moving" : ""}`} key={active ? `s${beat.serial}` : "rest"}><i /><b /></span>
         <span className="beat-pulse-position">{active ? beat.counting ? "COUNT IN" : String(beat.index + 1).padStart(2, "0") : "TEMPO"}</span>
-        <span className="beat-pulse-number">{bpm || "—"}</span>
+        {tempoInput ?? <span className="beat-pulse-number">{bpm || "—"}</span>}
         <span className="beat-pulse-unit">beats / min</span>
       </div>
       {onTempo ? (
         <>
-          <button type="button" className="beat-pulse-step is-slower" aria-label={`${TEMPO_STEP} beats per minute slower`} title="Slower" onClick={() => onTempo(-TEMPO_STEP)}>
+          <button type="button" className="beat-pulse-step is-slower" aria-label={`${TEMPO_STEP} beats per minute slower`} title={`−${TEMPO_STEP} bpm`} onClick={() => onTempo(-TEMPO_STEP)}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8" /></svg>
           </button>
-          <button type="button" className="beat-pulse-step is-faster" aria-label={`${TEMPO_STEP} beats per minute faster`} title="Faster" onClick={() => onTempo(TEMPO_STEP)}>
+          <button type="button" className="beat-pulse-step is-faster" aria-label={`${TEMPO_STEP} beats per minute faster`} title={`+${TEMPO_STEP} bpm`} onClick={() => onTempo(TEMPO_STEP)}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8M8 4v8" /></svg>
           </button>
         </>

@@ -265,21 +265,69 @@ export function GuitarToolsRoom({ input, onClose, initialTool = "tuner", initial
         <p className="guitar-tools-string-caption">Standard tuning · E A D G B E</p>
       </section> : <section className="guitar-tools-metronome" aria-label="metronome">
         <div className="guitar-tools-clock">
-          <label className="guitar-tools-bar-length"><select aria-label="Beats per bar" value={beats} onChange={(event) => changeMeter(Number(event.target.value) as BeatsPerBar)}>{METERS.map((value) => <option key={value} value={value}>{value}</option>)}</select><span>beats / bar</span></label>
-          <BeatPulse beat={beat} bpm={bpm} />
+          <BeatPulse
+            beat={beat}
+            bpm={bpm}
+            onTempo={(delta) => changeTempo(bpm + delta)}
+            tempoInput={
+              <input
+                className="beat-pulse-number guitar-tools-dial-input"
+                aria-label="Tempo in beats per minute"
+                type="number"
+                min={MIN_TOOL_BPM}
+                max={MAX_TOOL_BPM}
+                value={tempoDraft ?? bpm}
+                onChange={(event) => editTempo(event.currentTarget.value)}
+                onBlur={commitTempo}
+                onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+              />
+            }
+          />
         </div>
-        <div className="guitar-tools-settings" data-pool="calm">
-        <div className="guitar-tools-tempo">
-          <button type="button" className="guitar-tools-tempo-step" aria-label="4 beats per minute slower" onClick={() => changeTempo(bpm - 4)}>−<small>4</small></button>
-          <label>Tempo <span><input aria-label="Tempo in beats per minute" type="number" min={MIN_TOOL_BPM} max={MAX_TOOL_BPM} value={tempoDraft ?? bpm} onChange={(event) => editTempo(event.currentTarget.value)} onBlur={commitTempo} /><small>bpm</small></span></label>
-          <button type="button" className="guitar-tools-tempo-step" aria-label="4 beats per minute faster" onClick={() => changeTempo(bpm + 4)}>+<small>4</small></button>
-        </div>
-        <div className="guitar-tools-rhythm">
-          <div className="guitar-tools-subdivision" role="group" aria-label="Subdivision">{DIVISIONS.map((value) => <button type="button" key={value} aria-label={DIVISION_LABEL[value]} aria-pressed={division === value} onClick={() => setDivision(value)}><span aria-hidden="true">{["♩", "♫", "3", "♬"][value - 1]}</span><small>{["Quarter", "Eighth", "Triplet", "Sixteenth"][value - 1]}</small></button>)}</div>
-          <div className="guitar-tools-options"><button type="button" onClick={tap}>Tap tempo</button><button type="button" className="guitar-tools-count" aria-pressed={countIn} onClick={() => setCountIn((value) => !value)}><i aria-hidden="true" />Count in<span>{countIn ? "1 bar" : "Off"}</span></button></div>
-        </div>
-        <button type="button" className="guitar-tools-start" onClick={toggleClick}><Glyph name={playback.playing ? "close" : "play"} size={18} />{playback.playing ? "Stop click" : "Start metronome"}</button>
-        <p className="guitar-tools-status" role="status">{error || (playback.playing ? playback.counting ? "Counting in…" : "Click playing" : "Ready when you are")}</p>
+        <div className="guitar-tools-controls" data-pool="calm">
+          <button type="button" className={`guitar-tools-start ${playback.playing ? "is-playing" : ""}`} onClick={toggleClick}>
+            {playback.playing ? <i className="gt-stop-mark" aria-hidden="true" /> : <Glyph name="play" size={12} />}
+            <span>{playback.playing ? "Stop" : "Start"}<span className="guitar-tools-sr">{playback.playing ? " click" : " metronome"}</span></span>
+          </button>
+          <div className="guitar-tools-rail">
+            <label className="guitar-tools-bar-length" title="Beats per bar">
+              <span className="gt-meter-val" aria-hidden="true">{beats}</span>
+              <span className="gt-meter-unit" aria-hidden="true">/ bar</span>
+              <select aria-label="Beats per bar" value={beats} onChange={(event) => changeMeter(Number(event.target.value) as BeatsPerBar)}>
+                {METERS.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </label>
+            <span className="gt-rail-sep" aria-hidden="true" />
+            <div className="guitar-tools-subdivision" role="group" aria-label="Subdivision">
+              {DIVISIONS.map((value) => (
+                <button
+                  type="button"
+                  key={value}
+                  aria-label={DIVISION_LABEL[value]}
+                  title={DIVISION_LABEL[value]}
+                  aria-pressed={division === value}
+                  onClick={() => setDivision(value)}
+                >
+                  <span aria-hidden="true">{["♩", "♫", "3", "♬"][value - 1]}</span>
+                </button>
+              ))}
+            </div>
+            <span className="gt-rail-sep" aria-hidden="true" />
+            <button type="button" className="gt-rail-btn" aria-label="Tap tempo" title="Tap tempo" onClick={tap}>Tap</button>
+            <span className="gt-rail-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="gt-rail-btn guitar-tools-count"
+              aria-pressed={countIn}
+              title={countIn ? "1-bar count-in on" : "Count-in off"}
+              onClick={() => setCountIn((value) => !value)}
+            >
+              <i aria-hidden="true" />Count-in
+            </button>
+          </div>
+          <p className={`guitar-tools-status ${error ? "is-error" : ""}`} role="status">
+            {error || (playback.playing && playback.counting ? "Counting in…" : "")}
+          </p>
         </div>
       </section>}
       <footer className="guitar-tools-foot" data-pool="calm">
