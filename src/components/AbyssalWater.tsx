@@ -193,9 +193,13 @@ attribute vec2 position;
 void main() { gl_Position = vec4(position, 0.0, 1.0); }
 `;
 
-// Continuously deforming abyssal dark-blue water with bioluminescent algae.
-// Glides horizontally across a multi-photograph lagoon strip on tab transitions,
-// swirls around live pointer wakes, and flares violently on clicks and surges.
+// Living 3D photographic algae surface over an abyssal harbor lagoon.
+// Couples musical excitement directly to how the 7 real pond photographs themselves breathe and unfold:
+//   1. Counter-breathing isometric hex lattice with dynamic contour-modulated height emergence
+//   2. Photo-derived algae gradient & self-driven tangent vein flow (filaments crawl along their own curves)
+//   3. Steep 3D relief parallax & grazing normal lighting (beats rock the virtual light and relief depth)
+//   4. Recursive 2.28x micro-octave detail unfolding strictly inside bright algae mats during deep groove
+//   5. Breathing topographic isoline shimmer & cool aquatic micro-ridge dispersion (zero overlapping wave bands)
 const FRAGMENT = `
 precision highp float;
 uniform vec2 resolution;
@@ -227,15 +231,13 @@ uniform float decay;
 uniform float miss;
 uniform float sway;
 uniform float downbeat;
-uniform vec4 beatWaves[8]; // x age (s), y power, z downbeat (0..1), w unused
 uniform vec2 notePos;
 uniform float noteWarmth;
 uniform float noteHue;
-uniform vec4 swells[3]; // xy origin, z age (s), w strength: responsive liquid note swells
-uniform vec4 wounds[4]; // xy pos, z radius, w severity: localized dying algae patches
-uniform vec4 healWave; // xy pos, z age (s), w strength: bioluminescent restoration wave
+uniform vec4 swells[3]; // xy origin, z age (s), w strength: local harmonic relief blooms
+uniform vec4 wounds[4]; // xy pos, z radius, w severity: localized 2D-flattened stillness pockets
+uniform vec4 healWave; // xy pos, z age (s), w strength: 3D relief restoration wave
 uniform float hasWakes;
-uniform float hasBeatWaves;
 uniform float hasSwells;
 uniform float hasWounds;
 uniform sampler2D tex0;
@@ -293,24 +295,10 @@ vec2 spiralEddy(vec2 p, vec2 c, float radius, float spin) {
 
 float algaeHeight(vec3 c) {
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  return luma + 0.90 * max(0.0, c.g - max(c.r * 0.90, c.b * 0.95));
+  return luma + 0.92 * max(0.0, c.g - max(c.r * 0.90, c.b * 0.95));
 }
 
-// Samples one isometric patch of an equilateral hex lattice.
-// Every triangle vertex has distance <= 1.0 in lattice units, so UV stays strictly inside [0.06, 0.94]
-// with exact 1:1 square photo pixels (960x1280 portrait -> 0.44 : 0.33 = 4:3) — zero edges, mirroring or stretch.
-vec3 sampleCell(vec2 P, vec2 v) {
-  vec2 center = vec2(v.x + 0.5 * v.y, 0.8660254 * v.y);
-  vec2 d = P - center;
-  vec2 h = hash22(v + vec2(17.3, 31.7));
-  float ang = h.x * 6.2831853;
-  float cs = cos(ang);
-  float sn = sin(ang);
-  vec2 dr = vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
-  vec2 uv = clamp(vec2(0.5, 0.5 + (h.y - 0.5) * 0.22) + dr * vec2(0.44, 0.33), vec2(0.01), vec2(0.99));
-  // Eisenstein 7-coloring: every triangle samples 3 distinct photographs; repeats are sqrt(7) cells away.
-  float idf = mod(floor(v.x + 0.5) + 3.0 * floor(v.y + 0.5), 7.0);
-  int id = int(idf + 0.5);
+vec3 sampleTexById(int id, vec2 uv) {
   if (id == 0) return texture2D(tex0, uv).rgb;
   if (id == 1) return texture2D(tex1, uv).rgb;
   if (id == 2) return texture2D(tex2, uv).rgb;
@@ -320,8 +308,38 @@ vec3 sampleCell(vec2 P, vec2 v) {
   return texture2D(tex6, uv).rgb;
 }
 
-vec3 sampleLagoon(vec2 coord) {
-  vec2 P = coord * 1.05;
+// Samples one isometric patch of an equilateral hex lattice with subtle counter-breathing micro-rotation.
+// Every active vertex has length(d) <= 1.0, so UV stays strictly inside [0.08, 0.92] with exact 1:1
+// square photo pixels (960x1280 portrait -> 0.42 : 0.315 = 4:3) — zero edges, mirroring, or stretch.
+vec3 sampleCell(vec2 P, vec2 v, float depth, float t) {
+  vec2 center = vec2(v.x + 0.5 * v.y, 0.8660254 * v.y);
+  vec2 d = P - center;
+  vec2 h = hash22(v + vec2(17.3, 31.7));
+  float spinDir = h.y > 0.5 ? 1.0 : -1.0;
+  float cellPhase = h.x * 6.2831853 + h.y * 3.1415926;
+  float ang = h.x * 6.2831853 + spinDir * sin(t * 0.11 + cellPhase) * (0.02 + 0.085 * depth);
+  float cs = cos(ang);
+  float sn = sin(ang);
+  vec2 dr = vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
+  vec2 uv = clamp(vec2(0.5, 0.5 + (h.y - 0.5) * 0.20) + dr * vec2(0.42, 0.315), vec2(0.01), vec2(0.99));
+  // Eisenstein 7-coloring: every triangle blends 3 distinct photographs; repeats are sqrt(7) cells away.
+  float idf = mod(floor(v.x + 0.5) + 3.0 * floor(v.y + 0.5), 7.0);
+  int id = int(idf + 0.5);
+  return sampleTexById(id, uv);
+}
+
+// Samples the 7-photograph lagoon with contour-modulated height emergence and optional exact
+// photo-derived elevation gradient (evaluated only over active winning cells for speed & C^1 continuity).
+vec3 sampleLagoon(
+  vec2 coord,
+  float scale,
+  float depth,
+  float cPhase,
+  float t,
+  bool wantGrad,
+  out vec2 outGrad
+) {
+  vec2 P = coord * scale;
   vec2 g = vec2(P.x - P.y * 0.57735027, P.y * 1.15470054);
   vec2 i0 = floor(g);
   vec2 f = fract(g);
@@ -338,19 +356,65 @@ vec3 sampleLagoon(vec2 coord) {
     w = vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x);
   }
 
-  // Taper weights cleanly to 0 by w=0.02 so skipped far vertices have zero discontinuity.
-  vec3 cA = w.x > 0.02 ? sampleCell(P, vA) : vec3(0.0);
-  vec3 cB = w.y > 0.02 ? sampleCell(P, vB) : vec3(0.0);
-  vec3 cC = w.z > 0.02 ? sampleCell(P, vC) : vec3(0.0);
+  vec3 cA = w.x > 0.02 ? sampleCell(P, vA, depth, t) : vec3(0.0);
+  vec3 cB = w.y > 0.02 ? sampleCell(P, vB, depth, t) : vec3(0.0);
+  vec3 cC = w.z > 0.02 ? sampleCell(P, vC, depth, t) : vec3(0.0);
 
-  // Height-aware organic blending: thick algae tendrils surface over dark water along natural shapes.
   vec3 h = vec3(algaeHeight(cA), algaeHeight(cB), algaeHeight(cC));
+
+  // Contour-harmonic height emergence: elevation bands of the 3 overlapping photographs take turns
+  // rising organically through crevices and submerging back on a slow breathing cycle.
+  float contourFreq = 7.5 + 5.0 * depth;
+  vec3 hMod = h + (0.028 + 0.092 * depth) * sin(h * contourFreq - cPhase);
+  vec3 cellSeeds = vec3(
+    hash12(vA + vec2(5.1, 9.7)),
+    hash12(vB + vec2(5.1, 9.7)),
+    hash12(vC + vec2(5.1, 9.7))
+  ) * 6.2831853;
+  vec3 cellOsc = sin(vec3(t * 0.18) + cellSeeds);
+
   vec3 fade = smoothstep(0.02, 0.26, w);
-  vec3 score = w + 0.20 * h * smoothstep(0.05, 0.34, w);
+  float hGain = 0.22 + 0.14 * depth;
+  vec3 score = w
+    + hGain * hMod * smoothstep(0.05, 0.34, w)
+    + (0.022 + 0.075 * depth) * cellOsc * smoothstep(0.06, 0.36, w);
   float top = max(score.x, max(score.y, score.z));
-  vec3 bw = exp((score - top) * 10.0) * fade;
+  float sharp = 9.5 + 7.0 * depth;
+  vec3 bw = exp((score - top) * sharp) * fade;
   float sum = bw.x + bw.y + bw.z;
   bw = sum > 1e-5 ? bw / sum : w;
+
+  outGrad = vec2(0.0);
+  if (wantGrad) {
+    float eps = 0.011;
+    vec2 Px = P + vec2(eps, 0.0);
+    vec2 Py = P + vec2(0.0, eps);
+    float h0L = 0.0;
+    float hX = 0.0;
+    float hY = 0.0;
+    float wSum = 0.0;
+    if (bw.x > 0.04) {
+      h0L += bw.x * h.x;
+      hX += bw.x * algaeHeight(sampleCell(Px, vA, depth, t));
+      hY += bw.x * algaeHeight(sampleCell(Py, vA, depth, t));
+      wSum += bw.x;
+    }
+    if (bw.y > 0.04) {
+      h0L += bw.y * h.y;
+      hX += bw.y * algaeHeight(sampleCell(Px, vB, depth, t));
+      hY += bw.y * algaeHeight(sampleCell(Py, vB, depth, t));
+      wSum += bw.y;
+    }
+    if (bw.z > 0.04) {
+      h0L += bw.z * h.z;
+      hX += bw.z * algaeHeight(sampleCell(Px, vC, depth, t));
+      hY += bw.z * algaeHeight(sampleCell(Py, vC, depth, t));
+      wSum += bw.z;
+    }
+    if (wSum > 0.01) {
+      outGrad = vec2(hX - h0L, hY - h0L) / (eps * wSum);
+    }
+  }
 
   return cA * bw.x + cB * bw.y + cC * bw.z;
 }
@@ -374,88 +438,22 @@ void main() {
     -scrollY * 0.16 + cos(t * 0.023) * 0.07 - t * 0.0025
   );
 
-  // Subtle, ultra-broad, purely C^infinity surface flow (no tight whirlpools or exponential twists).
+  // Ultra-broad, purely C^infinity macro current (zero singularities or tight whirlpools).
   float shear = panVel * 0.08 * sin(p.y * 2.2 + t * 0.4);
   vec2 swirl = vec2(shear, scrollVel * 0.04 * cos(p.x * 2.0));
   if (vortex > 0.5) {
     swirl += spiralEddy(p, vec2(0.0, 0.0), 1.15, (0.28 + 0.06 * sin(t * 0.07)) * (vortex - 0.5));
   }
 
-  // Long, soft crossing ambient ocean swells (pure C^infinity trigonometric rollers — zero singularities).
-  float swellAmp = 1.0 + bloom * 0.35 + zone * 0.25;
-  float phaseA = p.x * 1.85 + p.y * 0.78 - t * 0.26;
-  float phaseB = -p.x * 1.18 + p.y * 1.65 - t * 0.19 + 1.2;
-  float swellA = sin(phaseA);
-  float swellB = sin(phaseB);
-  float cosA = cos(phaseA);
-  float cosB = cos(phaseB);
-  vec2 waveShift = vec2(
-    cosA * 0.0065 - cosB * 0.0042,
-    cosA * 0.0032 + cosB * 0.0052
-  ) * swellAmp;
-  float oceanSheen = 0.5 + 0.5 * (swellA * 0.62 + swellB * 0.38);
+  // Subtle ambient ocean surface breath (drives gentle organic water depth, never wave overlays).
+  float phaseA = p.x * 1.85 + p.y * 0.78 - t * 0.24;
+  float phaseB = -p.x * 1.18 + p.y * 1.65 - t * 0.18 + 1.2;
+  float oceanSheen = 0.5 + 0.5 * (sin(phaseA) * 0.62 + sin(phaseB) * 0.38);
 
-  // Purely color-axis luminescence from notes & heard beats (never pinching or distorting the photo UVs).
-  float swellLight = 0.0;
-  if (hasSwells > 0.5) {
-    for (int i = 0; i < 3; i++) {
-      vec4 sw = swells[i];
-      if (sw.w <= 0.001) continue;
-      vec2 d = p - sw.xy;
-      float spread = 0.22 + sw.z * 0.14;
-      float env = exp(-dot(d, d) / (spread * spread)) * exp(-sw.z * 0.75) * sw.w;
-      swellLight += env * 0.55;
-    }
-  }
+  // Localized spatial envelopes computed first so they directly modulate 3D relief & detail unfolding.
+  float centerDist = length((uv - vec2(0.5, 0.48)) * vec2(1.06, 0.96));
+  float rim = smoothstep(mix(0.12, 0.04, zone), 0.86, centerDist);
 
-  float beatWaveNormal = 0.0;
-  float beatWaveAccent = 0.0;
-  if (hasBeatWaves > 0.5) {
-    // Broad planar rolling light tide sweeping gently across the water on heard beats (no center singularity).
-    float sweepCoord = p.x * 0.72 - p.y * 0.48;
-    for (int i = 0; i < 8; i++) {
-      vec4 bw = beatWaves[i];
-      if (bw.y <= 0.002) continue;
-      float age = bw.x;
-      float attack = smoothstep(0.0, 0.45, age);
-      float fade = exp(-age * 0.72) * (1.0 - smoothstep(2.4, 3.8, age));
-      float crest = -0.75 + age * 0.52;
-      float band = sweepCoord - crest;
-      float bEnv = exp(-band * band / 0.16) * attack * fade * bw.y;
-      beatWaveNormal += bEnv * (1.0 - bw.z);
-      beatWaveAccent += bEnv * bw.z;
-    }
-  }
-
-  // Smooth low-frequency fbm curl: gentle organic breath of the still water photograph.
-  vec2 q = p * 1.25 + drift * 0.45;
-  float f0 = fbm(q + vec2(t * 0.014, -t * 0.011));
-  float fx = fbm(q + vec2(0.06 + t * 0.014, -t * 0.011));
-  float fy = fbm(q + vec2(t * 0.014, 0.06 - t * 0.011));
-  vec2 curl = vec2(fy - f0, -(fx - f0)) * (0.28 + agitation * 0.14 + bloom * 0.18 + zone * 0.14);
-
-  vec2 coord = p + drift + swirl * 0.28 + curl * 0.14 + waveShift;
-
-  vec3 raw = abyssColor;
-  if (hasTex > 0.5) {
-    raw = sampleLagoon(coord);
-  } else {
-    float w = smoothstep(0.32, 0.78, f0);
-    raw = mix(abyssColor, glowColor * 0.32, w * 0.50);
-  }
-
-  // Isolate bright algae veins and floating mats from darker water channels.
-  float luma = dot(raw, vec3(0.2126, 0.7152, 0.0722));
-  float greenness = max(0.0, raw.g - max(raw.r * 0.90, raw.b * 0.95));
-  float matMask = smoothstep(0.04, 0.19, greenness) * smoothstep(0.18, 0.55, luma);
-  float veinMask = smoothstep(0.10, 0.26, greenness) * smoothstep(0.30, 0.66, luma);
-
-  // Nocturnal abyssal dark-blue water: deep Prussian/midnight-blue currents with subtle teal depth.
-  vec3 deepOcean = abyssColor * (0.85 + 0.90 * smoothstep(0.08, 0.84, f0));
-  vec3 waterSheen = vec3(0.009, 0.044, 0.125) * smoothstep(0.28, 0.86, f0) * (0.65 + 0.35 * oceanSheen);
-  vec3 baseWater = deepOcean + waterSheen;
-
-  // Localized cool-dimmed spots on mistakes (subtle desaturated shadow — zero orange/yellow blotches).
   float woundMask = 0.0;
   if (hasWounds > 0.5) {
     for (int i = 0; i < 4; i++) {
@@ -469,10 +467,148 @@ void main() {
   float dimVeil = clamp(woundMask * 0.65 + decay * 0.12 + miss * 0.05, 0.0, 0.72);
   float alive = 1.0 - dimVeil * 0.65;
 
-  // Sculpt the real algae photograph into deep nocturnal emerald mats over dark Prussian water.
+  float swellLocal = 0.0;
+  if (hasSwells > 0.5) {
+    for (int i = 0; i < 3; i++) {
+      vec4 sw = swells[i];
+      if (sw.w <= 0.001) continue;
+      vec2 d = p - sw.xy;
+      float spread = 0.24 + sw.z * 0.14;
+      float env = exp(-dot(d, d) / (spread * spread)) * exp(-sw.z * 0.78) * sw.w;
+      swellLocal += env * 0.65;
+    }
+  }
+
+  float noteNear = noteWarmth > 0.001 ? exp(-dot(p - notePos, p - notePos) / 0.46) * noteWarmth : 0.0;
+
+  float ptrNear = 0.0;
+  if (hasWakes > 0.5) {
+    ptrNear = clamp(
+      exp(-dot(p - wake0, p - wake0) / 0.16) * (0.45 + 0.75 * wakeEnergy.x) +
+      exp(-dot(p - wake1, p - wake1) / 0.22) * wakeEnergy.y * 0.55 +
+      exp(-dot(p - wake2, p - wake2) / 0.28) * wakeEnergy.z * 0.30,
+      0.0,
+      1.0
+    );
+  }
+  float burstLocal = 0.0;
+  if (burstPower > 0.002 && burstAge < 3.5) {
+    float bEnv = smoothstep(0.0, 0.26, burstAge) * exp(-burstAge * 1.25) * burstPower;
+    burstLocal = exp(-dot(p - burstPos, p - burstPos) / (0.18 + burstAge * 0.09)) * bEnv;
+  }
+
+  float healLocal = 0.0;
+  if (healWave.w > 0.005 && healWave.z < 3.6) {
+    float hd = length(p - healWave.xy);
+    float spread = 0.26 + healWave.z * 0.16;
+    healLocal = exp(-(hd * hd) / (spread * spread)) * exp(-healWave.z * 1.1) * healWave.w;
+  }
+
+  // Calm center keeps scores/dials flatter and crisp; mistakes locally flatten 3D relief back to still 2D.
+  float reliefMask = mix(1.0 - calmCenter * (0.52 - zone * 0.22), 1.0, rim) * (1.0 - woundMask * 0.85);
+
+  // Unified texture-modulation depth axis: gentle tactile 3D breath at rest, deepening into full
+  // self-flowing relief, recursive detail unfolding, and contour shimmer as musical groove builds.
+  float grooveAxis = bloom * 0.58 + zone * 0.44 + playEnergy * bloom * 0.10;
+  float beatBreath = sway * (0.15 + 0.20 * bloom + 0.14 * downbeat);
+  float localDepth = ptrNear * 0.42 + burstLocal * 0.35 + noteNear * (0.26 + 0.28 * bloom) + swellLocal * 0.24 + healLocal * 0.32;
+  float depth = clamp((0.18 + grooveAxis + beatBreath + localDepth) * alive * reliefMask, 0.0, 1.0);
+
+  // Smooth low-frequency ambient curl.
+  vec2 q = p * 1.25 + drift * 0.45;
+  float f0 = fbm(q + vec2(t * 0.014, -t * 0.011));
+  float fx = fbm(q + vec2(0.06 + t * 0.014, -t * 0.011));
+  float fy = fbm(q + vec2(t * 0.014, 0.06 - t * 0.011));
+  vec2 curl = vec2(fy - f0, -(fx - f0)) * (0.24 + agitation * 0.14 + bloom * 0.16);
+
+  vec2 coord = p + drift + swirl * 0.26 + curl * 0.12;
+  float cPhase = t * (0.36 + 0.34 * bloom + 0.26 * zone) + sway * 0.55 - noteHue * 2.2;
+
+  vec3 raw = abyssColor;
+  vec2 grad = vec2(0.0);
+  float hLive = 0.0;
+
+  if (hasTex > 0.5) {
+    // Pass 1: Read macro algae elevation & its exact photographic gradient to derive the tangent vein field.
+    vec2 grad0;
+    vec3 baseRaw = sampleLagoon(coord, 1.05, depth, cPhase, t, true, grad0);
+    float h0 = algaeHeight(baseRaw);
+    vec2 tangent = vec2(-grad0.y, grad0.x);
+    vec2 flowDir = tangent / (length(tangent) + 1.5);
+
+    // Pass 2: Steep 3D relief parallax + self-driven harmonic vein crawl along the photo's own curves.
+    vec2 viewTilt = vec2(sin(t * 0.23 + p.y * 0.65), cos(t * 0.18 - p.x * 0.65)) * (0.65 + 0.35 * depth);
+    viewTilt += vec2(cos(t * 0.62), sin(t * 0.62)) * sway * 0.46;
+    if (hasWakes > 0.5 && ptrNear > 0.01) {
+      viewTilt += clamp((wake0 - p) * 2.4, vec2(-1.0), vec2(1.0)) * ptrNear * 0.95;
+    }
+    vec2 parallax = (h0 - 0.36) * viewTilt * (0.009 + 0.032 * depth);
+    float crawlWave = 0.58 * sin(t * 0.36 + h0 * 4.2 + f0 * 2.2) + 0.42 * sin(t * 0.21 - h0 * 2.8 + p.x * 0.9);
+    vec2 veinCrawl = flowDir * (0.006 + 0.028 * depth) * crawlWave;
+
+    vec2 liveCoord = coord + parallax + veinCrawl;
+    bool recomputeGrad = depth > 0.24;
+    vec2 gradLive;
+    raw = sampleLagoon(liveCoord, 1.05, depth, cPhase, t, recomputeGrad, gradLive);
+    grad = recomputeGrad ? gradLive : grad0;
+    hLive = algaeHeight(raw);
+
+    // Pass 3: Recursive 2.28x micro-octave detail unfolding strictly inside bright algae mats during groove.
+    float detailAmp = smoothstep(0.20, 0.88, depth) * smoothstep(0.18, 0.58, hLive);
+    if (detailAmp > 0.015) {
+      vec2 microCoord = liveCoord * 2.28 + vec2(3.7, -2.1)
+        + flowDir * (0.048 * sin(t * 0.29 + hLive * 3.0))
+        + vec2(t * 0.008, -t * 0.006);
+      vec2 dummyG;
+      vec3 micro = sampleLagoon(microCoord, 1.05, depth * 0.85, cPhase * 1.35 + 1.4, t * 1.25, false, dummyG);
+      float microH = algaeHeight(micro);
+      raw = mix(raw, raw * (0.58 + 0.98 * micro) + micro * 0.24, detailAmp * 0.56);
+      hLive = mix(hLive, hLive * 0.72 + microH * 0.42, detailAmp * 0.55);
+      grad += flowDir * (microH - 0.36) * detailAmp * 0.55;
+    }
+
+    // Pass 4: Cool aquatic micro-ridge chromatic dispersion strictly along sloped filament edges.
+    float ridgeSlope = clamp(length(grad) * 0.42, 0.0, 1.0);
+    if (depth > 0.24 && ridgeSlope > 0.08) {
+      vec2 ridgeDir = grad / (length(grad) + 1e-4);
+      float disp = (0.003 + 0.007 * zone) * smoothstep(0.24, 0.95, depth) * ridgeSlope;
+      vec2 dummyG;
+      vec3 dispFwd = sampleLagoon(liveCoord + ridgeDir * disp, 1.05, depth, cPhase, t, false, dummyG);
+      vec3 dispBack = max(2.0 * raw - dispFwd, 0.0);
+      raw = vec3(mix(raw.r, dispBack.r, 0.24), raw.g, mix(raw.b, dispFwd.b, 0.56));
+    }
+  } else {
+    float w = smoothstep(0.32, 0.78, f0);
+    raw = mix(abyssColor, glowColor * 0.32, w * 0.50);
+    hLive = algaeHeight(raw);
+  }
+
+  // Isolate bright algae veins and floating mats from darker water channels.
+  float luma = dot(raw, vec3(0.2126, 0.7152, 0.0722));
+  float greenness = max(0.0, raw.g - max(raw.r * 0.90, raw.b * 0.95));
+  float matMask = smoothstep(0.04, 0.19, greenness) * smoothstep(0.18, 0.55, luma);
+  float veinMask = smoothstep(0.10, 0.26, greenness) * smoothstep(0.30, 0.66, luma);
+
+  // Nocturnal abyssal dark-blue water base.
+  vec3 deepOcean = abyssColor * (0.85 + 0.90 * smoothstep(0.08, 0.84, f0));
+  vec3 waterSheen = vec3(0.009, 0.044, 0.125) * smoothstep(0.28, 0.86, f0) * (0.68 + 0.32 * oceanSheen);
+  vec3 baseWater = deepOcean + waterSheen;
+
+  // True 3D relief normal with breathing topographic contour terracing; beats rock the virtual light.
+  float slope = clamp(length(grad) * 0.42, 0.0, 1.0);
+  float contourCos = cos(hLive * (11.0 + 6.0 * zone) - cPhase);
+  float contourTerrace = 1.0 + depth * (0.26 + 0.42 * zone) * contourCos;
+  vec3 N = normalize(vec3(-grad * (0.48 + 1.18 * depth) * contourTerrace, 1.0));
+  float lAng = t * 0.15 + sway * 0.68 + noteHue * 1.6;
+  vec3 L = normalize(vec3(cos(lAng) * 0.72, sin(lAng) * 0.72, 0.66));
+  float ndl = dot(N, L);
+
+  // Tactile 3D crevice shadow & raised-ridge contrast sculpted directly into the algae photograph.
+  float reliefShade = mix(1.0, clamp(0.60 + 0.82 * ndl, 0.36, 1.58), 0.28 + 0.64 * depth);
+
   vec3 coolMat = mix(
     vec3(0.008, 0.046, 0.102),
-    vec3(0.028, 0.165, 0.150),
+    vec3(0.028, 0.168, 0.152),
     smoothstep(0.16, 0.72, luma)
   );
   vec3 mutedMat = mix(
@@ -481,80 +617,61 @@ void main() {
     smoothstep(0.16, 0.72, luma)
   );
   vec3 darkMat = mix(coolMat, mutedMat, dimVeil * 0.75);
-  // Color-axis excitement: rich photographic micro-texture deepens smoothly along blue -> teal -> emerald -> cyan.
-  vec3 photoTint = mix(vec3(0.30, 0.66, 0.72), vec3(0.22, 0.82, 0.68), bloom * 0.55 + zone * 0.35);
-  vec3 photoDetail = pow(max(raw, 0.0), vec3(2.42 - bloom * 0.28 - zone * 0.22)) * photoTint;
-  vec3 algaeBody = mix(darkMat, photoDetail, 0.44 + bloom * 0.22 + zone * 0.20);
+  vec3 photoTint = mix(vec3(0.30, 0.66, 0.72), vec3(0.22, 0.84, 0.68), bloom * 0.55 + zone * 0.35);
+  vec3 photoDetail = pow(max(raw, 0.0), vec3(2.40 - bloom * 0.28 - zone * 0.22)) * photoTint;
+  vec3 algaeBody = mix(darkMat, photoDetail, 0.46 + bloom * 0.24 + zone * 0.20) * reliefShade;
 
-  // Calm center keeps text crisp; stays close to the serene still pond at rest and cruise.
-  float centerDist = length((uv - vec2(0.5, 0.48)) * vec2(1.06, 0.96));
-  float rim = smoothstep(mix(0.12, 0.04, zone), 0.86, centerDist);
-  float matVis = mix(0.38 * (1.0 - calmCenter * (0.52 - zone * 0.20)) + bloom * 0.09 + zone * 0.14, 0.70 + bloom * 0.09 + zone * 0.10, rim);
-  vec3 color = mix(baseWater, algaeBody, clamp(matMask * matVis, 0.0, 0.84));
+  float matVis = mix(0.38 * (1.0 - calmCenter * (0.50 - zone * 0.20)) + bloom * 0.09 + zone * 0.14, 0.72 + bloom * 0.09 + zone * 0.10, rim);
+  vec3 color = mix(baseWater, algaeBody, clamp(matMask * matVis, 0.0, 0.86));
   color *= (1.0 - woundMask * 0.22);
 
-  // Bioluminescence Layer 1: languid ambient breath on the thickest algae veins.
-  float breath = 0.5 + 0.5 * sin(t * 0.32 + f0 * 5.2 + p.x * 1.1);
-  float ambientGlow = veinMask * (0.09 + 0.11 * breath) * (0.48 + 0.62 * rim);
+  // Cool nocturnal spectrum for 3D ridge subsurface light & topographic contour gleam (zero rainbow/yellow).
+  vec3 deepTeal = vec3(0.05, 0.56, 0.64);
+  vec3 emerald = vec3(0.10, 0.78, 0.48);
+  vec3 seafoamCyan = vec3(0.18, 0.88, 0.76);
+  vec3 axisCol = mix(
+    mix(deepTeal, emerald, noteHue * 0.75 + 0.15),
+    seafoamCyan,
+    clamp(zone * 0.55 + depth * 0.25, 0.0, 0.84)
+  );
+  vec3 ridgeCol = mix(axisCol, vec3(0.46, 0.90, 0.78), downbeat * 0.28 * (0.3 + 0.7 * depth));
+
+  // Grazing 3D subsurface rim glow strictly along raised algae flanks.
+  float rimSpec = pow(max(ndl, 0.0), 5.0) * slope * matMask * (0.14 + 0.76 * depth);
+  color += ridgeCol * rimSpec * 0.40 * alive;
+
+  // Breathing topographic isoline shimmer gliding subtly through the photographic grain.
+  float iso = pow(0.5 + 0.5 * sin(hLive * (12.0 + 7.0 * zone) - cPhase), 5.0);
+  float isoGleam = iso * matMask * (0.30 + 0.70 * slope) * (0.04 + 0.36 * smoothstep(0.16, 0.95, depth));
+  color += axisCol * isoGleam * 0.34 * alive;
+
+  // Languid ambient vein bioluminescence & harmonic resonance strictly inside real algae veins.
+  float breath = 0.5 + 0.5 * sin(t * 0.32 + hLive * 4.5 + p.x * 1.1);
+  float ambientGlow = veinMask * (0.08 + 0.10 * breath) * (0.48 + 0.62 * rim);
   color += glowColor * ambientGlow * alive;
 
-  // Bioluminescence Layer 1b: color-axis excitement (strictly deep nocturnal cyan / emerald / seafoam — zero yellow).
-  vec3 deepTeal = vec3(0.05, 0.56, 0.64);
-  vec3 emerald = vec3(0.10, 0.76, 0.46);
-  vec3 seafoamCyan = vec3(0.16, 0.86, 0.74);
-  vec3 axisCol = mix(mix(deepTeal, emerald, noteHue * 0.75 + 0.15), seafoamCyan, clamp(zone * 0.55 + oceanSheen * 0.25 * bloom, 0.0, 0.82));
-  float noteNear = noteWarmth > 0.001 ? exp(-dot(p - notePos, p - notePos) / 0.45) * noteWarmth : 0.0;
-  float zoneGlow = bloom * 0.18 + zone * 0.52 + swellLight * (0.12 + 0.20 * bloom) + noteNear * (0.08 + 0.16 * bloom + 0.12 * zone) + playEnergy * bloom * 0.08;
-  color += axisCol * veinMask * raw.g * zoneGlow * alive * (0.36 + 0.72 * rim);
+  float harmonicGlow = bloom * 0.16 + zone * 0.46 + swellLocal * (0.12 + 0.20 * bloom) + noteNear * (0.10 + 0.18 * bloom + 0.12 * zone) + playEnergy * bloom * 0.08;
+  color += axisCol * veinMask * raw.g * harmonicGlow * alive * (0.36 + 0.72 * rim);
 
-  // Gentle nocturnal harbor mist rising along the color axis during grooves & rare crescendos.
-  float mistNoise = smoothstep(0.24, 0.84, f0) * smoothstep(0.16, 0.88, bloom);
-  vec3 mistTone = mix(vec3(0.04, 0.20, 0.26), vec3(0.08, 0.34, 0.34), zone);
-  color = mix(color, mistTone, mistNoise * 0.22 * alive * (0.28 + 0.72 * rim));
-
-  // Soft long rolling ocean swell sheen across the water.
-  color += vec3(0.03, 0.20, 0.22) * oceanSheen * (0.10 + 0.20 * matMask) * (0.35 + 0.65 * rim);
-
-  // Active healing wave: cool emerald-cyan restoration sheen.
-  if (healWave.w > 0.005 && healWave.z < 3.6) {
-    float hd = length(p - healWave.xy);
-    float spread = 0.24 + healWave.z * 0.16;
-    float hGlow = exp(-(hd * hd) / (spread * spread)) * exp(-healWave.z * 1.1);
-    color += vec3(0.14, 0.78, 0.64) * hGlow * 0.28 * healWave.w * (0.45 + 0.75 * matMask);
+  // Subtle healing & pointer/click ridge illumination (tightly bound to real algae relief, never flat blobs).
+  if (healLocal > 0.005) {
+    color += vec3(0.16, 0.82, 0.66) * healLocal * (0.18 + 0.62 * slope + 0.45 * matMask) * 0.30;
+  }
+  if (ptrNear > 0.005) {
+    color += mix(glowColor, flareColor, 0.45) * ptrNear * (0.10 + 0.65 * slope + 0.42 * veinMask) * 0.14;
+  }
+  if (burstLocal > 0.005) {
+    color += mix(glowColor, flareColor, 0.45) * burstLocal * (0.12 + 0.68 * slope + 0.40 * matMask) * 0.20;
   }
 
-  // Smooth rolling beat tide: subtle cool cyan-teal light wash (zero yellow/gold flashes).
-  vec3 baseTideColor = mix(vec3(0.06, 0.54, 0.56), axisCol, bloom * 0.45);
-  vec3 accentTideColor = mix(baseTideColor, seafoamCyan, 0.38);
-  vec3 tideColor = mix(baseTideColor, accentTideColor, downbeat * 0.25);
-  color += tideColor * veinMask * sway * (0.05 + 0.11 * bloom + 0.12 * zone) * alive * (0.35 + 0.65 * rim);
-  vec3 ringGlow = baseTideColor * beatWaveNormal + accentTideColor * beatWaveAccent;
-  color += ringGlow * (0.08 + 0.22 * matMask + 0.18 * veinMask) * (0.20 + 0.24 * bloom);
-
-  // Subtle pointer shimmer along the color axis (zero twisting).
-  if (hasWakes > 0.5) {
-    float wakeLight =
-      exp(-dot(p - wake0, p - wake0) / 0.12) * wakeEnergy.x +
-      exp(-dot(p - wake1, p - wake1) / 0.16) * wakeEnergy.y * 0.65 +
-      exp(-dot(p - wake2, p - wake2) / 0.22) * wakeEnergy.z * 0.38;
-    color += mix(glowColor, flareColor, 0.45) * (0.12 + 0.80 * matMask + 0.48 * veinMask) * wakeLight * 0.16;
-  }
-
-  // Soft click glow pulse (zero radial UV distortion).
-  if (burstPower > 0.002 && burstAge < 3.5) {
-    float bEnv = smoothstep(0.0, 0.28, burstAge) * exp(-burstAge * 1.25) * burstPower;
-    float bCore = exp(-dot(p - burstPos, p - burstPos) / (0.16 + burstAge * 0.08)) * bEnv;
-    color += mix(glowColor, flareColor, 0.45) * bCore * (0.14 + 0.72 * matMask) * 0.22;
-  }
-
-  // Directional transition wash: calm luminous current sweeping across the abyss on tab switches.
-  float sweepGlow = (surge * 0.14 + speed * 0.12 + abs(scrollVel) * 0.05) * (0.12 + 0.85 * matMask);
+  // Directional transition sheen while panning between tabs.
+  float sweepGlow = (surge * 0.12 + speed * 0.12 + abs(scrollVel) * 0.05) * (0.12 + 0.75 * matMask);
   color += mix(glowColor, flareColor, clamp(surge, 0.0, 1.0) * 0.40) * sweepGlow * (0.40 + 0.60 * rim);
 
-  // Subtle dark-blue vignette + nocturnal soft knee so water stays deep and close to the still harbor.
+  // Subtle dark-blue vignette + nocturnal soft knee so water stays deep and legible behind UI.
   float vig = smoothstep(1.32, 0.22, centerDist);
   color *= mix(0.64, 1.02, vig);
-  float knee = mix(0.38, 0.50, zone);
+  float knee = mix(0.40, 0.52, zone);
   vec3 over = max(color - knee, 0.0);
   color = min(color, knee) + over / (1.0 + over / 0.22);
 
@@ -684,12 +801,11 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       "hasTex", "abyssColor", "glowColor", "flareColor",
       "calmCenter", "vortex", "surge", "wake0", "wake1", "wake2", "wake3",
       "wakeSpin", "wakeEnergy", "burstPos", "burstAge", "burstPower",
-      "playEnergy", "bloom", "zone", "decay", "miss", "sway", "downbeat", "beatWaves", "notePos", "noteWarmth", "noteHue", "swells", "wounds", "healWave",
-      "hasWakes", "hasBeatWaves", "hasSwells", "hasWounds",
+      "playEnergy", "bloom", "zone", "decay", "miss", "sway", "downbeat", "notePos", "noteWarmth", "noteHue", "swells", "wounds", "healWave",
+      "hasWakes", "hasSwells", "hasWounds",
       "tex0", "tex1", "tex2", "tex3", "tex4", "tex5", "tex6",
     ];
     const u = Object.fromEntries(names.map((name) => [name, gpu.getUniformLocation(program, name)]));
-    if (!u.beatWaves) u.beatWaves = gpu.getUniformLocation(program, "beatWaves[0]");
     if (!u.swells) u.swells = gpu.getUniformLocation(program, "swells[0]");
     if (!u.wounds) u.wounds = gpu.getUniformLocation(program, "wounds[0]");
     for (let i = 0; i < POND_URLS.length; i++) {
@@ -740,8 +856,6 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
     let beatTarget = 0;
     let beatSway = 0;
     let beatDownbeat = 0;
-    const activeBeatWaves: { age: number; power: number; downbeat: number }[] = [];
-    const beatWaveBuf = new Float32Array(32);
     let lastBeatSerial = -1;
     let lastHitSerial = -1;
     let lastOnsetSerial = -1;
@@ -847,8 +961,8 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
     // Adaptive resolution & frame-rate tiers with a self-throttling governor so slow GPUs/browsers stay smooth.
     const QUALITY = [
       { maxScale: 0.28, maxEdge: 360, activeFps: 14, idleFps: 6 },
-      { maxScale: 0.38, maxEdge: 520, activeFps: 20, idleFps: 8 },
-      { maxScale: 0.50, maxEdge: 720, activeFps: 28, idleFps: 12 },
+      { maxScale: 0.38, maxEdge: 520, activeFps: 20, idleFps: 10 },
+      { maxScale: 0.50, maxEdge: 720, activeFps: 28, idleFps: 16 },
     ] as const;
     let tier = 2;
     let govWindowAt = 0;
@@ -886,7 +1000,7 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
         ptrEnergyTarget > 0.02 ||
         wakes[0].energy > 0.02 ||
         (burst.power > 0.01 && burst.age < 3.5) ||
-        activeBeatWaves.length > 0 ||
+        beatSway > 0.02 ||
         activeSwells.length > 0 ||
         healWave.age < 3.6;
       const targetFps = interactive ? q.activeFps : q.idleFps;
@@ -998,23 +1112,17 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       }
       healWave.age += dt;
 
-      // Broad rolling waves on heard beats: keep at most 4 spaced swells so waves never pile into chop.
+      // Heard beats rock the 3D relief light & heightfield breathing (no overlapping wave bands).
       if (drive && drive.beatActive && drive.beatIndex >= 0 && drive.beatSerial !== lastBeatSerial) {
         lastBeatSerial = drive.beatSerial;
         const isDownbeat = !drive.beatCounting && drive.beatIndex === 0;
-        const amp = drive.beatCounting ? 0.24 : isDownbeat ? 0.58 : 0.34;
+        const amp = drive.beatCounting ? 0.28 : isDownbeat ? 0.68 : 0.40;
         beatTarget = Math.max(beatTarget, amp);
-        activeBeatWaves.push({ age: 0, power: amp, downbeat: isDownbeat ? 1 : 0 });
-        if (activeBeatWaves.length > 4) activeBeatWaves.shift();
-      }
-      for (let i = activeBeatWaves.length - 1; i >= 0; i--) {
-        activeBeatWaves[i].age += dt;
-        if (activeBeatWaves[i].age > 4.4) activeBeatWaves.splice(i, 1);
       }
       beatTarget *= Math.exp(-dt / 0.85);
-      beatSway += (beatTarget - beatSway) * (1 - Math.exp(-dt / 0.32));
+      beatSway += (beatTarget - beatSway) * (1 - Math.exp(-dt / 0.30));
       const wantDownbeat = drive && drive.beatActive && drive.beatIndex === 0 ? 1 : 0;
-      beatDownbeat += (wantDownbeat - beatDownbeat) * (1 - Math.exp(-dt / 0.36));
+      beatDownbeat += (wantDownbeat - beatDownbeat) * (1 - Math.exp(-dt / 0.34));
 
       const queueSwell = (x: number, y: number, strength: number, delayMs: number) => {
         pendingSwells.push({ due: now + delayMs, x, y, strength });
@@ -1069,14 +1177,6 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       const wantWarmth = !moving || !heard ? 0 : Math.exp(-noteAge / 2.6) * (0.35 + 0.65 * bloom);
       smoothNoteWarmth += (wantWarmth - smoothNoteWarmth) * (1 - Math.exp(-dtMs / 420));
 
-      beatWaveBuf.fill(0);
-      for (let i = 0; i < 8 && i < activeBeatWaves.length; i++) {
-        const bw = activeBeatWaves[i];
-        beatWaveBuf[i * 4] = bw.age;
-        beatWaveBuf[i * 4 + 1] = moving ? bw.power : 0;
-        beatWaveBuf[i * 4 + 2] = bw.downbeat;
-        beatWaveBuf[i * 4 + 3] = 0;
-      }
       swellBuf.fill(0);
       for (let i = 0; i < 3 && i < activeSwells.length; i++) {
         const sw = activeSwells[i];
@@ -1144,9 +1244,8 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       gpu.uniform1f(u.zone, zone);
       gpu.uniform1f(u.decay, smoothDecay);
       gpu.uniform1f(u.miss, moving ? missPulse : 0);
-      gpu.uniform1f(u.sway, moving ? beatSway * (0.24 + 0.76 * bloom) : 0);
+      gpu.uniform1f(u.sway, moving ? beatSway * (0.42 + 0.58 * bloom) : 0);
       gpu.uniform1f(u.downbeat, beatDownbeat);
-      gpu.uniform4fv(u.beatWaves, beatWaveBuf);
       gpu.uniform2f(u.notePos, smoothNoteX, smoothNoteY);
       gpu.uniform1f(u.noteWarmth, moving ? smoothNoteWarmth : 0);
       gpu.uniform1f(u.noteHue, smoothNoteHue);
@@ -1157,7 +1256,6 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
         Math.abs(wakes[0].spin) + Math.abs(wakes[1].spin) + Math.abs(wakes[2].spin) + Math.abs(wakes[3].spin);
       gpu.uniform4f(u.healWave, healWave.x, healWave.y, healWave.age, moving ? healWave.strength : 0);
       gpu.uniform1f(u.hasWakes, moving && wakeSum > 0.002 ? 1 : 0);
-      gpu.uniform1f(u.hasBeatWaves, moving && activeBeatWaves.length > 0 ? 1 : 0);
       gpu.uniform1f(u.hasSwells, moving && activeSwells.length > 0 ? 1 : 0);
       gpu.uniform1f(u.hasWounds, wounds.length > 0 ? 1 : 0);
       gpu.drawArrays(gpu.TRIANGLES, 0, 6);
