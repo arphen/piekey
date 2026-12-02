@@ -46,6 +46,12 @@ float hash12(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
+vec2 hash22(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
+}
+
 float vnoise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
@@ -79,14 +85,54 @@ vec2 spiralEddy(vec2 p, vec2 c, float radius, float spin) {
   return vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs) - d;
 }
 
-vec2 photoUv(vec2 p) {
-  vec2 q = p * vec2(0.36, 0.48) + vec2(0.5, 0.5);
-  return abs(mod(q + 1.0, 2.0) - 1.0);
-}
-
 float algaeHeight(vec3 c) {
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
   return luma + 1.15 * max(0.0, c.g - max(c.r, c.b));
+}
+
+vec3 sampleHexCell(sampler2D tex, vec2 P, vec2 v) {
+  vec2 center = vec2(v.x + 0.5 * v.y, 0.8660254 * v.y);
+  vec2 d = P - center;
+  vec2 h = hash22(v + vec2(17.3, 31.7));
+  float ang = h.x * 6.2831853;
+  float cs = cos(ang);
+  float sn = sin(ang);
+  vec2 dr = vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
+  vec2 uv = clamp(vec2(0.5, 0.5 + (h.y - 0.5) * 0.22) + dr * vec2(0.44, 0.33), vec2(0.01), vec2(0.99));
+  return texture2D(tex, uv).rgb;
+}
+
+vec3 sampleHex(sampler2D tex, vec2 coord) {
+  vec2 P = coord * 1.05;
+  vec2 g = vec2(P.x - P.y * 0.57735027, P.y * 1.15470054);
+  vec2 i0 = floor(g);
+  vec2 f = fract(g);
+
+  vec2 vA;
+  vec2 vB = i0 + vec2(1.0, 0.0);
+  vec2 vC = i0 + vec2(0.0, 1.0);
+  vec3 w;
+  if (f.x + f.y <= 1.0) {
+    vA = i0;
+    w = vec3(1.0 - f.x - f.y, f.x, f.y);
+  } else {
+    vA = i0 + vec2(1.0, 1.0);
+    w = vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x);
+  }
+
+  vec3 cA = w.x > 0.02 ? sampleHexCell(tex, P, vA) : vec3(0.0);
+  vec3 cB = w.y > 0.02 ? sampleHexCell(tex, P, vB) : vec3(0.0);
+  vec3 cC = w.z > 0.02 ? sampleHexCell(tex, P, vC) : vec3(0.0);
+
+  vec3 h = vec3(algaeHeight(cA), algaeHeight(cB), algaeHeight(cC));
+  vec3 fade = smoothstep(0.02, 0.26, w);
+  vec3 score = w + 0.20 * h * smoothstep(0.05, 0.34, w);
+  float top = max(score.x, max(score.y, score.z));
+  vec3 bw = exp((score - top) * 10.0) * fade;
+  float sum = bw.x + bw.y + bw.z;
+  bw = sum > 1e-5 ? bw / sum : w;
+
+  return cA * bw.x + cB * bw.y + cC * bw.z;
 }
 
 void main() {
@@ -142,12 +188,12 @@ void main() {
     if (hasTexB > 0.5 && morph > 0.001) {
       float front = clamp(morph * 1.65 - fbm(p * 1.5 + morphSeed * 13.0) * 0.65, 0.0, 1.0);
       vec2 mCurl = curl * 0.22;
-      vec3 colA = texture2D(texA, photoUv(coord + mCurl * front)).rgb;
-      vec3 colB = texture2D(texB, photoUv(coord - mCurl * (1.0 - front))).rgb;
+      vec3 colA = sampleHex(texA, coord + mCurl * front);
+      vec3 colB = sampleHex(texB, coord - mCurl * (1.0 - front));
       float k = (2.0 * front - 1.0) * 1.35 + (algaeHeight(colB) - algaeHeight(colA)) * 1.05 * 4.0 * front * (1.0 - front);
       raw = mix(colA, colB, smoothstep(-0.16, 0.16, k));
     } else {
-      raw = texture2D(texA, photoUv(coord)).rgb;
+      raw = sampleHex(texA, coord);
     }
   } else {
     float w = smoothstep(0.35, 0.8, f0);

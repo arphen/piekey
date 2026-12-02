@@ -4,6 +4,19 @@ import abyssUrl from "../assets/pond-abyss.webp";
 import currentUrl from "../assets/pond-current.webp";
 import bloomUrl from "../assets/pond-bloom.webp";
 import neonUrl from "../assets/pond-neon.webp";
+import marbleUrl from "../assets/pond-marble.webp";
+import bandsUrl from "../assets/pond-bands.webp";
+
+// Seven distinct 960x1280 pond photographs tiled across an isometric hex lattice (Eisenstein 7-coloring).
+const POND_URLS = [
+  swirlUrl,
+  abyssUrl,
+  currentUrl,
+  bloomUrl,
+  neonUrl,
+  marbleUrl,
+  bandsUrl,
+] as const;
 
 export type WaterScene =
   | "home"
@@ -91,12 +104,11 @@ const activeWaterDrive = (): WaterDrive | null =>
   waterDrives.length ? waterDrives[waterDrives.length - 1].current : null;
 
 interface SceneConfig {
-  panX: number; // horizontal station along the continuous algae lagoon strip
-  primary: string;
-  secondary: string;
+  panX: number; // horizontal station along the continuous 7-photo hex-tiled lagoon
+  heroTex: number; // index into POND_URLS prioritized first when starting on this scene
   abyssRgb: [number, number, number]; // deep dark-blue water base
   glowRgb: [number, number, number]; // primary bioluminescent chlorophyll hue
-  flareRgb: [number, number, number]; // violent interaction surge hue
+  flareRgb: [number, number, number]; // interaction surge hue
   calmCenter: number; // how much to soften the center for text/score legibility
   vortex: number; // centered spiral vortex pull (strongest behind Home's circle-of-fifths tree)
 }
@@ -104,8 +116,7 @@ interface SceneConfig {
 const SCENES: Record<WaterScene, SceneConfig> = {
   home: {
     panX: 0.0,
-    primary: swirlUrl,
-    secondary: abyssUrl,
+    heroTex: 0,
     abyssRgb: [0.008, 0.025, 0.058], // nocturnal harbor deep navy
     glowRgb: [0.14, 0.84, 0.56],
     flareRgb: [0.16, 0.88, 0.78],
@@ -114,8 +125,7 @@ const SCENES: Record<WaterScene, SceneConfig> = {
   },
   library: {
     panX: 1.05,
-    primary: abyssUrl,
-    secondary: currentUrl,
+    heroTex: 1,
     abyssRgb: [0.008, 0.024, 0.062], // abyssal Prussian dark blue
     glowRgb: [0.10, 0.80, 0.64], // bioluminescent cyan-emerald
     flareRgb: [0.18, 0.90, 0.86], // cool electric aqua surge
@@ -123,9 +133,8 @@ const SCENES: Record<WaterScene, SceneConfig> = {
     vortex: 0.28,
   },
   song: {
-    panX: 1.55,
-    primary: currentUrl,
-    secondary: abyssUrl,
+    panX: 1.65,
+    heroTex: 2,
     abyssRgb: [0.007, 0.021, 0.054],
     glowRgb: [0.12, 0.78, 0.60],
     flareRgb: [0.18, 0.88, 0.76],
@@ -133,9 +142,8 @@ const SCENES: Record<WaterScene, SceneConfig> = {
     vortex: 0.16,
   },
   progress: {
-    panX: 2.25,
-    primary: bloomUrl,
-    secondary: neonUrl,
+    panX: 2.45,
+    heroTex: 3,
     abyssRgb: [0.009, 0.022, 0.060], // deep abyssal indigo-blue
     glowRgb: [0.14, 0.82, 0.54], // deep emerald-jade
     flareRgb: [0.18, 0.88, 0.78], // cool cyan-jade surge
@@ -143,9 +151,8 @@ const SCENES: Record<WaterScene, SceneConfig> = {
     vortex: 0.25,
   },
   practice: {
-    panX: 3.15,
-    primary: currentUrl,
-    secondary: bloomUrl,
+    panX: 3.30,
+    heroTex: 4,
     abyssRgb: [0.007, 0.024, 0.064], // deep nocturnal harbor sapphire
     glowRgb: [0.14, 0.84, 0.56], // luminous chlorophyll-emerald
     flareRgb: [0.18, 0.90, 0.78], // cool bioluminescent jade-aqua
@@ -153,9 +160,8 @@ const SCENES: Record<WaterScene, SceneConfig> = {
     vortex: 0.24,
   },
   free: {
-    panX: 3.95,
-    primary: swirlUrl,
-    secondary: neonUrl,
+    panX: 4.15,
+    heroTex: 5,
     abyssRgb: [0.007, 0.025, 0.068], // deep midnight pelagic blue
     glowRgb: [0.10, 0.84, 0.72], // deep bioluminescent cyan-jade
     flareRgb: [0.20, 0.92, 0.88], // cool aqua surge
@@ -163,9 +169,8 @@ const SCENES: Record<WaterScene, SceneConfig> = {
     vortex: 0.34,
   },
   tuner: {
-    panX: 4.70,
-    primary: abyssUrl,
-    secondary: neonUrl,
+    panX: 4.95,
+    heroTex: 6,
     abyssRgb: [0.007, 0.023, 0.068], // deep oceanic cobalt-navy
     glowRgb: [0.12, 0.86, 0.62], // glowing emerald-mint lock hue
     flareRgb: [0.22, 0.92, 0.74], // cool seafoam-emerald lock
@@ -173,9 +178,8 @@ const SCENES: Record<WaterScene, SceneConfig> = {
     vortex: 0.46,
   },
   metronome: {
-    panX: 5.45,
-    primary: bloomUrl,
-    secondary: currentUrl,
+    panX: 5.75,
+    heroTex: 3,
     abyssRgb: [0.008, 0.022, 0.064], // deep abyssal indigo-navy
     glowRgb: [0.12, 0.82, 0.64], // bioluminescent seafoam-emerald
     flareRgb: [0.18, 0.90, 0.82], // cool nocturnal cyan-jade swell
@@ -200,9 +204,7 @@ uniform float panX;
 uniform float panVel;
 uniform float scrollY;
 uniform float scrollVel;
-uniform float morph;
-uniform float hasTexA;
-uniform float hasTexB;
+uniform float hasTex;
 uniform vec3 abyssColor;
 uniform vec3 glowColor;
 uniform vec3 flareColor;
@@ -236,13 +238,24 @@ uniform float hasWakes;
 uniform float hasBeatWaves;
 uniform float hasSwells;
 uniform float hasWounds;
-uniform sampler2D texA;
-uniform sampler2D texB;
+uniform sampler2D tex0;
+uniform sampler2D tex1;
+uniform sampler2D tex2;
+uniform sampler2D tex3;
+uniform sampler2D tex4;
+uniform sampler2D tex5;
+uniform sampler2D tex6;
 
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 hash22(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
 }
 
 float vnoise(vec2 p) {
@@ -278,11 +291,68 @@ vec2 spiralEddy(vec2 p, vec2 c, float radius, float spin) {
   return vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs) - d;
 }
 
-vec2 photoUv(vec2 p) {
-  // C^infinity smooth mirror-repeat: near-linear across the photograph, zero fold creases at seams.
-  vec2 q = p * vec2(0.36, 0.48) + vec2(0.5, 0.5);
-  vec2 ph = q * 3.14159265;
-  return 0.5 - 0.455 * cos(ph) - 0.045 * cos(3.0 * ph);
+float algaeHeight(vec3 c) {
+  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  return luma + 0.90 * max(0.0, c.g - max(c.r * 0.90, c.b * 0.95));
+}
+
+// Samples one isometric patch of an equilateral hex lattice.
+// Every triangle vertex has distance <= 1.0 in lattice units, so UV stays strictly inside [0.06, 0.94]
+// with exact 1:1 square photo pixels (960x1280 portrait -> 0.44 : 0.33 = 4:3) — zero edges, mirroring or stretch.
+vec3 sampleCell(vec2 P, vec2 v) {
+  vec2 center = vec2(v.x + 0.5 * v.y, 0.8660254 * v.y);
+  vec2 d = P - center;
+  vec2 h = hash22(v + vec2(17.3, 31.7));
+  float ang = h.x * 6.2831853;
+  float cs = cos(ang);
+  float sn = sin(ang);
+  vec2 dr = vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
+  vec2 uv = clamp(vec2(0.5, 0.5 + (h.y - 0.5) * 0.22) + dr * vec2(0.44, 0.33), vec2(0.01), vec2(0.99));
+  // Eisenstein 7-coloring: every triangle samples 3 distinct photographs; repeats are sqrt(7) cells away.
+  float idf = mod(floor(v.x + 0.5) + 3.0 * floor(v.y + 0.5), 7.0);
+  int id = int(idf + 0.5);
+  if (id == 0) return texture2D(tex0, uv).rgb;
+  if (id == 1) return texture2D(tex1, uv).rgb;
+  if (id == 2) return texture2D(tex2, uv).rgb;
+  if (id == 3) return texture2D(tex3, uv).rgb;
+  if (id == 4) return texture2D(tex4, uv).rgb;
+  if (id == 5) return texture2D(tex5, uv).rgb;
+  return texture2D(tex6, uv).rgb;
+}
+
+vec3 sampleLagoon(vec2 coord) {
+  vec2 P = coord * 1.05;
+  vec2 g = vec2(P.x - P.y * 0.57735027, P.y * 1.15470054);
+  vec2 i0 = floor(g);
+  vec2 f = fract(g);
+
+  vec2 vA;
+  vec2 vB = i0 + vec2(1.0, 0.0);
+  vec2 vC = i0 + vec2(0.0, 1.0);
+  vec3 w;
+  if (f.x + f.y <= 1.0) {
+    vA = i0;
+    w = vec3(1.0 - f.x - f.y, f.x, f.y);
+  } else {
+    vA = i0 + vec2(1.0, 1.0);
+    w = vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x);
+  }
+
+  // Taper weights cleanly to 0 by w=0.02 so skipped far vertices have zero discontinuity.
+  vec3 cA = w.x > 0.02 ? sampleCell(P, vA) : vec3(0.0);
+  vec3 cB = w.y > 0.02 ? sampleCell(P, vB) : vec3(0.0);
+  vec3 cC = w.z > 0.02 ? sampleCell(P, vC) : vec3(0.0);
+
+  // Height-aware organic blending: thick algae tendrils surface over dark water along natural shapes.
+  vec3 h = vec3(algaeHeight(cA), algaeHeight(cB), algaeHeight(cC));
+  vec3 fade = smoothstep(0.02, 0.26, w);
+  vec3 score = w + 0.20 * h * smoothstep(0.05, 0.34, w);
+  float top = max(score.x, max(score.y, score.z));
+  vec3 bw = exp((score - top) * 10.0) * fade;
+  float sum = bw.x + bw.y + bw.z;
+  bw = sum > 1e-5 ? bw / sum : w;
+
+  return cA * bw.x + cB * bw.y + cC * bw.z;
 }
 
 void main() {
@@ -367,18 +437,8 @@ void main() {
   vec2 coord = p + drift + swirl * 0.28 + curl * 0.14 + waveShift;
 
   vec3 raw = abyssColor;
-  if (hasTexA > 0.5) {
-    float waveMorph = clamp(morph + 0.14 * sin(t * 0.07 + f0 * 2.2) * (1.0 - step(0.99, morph)), 0.0, 1.0);
-    float front = hasTexB > 0.5 && waveMorph > 0.002
-      ? smoothstep(0.0, 1.0, clamp(waveMorph * 1.35 - f0 * 0.35, 0.0, 1.0))
-      : 0.0;
-    vec3 colA = texture2D(texA, photoUv(coord)).rgb;
-    if (hasTexB > 0.5 && front > 0.002) {
-      vec3 colB = texture2D(texB, photoUv(coord + vec2(0.18, -0.11))).rgb;
-      raw = mix(colA, colB, front);
-    } else {
-      raw = colA;
-    }
+  if (hasTex > 0.5) {
+    raw = sampleLagoon(coord);
   } else {
     float w = smoothstep(0.32, 0.78, f0);
     raw = mix(abyssColor, glowColor * 0.32, w * 0.50);
@@ -590,20 +650,19 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
     const fragment = compile(gpu.FRAGMENT_SHADER, FRAGMENT);
     const program = gpu.createProgram();
     const buffer = gpu.createBuffer();
-    const texA = makeTexture(gpu);
-    const texB = makeTexture(gpu);
+    const textures = POND_URLS.map(() => makeTexture(gpu));
     const release = () => {
-      if (texA) gpu.deleteTexture(texA);
-      if (texB) gpu.deleteTexture(texB);
+      textures.forEach((t) => { if (t) gpu.deleteTexture(t); });
       gpu.deleteBuffer(buffer);
       if (program) gpu.deleteProgram(program);
       shaders.forEach((s) => gpu.deleteShader(s));
     };
-    if (!vertex || !fragment || !program || !buffer || !texA || !texB) {
+    if (!vertex || !fragment || !program || !buffer || textures.some((t) => !t)) {
       release();
       setFallback(true);
       return;
     }
+    const gpuTextures = textures as WebGLTexture[];
 
     gpu.attachShader(program, vertex);
     gpu.attachShader(program, fragment);
@@ -622,19 +681,20 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
 
     const names = [
       "resolution", "time", "panX", "panVel", "scrollY", "scrollVel",
-      "morph", "hasTexA", "hasTexB", "abyssColor", "glowColor", "flareColor",
+      "hasTex", "abyssColor", "glowColor", "flareColor",
       "calmCenter", "vortex", "surge", "wake0", "wake1", "wake2", "wake3",
       "wakeSpin", "wakeEnergy", "burstPos", "burstAge", "burstPower",
       "playEnergy", "bloom", "zone", "decay", "miss", "sway", "downbeat", "beatWaves", "notePos", "noteWarmth", "noteHue", "swells", "wounds", "healWave",
       "hasWakes", "hasBeatWaves", "hasSwells", "hasWounds",
-      "texA", "texB",
+      "tex0", "tex1", "tex2", "tex3", "tex4", "tex5", "tex6",
     ];
     const u = Object.fromEntries(names.map((name) => [name, gpu.getUniformLocation(program, name)]));
     if (!u.beatWaves) u.beatWaves = gpu.getUniformLocation(program, "beatWaves[0]");
     if (!u.swells) u.swells = gpu.getUniformLocation(program, "swells[0]");
     if (!u.wounds) u.wounds = gpu.getUniformLocation(program, "wounds[0]");
-    gpu.uniform1i(u.texA, 0);
-    gpu.uniform1i(u.texB, 1);
+    for (let i = 0; i < POND_URLS.length; i++) {
+      gpu.uniform1i(u[`tex${i}`], i);
+    }
 
     let disposed = false;
     let failed = false;
@@ -695,14 +755,9 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
     const activeSwells: { x: number; y: number; age: number; strength: number }[] = [];
     const swellBuf = new Float32Array(12);
 
-    // Texture cache and smooth cross-morph on scene changes
-    const imgCache = new Map<string, HTMLImageElement>();
-    let texAUrl = "";
-    let texBUrl = "";
-    let hasTexA = false;
-    let hasTexB = false;
-    let morph = 0;
-    let targetMorph = 0.25;
+    // Upload all seven pond photographs once to GPU slots 0..6, prioritizing the initial scene's hero.
+    const texReady = POND_URLS.map(() => false);
+    let firstLoadedTex: WebGLTexture | null = null;
 
     const upload = (slot: number, tex: WebGLTexture, img: HTMLImageElement) => {
       if (disposed || gpu.isContextLost()) return;
@@ -711,47 +766,24 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       gpu.texImage2D(gpu.TEXTURE_2D, 0, gpu.RGBA, gpu.RGBA, gpu.UNSIGNED_BYTE, img);
     };
 
-    const ensureImg = (url: string, onReady: (img: HTMLImageElement) => void) => {
-      const cached = imgCache.get(url);
-      if (cached) {
-        onReady(cached);
-        return;
+    const loadAllPonds = (heroIdx: number) => {
+      const order = [heroIdx, ...POND_URLS.map((_, i) => i).filter((i) => i !== heroIdx)];
+      for (const idx of order) {
+        void loadImg(POND_URLS[idx]).then((img) => {
+          if (disposed) return;
+          upload(idx, gpuTextures[idx], img);
+          texReady[idx] = true;
+          if (!firstLoadedTex) firstLoadedTex = gpuTextures[idx];
+          painted = false;
+          start();
+        }).catch(() => undefined);
       }
-      void loadImg(url).then((img) => {
-        if (disposed) return;
-        imgCache.set(url, img);
-        onReady(img);
-      }).catch(() => undefined);
     };
 
-    const applySceneTextures = (next: WaterScene, immediate: boolean) => {
-      const cfg = SCENES[next];
-      if (!immediate) {
-        surge = Math.min(0.65, surge + 0.34);
-      }
+    const onSceneTransition = () => {
+      surge = Math.min(0.65, surge + 0.30);
       painted = false;
-      ensureImg(cfg.primary, (imgA) => {
-        if (sceneRef.current !== next) return;
-        if (texAUrl !== cfg.primary) {
-          upload(0, texA, imgA);
-          texAUrl = cfg.primary;
-          hasTexA = true;
-          if (!immediate) morph = 0.1;
-          painted = false;
-        }
-        start();
-      });
-      ensureImg(cfg.secondary, (imgB) => {
-        if (sceneRef.current !== next) return;
-        if (texBUrl !== cfg.secondary) {
-          upload(1, texB, imgB);
-          texBUrl = cfg.secondary;
-          hasTexB = true;
-          targetMorph = 0.34;
-          painted = false;
-        }
-        start();
-      });
+      start();
     };
 
     const toAspectPos = (clientX: number, clientY: number): [number, number] => {
@@ -904,7 +936,6 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
 
       surge *= Math.exp(-dt * 1.15);
       burst.age += dt;
-      morph = lerp(morph, targetMorph + Math.sin(elapsed * 0.08) * 0.18, 1 - Math.exp(-dt * 0.55));
 
       // Paced marine flywheel: stays calmly near still water at cruise, with rare ~36s crescendo swells & ~55s afterglow.
       const drive = activeWaterDrive();
@@ -1082,19 +1113,17 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
         }
       }
 
-      gpu.activeTexture(gpu.TEXTURE0);
-      gpu.bindTexture(gpu.TEXTURE_2D, texA);
-      gpu.activeTexture(gpu.TEXTURE1);
-      gpu.bindTexture(gpu.TEXTURE_2D, texB);
+      for (let i = 0; i < POND_URLS.length; i++) {
+        gpu.activeTexture(gpu.TEXTURE0 + i);
+        gpu.bindTexture(gpu.TEXTURE_2D, texReady[i] ? gpuTextures[i] : (firstLoadedTex ?? gpuTextures[i]));
+      }
       gpu.uniform2f(u.resolution, el.width, el.height);
       gpu.uniform1f(u.time, elapsed);
       gpu.uniform1f(u.panX, curPanX);
       gpu.uniform1f(u.panVel, moving ? panVel : 0);
       gpu.uniform1f(u.scrollY, curScrollY);
       gpu.uniform1f(u.scrollVel, moving ? scrollVel : 0);
-      gpu.uniform1f(u.morph, Math.max(0, Math.min(1, morph)));
-      gpu.uniform1f(u.hasTexA, hasTexA ? 1 : 0);
-      gpu.uniform1f(u.hasTexB, hasTexB ? 1 : 0);
+      gpu.uniform1f(u.hasTex, firstLoadedTex ? 1 : 0);
       gpu.uniform3f(u.abyssColor, curAbyss[0], curAbyss[1], curAbyss[2]);
       gpu.uniform3f(u.glowColor, curGlow[0], curGlow[1], curGlow[2]);
       gpu.uniform3f(u.flareColor, curFlare[0], curFlare[1], curFlare[2]);
@@ -1196,8 +1225,8 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
     const wasLive = waterDriveWakers.size > 0;
     waterDriveWakers.add(wakeFromDrive);
     if (!wasLive) notifyLive();
-    transitionRef.current = (next) => applySceneTextures(next, false);
-    applySceneTextures(sceneRef.current, true);
+    transitionRef.current = () => onSceneTransition();
+    loadAllPonds(initCfg.heroTex);
 
     const resized = () => { changedSize = true; start(); };
     const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resized);

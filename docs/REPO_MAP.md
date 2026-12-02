@@ -196,7 +196,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/setup.ts` — `InputSetup:2`, `AudioSetup:7`, `currentInputSetup:14`, `currentAudioSetup:15`, `setInputSetup:16`, `setOutputSetup:17`, `sameInputSetup:18`, `sameAudioSetup:20`
 - `src/audio/usePlayer.ts` — `usePlayer:57`
 - `src/audio/useTakePlayback.ts` — `useTakePlayback:23`
-- `src/components/AbyssalWater.tsx` — `WaterScene:8`, `WaterDrive:19`, `publishPoolPace:45`, `setLivingPoolActive:50`, `publishWaterDrive:60`, `wakeWaterDrive:71`, `hasLiveAbyssalWater:76`, `useLiveAbyssalWater:86`, `AbyssalWater:533`
+- `src/components/AbyssalWater.tsx` — `WaterScene:21`, `WaterDrive:32`, `publishPoolPace:58`, `setLivingPoolActive:63`, `publishWaterDrive:73`, `wakeWaterDrive:84`, `hasLiveAbyssalWater:89`, `useLiveAbyssalWater:99`, `AbyssalWater:593`
 - `src/components/Calibrate.tsx` — `Calibrate:34`
 - `src/components/CampfireView.tsx` — `CampfireView:21`
 - `src/components/ChordBox.tsx` — `ChordBox:15`
@@ -228,7 +228,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/PracticeRoom.tsx` — `RoomLaunch:21`, `sessionLead:28`, `PracticeRoom:41`
 - `src/components/ProgressView.tsx` — `ProgressView:598`
 - `src/components/RecordingStatus.tsx` — `RecordingStatus:13`, `downloadTake:21`, `RecordingRecovery:32`
-- `src/components/RenderedWater.tsx` — `RenderedWaterProps:207`, `RenderedWater:241`
+- `src/components/RenderedWater.tsx` — `RenderedWaterProps:253`, `RenderedWater:287`
 - `src/components/SaveNotice.tsx` — `SaveNotice:7`
 - `src/components/ScalesView.tsx` — `ScalesView:12`
 - `src/components/Score.tsx` — `drawChord:100`, `Score:214`
