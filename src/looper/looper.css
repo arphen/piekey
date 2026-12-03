@@ -1,0 +1,707 @@
+/* Guitar Looper room — shares Piekey's dark-water + emerald/brass studio aesthetic. */
+
+.looper-room {
+  --lp-rec: #f26b6b;
+  --lp-arm: #e6b85c;
+  --lp-play: #5ae86b;
+  --lp-jade: #52d9c6;
+  --lp-card: linear-gradient(165deg, rgba(6, 18, 34, 0.84), rgba(4, 10, 22, 0.92));
+}
+
+.looper-flow {
+  gap: 14px;
+  padding-top: 14px;
+}
+
+/* ---------- Top Setup & Groove Rail ---------- */
+
+.lp-setup-rail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--lp-card);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 12px 32px rgba(0, 6, 16, 0.44);
+}
+
+.lp-setup-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.lp-group-label {
+  font: 500 10px/1 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--ink-faint);
+  margin-right: 4px;
+}
+
+.lp-pill,
+.lp-step-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(10, 28, 46, 0.56);
+  color: var(--ink-soft);
+  font: 500 12px/1 var(--font-sans);
+  cursor: pointer;
+  transition: border-color 0.16s, background-color 0.16s, color 0.16s, box-shadow 0.16s;
+}
+
+.lp-step-btn {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+  font-family: var(--font-mono);
+}
+
+.lp-pill:hover:not(:disabled),
+.lp-step-btn:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  color: var(--ink);
+  background: rgba(18, 46, 68, 0.72);
+}
+
+.lp-pill:disabled,
+.lp-step-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.lp-pill.is-on {
+  border-color: rgba(90, 232, 107, 0.55);
+  background: rgba(34, 118, 74, 0.32);
+  color: var(--ink);
+  box-shadow: 0 0 14px rgba(90, 232, 107, 0.16);
+}
+
+.lp-pill.is-warn-on {
+  border-color: rgba(230, 184, 92, 0.65);
+  background: rgba(164, 118, 36, 0.28);
+  color: #fce2a6;
+}
+
+.lp-bpm-input {
+  width: 48px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(6, 18, 34, 0.72);
+  color: var(--ink);
+  font: 600 13px/1 var(--font-mono);
+  text-align: center;
+  appearance: textfield;
+}
+.lp-bpm-input::-webkit-inner-spin-button,
+.lp-bpm-input::-webkit-outer-spin-button {
+  appearance: none;
+}
+
+.lp-meter-select select {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(10, 28, 46, 0.68);
+  color: var(--ink-soft);
+  font: 500 12px/1 var(--font-mono);
+  cursor: pointer;
+}
+
+/* ---------- Expandable Sync Calibration Panel ---------- */
+
+.lp-sync-panel {
+  display: grid;
+  gap: 12px;
+  padding: 14px 18px;
+  border: 1px solid rgba(112, 232, 186, 0.34);
+  border-radius: 16px;
+  background: linear-gradient(165deg, rgba(8, 24, 42, 0.9), rgba(4, 12, 26, 0.95));
+  box-shadow: 0 16px 38px rgba(0, 6, 16, 0.52);
+}
+
+.lp-sync-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lp-sync-row strong {
+  display: block;
+  font: 600 14px/1.3 var(--font-sans);
+  color: var(--ink);
+}
+
+.lp-sync-row p {
+  margin: 3px 0 0;
+  font: 400 12px/1.45 var(--font-sans);
+  color: var(--ink-soft);
+  max-width: 600px;
+}
+
+.lp-calib-live {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(230, 184, 92, 0.14);
+  border: 1px solid rgba(230, 184, 92, 0.4);
+  color: #fce2a6;
+  font: 500 12.5px/1.4 var(--font-mono);
+}
+
+.lp-sync-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+
+/* ---------- Centerpiece Circular Loop Dial ---------- */
+
+.lp-stage {
+  display: grid;
+  justify-items: center;
+}
+
+.lp-dial-card {
+  width: min(680px, 100%);
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 20px 22px 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 22px;
+  background: var(--lp-card);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 22px 54px rgba(0, 6, 16, 0.56), inset 0 1px 0 rgba(56, 232, 198, 0.08);
+  transition: border-color 0.22s, box-shadow 0.22s;
+}
+
+.looper-room.phase-recording .lp-dial-card,
+.looper-room.phase-overdubbing .lp-dial-card {
+  border-color: rgba(242, 107, 107, 0.62);
+  box-shadow: 0 22px 58px rgba(0, 6, 16, 0.6), 0 0 42px rgba(242, 107, 107, 0.18);
+}
+
+.looper-room.phase-count-in .lp-dial-card,
+.looper-room.phase-armed-strum .lp-dial-card,
+.looper-room.phase-armed-overdub .lp-dial-card {
+  border-color: rgba(230, 184, 92, 0.6);
+  box-shadow: 0 22px 58px rgba(0, 6, 16, 0.6), 0 0 38px rgba(230, 184, 92, 0.15);
+}
+
+.looper-room.phase-playing .lp-dial-card {
+  border-color: rgba(90, 232, 107, 0.52);
+  box-shadow: 0 22px 58px rgba(0, 6, 16, 0.58), 0 0 38px rgba(90, 232, 107, 0.14);
+}
+
+.lp-dial-button {
+  position: relative;
+  width: 244px;
+  height: 244px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 42%, rgba(16, 44, 62, 0.56), rgba(4, 12, 24, 0.85) 72%);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: transform 0.14s ease;
+}
+
+.lp-dial-button:hover {
+  transform: scale(1.018);
+}
+
+.lp-dial-button:active {
+  transform: scale(0.988);
+}
+
+.lp-dial-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.lp-ring-bg {
+  fill: none;
+  stroke: rgba(140, 212, 198, 0.16);
+  stroke-width: 7;
+}
+
+.lp-ring-inner {
+  fill: none;
+  stroke: rgba(140, 212, 198, 0.08);
+  stroke-width: 1;
+}
+
+.lp-ring-strum {
+  fill: rgba(230, 184, 92, 0.12);
+  stroke: var(--lp-arm);
+  stroke-width: 2;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.lp-ring-tick {
+  stroke: rgba(160, 214, 204, 0.25);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.lp-ring-tick.is-bar {
+  stroke: rgba(228, 193, 106, 0.65);
+  stroke-width: 2.2;
+}
+
+.lp-ring-tick.is-first {
+  stroke: var(--lp-play);
+  stroke-width: 3;
+}
+
+.lp-ring-progress {
+  fill: none;
+  stroke: var(--lp-play);
+  stroke-width: 7;
+  stroke-linecap: round;
+  transition: stroke 0.2s;
+}
+
+.looper-room.phase-recording .lp-ring-progress,
+.looper-room.phase-overdubbing .lp-ring-progress {
+  stroke: var(--lp-rec);
+}
+
+.looper-room.phase-armed-overdub .lp-ring-progress,
+.looper-room.phase-count-in .lp-ring-progress {
+  stroke: var(--lp-arm);
+}
+
+.lp-ring-needle circle {
+  fill: #ffffff;
+  filter: drop-shadow(0 0 6px rgba(90, 232, 107, 0.85));
+}
+
+.looper-room.phase-recording .lp-ring-needle circle,
+.looper-room.phase-overdubbing .lp-ring-needle circle {
+  fill: #ffd8d8;
+  filter: drop-shadow(0 0 8px rgba(242, 107, 107, 0.95));
+}
+
+.lp-dial-center {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  text-align: center;
+  padding: 0 18px;
+}
+
+.lp-dial-kicker {
+  font: 600 10px/1.2 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+  color: var(--ink-soft);
+}
+
+.looper-room.phase-recording .lp-dial-kicker,
+.looper-room.phase-overdubbing .lp-dial-kicker {
+  color: #ff9c9c;
+}
+
+.looper-room.phase-count-in .lp-dial-kicker,
+.looper-room.phase-armed-strum .lp-dial-kicker,
+.looper-room.phase-armed-overdub .lp-dial-kicker {
+  color: #fce2a6;
+}
+
+.lp-dial-readout {
+  font: 600 28px/1.1 var(--font-serif, Fraunces, Georgia, serif);
+  color: var(--ink);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-dial-sub {
+  font: 500 11.5px/1.25 var(--font-mono);
+  color: var(--ink-faint);
+}
+
+/* ---------- Pedal Action Bar ---------- */
+
+.lp-pedal-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.lp-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: rgba(10, 28, 46, 0.72);
+  color: var(--ink);
+  font: 500 13px/1 var(--font-sans);
+  cursor: pointer;
+  transition: background-color 0.16s, border-color 0.16s, transform 0.12s;
+}
+
+.lp-action-btn:hover:not(:disabled) {
+  background: rgba(20, 52, 74, 0.86);
+  border-color: rgba(112, 232, 186, 0.48);
+}
+
+.lp-action-btn:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+
+.lp-action-btn.is-primary {
+  background: linear-gradient(180deg, rgba(44, 150, 88, 0.42), rgba(24, 96, 62, 0.56));
+  border-color: rgba(90, 232, 107, 0.65);
+  box-shadow: 0 0 18px rgba(90, 232, 107, 0.14);
+}
+
+.looper-room.phase-recording .lp-action-btn.is-primary,
+.looper-room.phase-overdubbing .lp-action-btn.is-primary,
+.lp-action-btn.is-danger {
+  background: linear-gradient(180deg, rgba(188, 62, 62, 0.46), rgba(128, 36, 40, 0.58));
+  border-color: rgba(242, 107, 107, 0.72);
+}
+
+.lp-action-btn kbd {
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(176, 224, 214, 0.24);
+  background: rgba(4, 14, 26, 0.62);
+  color: var(--ink-soft);
+  font: 500 10px/1 var(--font-mono);
+}
+
+.lp-status-line {
+  margin: 0;
+  min-height: 18px;
+  text-align: center;
+  font: 400 13px/1.4 var(--font-sans);
+  color: var(--ink-soft);
+}
+
+.lp-status-line.is-error {
+  color: #ff9c9c;
+}
+
+/* ---------- Multi-Track Layer Lanes ---------- */
+
+.lp-layers {
+  display: grid;
+  gap: 10px;
+}
+
+.lp-layer {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--lp-card);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: opacity 0.2s, border-color 0.2s;
+}
+
+.lp-layer.is-muted {
+  opacity: 0.54;
+}
+
+.lp-layer.is-solo {
+  border-color: rgba(230, 184, 92, 0.65);
+}
+
+.lp-layer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lp-layer-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lp-layer-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(90, 232, 107, 0.18);
+  border: 1px solid rgba(90, 232, 107, 0.44);
+  color: var(--lp-play);
+  font: 600 11px/1 var(--font-mono);
+}
+
+.lp-layer-title strong {
+  font: 600 13.5px/1.2 var(--font-sans);
+  color: var(--ink);
+}
+
+.lp-layer-meta {
+  font: 400 11px/1.2 var(--font-mono);
+  color: var(--ink-faint);
+}
+
+.lp-layer-tones {
+  display: inline-flex;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+.lp-tone-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(8, 22, 38, 0.62);
+  color: var(--ink-soft);
+  font: 500 11px/1 var(--font-sans);
+  cursor: pointer;
+}
+
+.lp-tone-btn.is-on {
+  border-color: rgba(82, 217, 198, 0.6);
+  background: rgba(34, 118, 108, 0.34);
+  color: var(--ink);
+}
+
+.lp-layer-actions {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.lp-mini-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: rgba(8, 22, 38, 0.72);
+  color: var(--ink-soft);
+  font: 600 11px/1 var(--font-mono);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.lp-mini-btn.is-mute-on {
+  border-color: rgba(242, 107, 107, 0.65);
+  background: rgba(176, 56, 56, 0.36);
+  color: #ffc5c5;
+}
+
+.lp-mini-btn.is-solo-on {
+  border-color: rgba(230, 184, 92, 0.72);
+  background: rgba(164, 118, 36, 0.38);
+  color: #fce2a6;
+}
+
+.lp-mini-del:hover {
+  border-color: rgba(242, 107, 107, 0.6);
+  color: #ff9c9c;
+}
+
+/* ---------- Waveform Strip ---------- */
+
+.lp-wave-wrap {
+  position: relative;
+  height: 54px;
+  border-radius: 10px;
+  background: rgba(3, 10, 20, 0.74);
+  border: 1px solid rgba(110, 214, 200, 0.12);
+  overflow: hidden;
+}
+
+.lp-wave-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.lp-wave-axis {
+  stroke: rgba(110, 214, 200, 0.14);
+  stroke-width: 1;
+}
+
+.lp-wave-grid {
+  stroke: rgba(110, 214, 200, 0.12);
+  stroke-width: 1;
+}
+
+.lp-wave-grid.is-bar {
+  stroke: rgba(228, 193, 106, 0.32);
+  stroke-width: 1.5;
+}
+
+.lp-wave-fill {
+  fill: rgba(86, 228, 142, 0.44);
+  stroke: rgba(114, 242, 168, 0.76);
+  stroke-width: 1;
+}
+
+.lp-layer.is-muted .lp-wave-fill {
+  fill: rgba(128, 160, 168, 0.24);
+  stroke: rgba(148, 180, 188, 0.4);
+}
+
+.lp-wave-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #e9fff4;
+  box-shadow: 0 0 10px rgba(90, 232, 107, 0.9);
+  pointer-events: none;
+  opacity: 0;
+}
+
+/* ---------- Per-Layer Sculpt Controls ---------- */
+
+.lp-layer-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+
+.lp-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: 500 11.5px/1 var(--font-mono);
+  color: var(--ink-soft);
+}
+
+.lp-slider input[type="range"] {
+  width: 82px;
+  accent-color: var(--lp-play);
+  cursor: pointer;
+}
+
+.lp-slider-tighten input[type="range"] {
+  accent-color: var(--lp-jade);
+}
+
+.lp-slider em {
+  font-style: normal;
+  min-width: 34px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-pocket-nudge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 500 11.5px/1 var(--font-mono);
+  color: var(--ink-soft);
+}
+
+.lp-pocket-nudge button {
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(8, 22, 38, 0.72);
+  color: var(--ink-soft);
+  font: 500 11px/1 var(--font-mono);
+  cursor: pointer;
+}
+
+.lp-pocket-nudge button:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.lp-pocket-nudge em {
+  font-style: normal;
+  min-width: 48px;
+  text-align: center;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-pocket-nudge em.is-shifted {
+  color: var(--lp-jade);
+}
+
+.lp-pocket-nudge .lp-auto-btn {
+  border-color: rgba(82, 217, 198, 0.42);
+  color: #a9f4ea;
+}
+
+/* ---------- Empty Tips ---------- */
+
+.lp-tips {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(4, 14, 28, 0.72);
+  backdrop-filter: blur(8px);
+}
+
+.lp-tips strong {
+  display: block;
+  margin-bottom: 4px;
+  font: 600 13px/1.25 var(--font-sans);
+  color: var(--ink);
+}
+
+.lp-tips span {
+  display: block;
+  font: 400 12px/1.45 var(--font-sans);
+  color: var(--ink-soft);
+}
+
+@media (max-width: 760px) {
+  .lp-tips {
+    grid-template-columns: 1fr;
+  }
+  .lp-dial-button {
+    width: 214px;
+    height: 214px;
+  }
+  .lp-dial-readout {
+    font-size: 24px;
+  }
+}

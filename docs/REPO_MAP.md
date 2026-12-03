@@ -134,7 +134,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 
 ## src
 
-- `src/App.tsx` — `App:136`
+- `src/App.tsx` — `App:141`
 - `src/__tests__/attacks.test.ts`
 - `src/__tests__/audio-scoring.test.ts`
 - `src/__tests__/audio-synth.test.ts`
@@ -149,6 +149,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/__tests__/flow.test.ts`
 - `src/__tests__/guitarpro.test.ts`
 - `src/__tests__/input-lifecycle.test.tsx`
+- `src/__tests__/looper.test.tsx`
 - `src/__tests__/musicxml.test.ts`
 - `src/__tests__/nav.test.ts`
 - `src/__tests__/overview.test.ts`
@@ -196,7 +197,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/setup.ts` — `InputSetup:2`, `AudioSetup:7`, `currentInputSetup:14`, `currentAudioSetup:15`, `setInputSetup:16`, `setOutputSetup:17`, `sameInputSetup:18`, `sameAudioSetup:20`
 - `src/audio/usePlayer.ts` — `usePlayer:57`
 - `src/audio/useTakePlayback.ts` — `useTakePlayback:23`
-- `src/components/AbyssalWater.tsx` — `WaterScene:21`, `WaterDrive:32`, `publishPoolPace:58`, `setLivingPoolActive:63`, `publishWaterDrive:73`, `wakeWaterDrive:84`, `hasLiveAbyssalWater:89`, `useLiveAbyssalWater:99`, `AbyssalWater:731`
+- `src/components/AbyssalWater.tsx` — `WaterScene:21`, `WaterDrive:33`, `publishPoolPace:59`, `setLivingPoolActive:64`, `publishWaterDrive:74`, `wakeWaterDrive:85`, `hasLiveAbyssalWater:90`, `useLiveAbyssalWater:100`, `AbyssalWater:741`
 - `src/components/Calibrate.tsx` — `Calibrate:34`
 - `src/components/CampfireView.tsx` — `CampfireView:21`
 - `src/components/ChordBox.tsx` — `ChordBox:15`
@@ -211,7 +212,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/FreePlay.tsx` — `FreePlay:108`
 - `src/components/FreePlayView.tsx` — `FreePlayView:16`
 - `src/components/Fretboard.tsx` — `LabelMode:4`, `FretGhost:7`, `FretPulse:15`, `Fretboard:103`
-- `src/components/Glyph.tsx` — `UtilityGlyphName:4`, `Glyph:78`
+- `src/components/Glyph.tsx` — `UtilityGlyphName:4`, `Glyph:79`
 - `src/components/GoalChooser.tsx` — `GoalChooser:9`
 - `src/components/GuitarNav.tsx` — `GuitarNav:17`
 - `src/components/GuitarPad.tsx` — `PAD_NOTES:23`, `SUMMON_HINT:99`, `SummonVisual:102`, `useSummon:118`, `toneKeysFor:189`, `drawerToneKeys:201`, `useToneKeys:218`, `noteName:269`, `useNoteKeys:276`, `NoteTag:334`, `ToneTag:344`, `PadRow:354`, `GuitarPad:360`
@@ -236,7 +237,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/SessionSummary.tsx` — `SessionSummary:87`
 - `src/components/ShapesView.tsx` — `ShapesView:16`
 - `src/components/SkillTree.tsx` — `SkillTree:18`
-- `src/components/SongCoach.tsx` — `RoomSurface:99`, `RoomRequest:101`, `RoomHandle:106`, `openPractice:260`, `SongCoach:330`, `SongCoachRoom:338`
+- `src/components/SongCoach.tsx` — `RoomSurface:100`, `RoomRequest:102`, `RoomHandle:107`, `openPractice:261`, `SongCoach:331`, `SongCoachRoom:339`
 - `src/components/SongMap.tsx` — `SongMap:138`
 - `src/components/SpotifyRepertoirePanel.tsx` — `SpotifyRepertoirePanel:27`
 - `src/components/Transport.tsx` — `Transport:18`
@@ -271,6 +272,12 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/listen/pitch.ts` — `pitchOf:9`, `midiOf:19`
 - `src/listen/spectrum.ts` — `HeardNote:6`, `fft:32`, `spectrumDb:69`, `detectNotes:90`, `strongPitchClasses:133`
 - `src/listen/useInput.ts` — `InputFrame:15`, `InputStatus:22`, `InputApi:24`, `useInput:88`
+- `src/looper/LooperRoom.tsx` — `LooperView:35`, `LooperRoom:259`
+- `src/looper/dsp.ts` — `LoopTransient:7`, `CleanTakeOptions:13`, `PocketEstimate:20`, `TightenMarker:27`, `TightenResult:35`, `FreeLoopAlignment:43`, `WaveformBucket:53`, `cleanGuitarTake:76`, `detectLoopTransients:160`, `findFirstAttack:268`, `wrapLoopBuffer:296`, `circularShift:353`, `estimateLoopBpm:370`, `alignFreeLoop:421`, `estimatePocketShift:556`, `tightenLoopGroove:656` (+2 more)
+- `src/looper/engine.ts` — `LayerPlaybackConfig:71`, `TransportPhase:99`, `LooperAudioEngine:112`
+- `src/looper/looper.css`
+- `src/looper/presets.ts` — `LayerTone:1`, `GrooveStyle:2`, `BarChoice:3`, `StartMode:4`, `TonePreset:6`, `TONE_PRESETS:24`, `TONE_ORDER:112`, `BAR_CHOICES:114`, `GROOVE_STYLES:115`, `defaultLayerMix:126`, `loadLooperOffsetTrim:142`, `saveLooperOffsetTrim:153`, `loadDefaultTighten:161`, `saveDefaultTighten:172`
+- `src/looper/useLooper.ts` — `LooperPhase:33`, `LooperLayer:44`, `CalibrationStatus:68`, `LooperApi:76`, `useLooper:142`
 - `src/main.tsx`
 - `src/musicTheory.ts` — `ViewMode:1`, `ScaleDefinition:3`, `ParsedScaleQuery:11`, `ChordDefinition:17`, `ParsedChordQuery:26`, `BuiltChord:32`, `SUPPORTED_SCALE_NAMES:311`, `SUPPORTED_CHORD_EXAMPLES:312`, `mod:329`, `noteNameToPitchClass:410`, `pitchClassToName:418`, `parseScaleQuery:422`, `parseChordQuery:449`, `getAnchorIntervals:486`, `buildDiatonicChord:578`, `buildScalePitchClassSet:610` (+2 more)
 - `src/nav/leadKeys.ts` — `CLEAR_MS:8`, `ARM_MS:9`, `LeadState:13`, `createLeadKeys:28`

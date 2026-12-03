@@ -76,6 +76,15 @@ handoff remains a separate hardware/lifecycle check. Progress recordings now hav
 Restart and seek buttons for the played cursor, sharing one routed player per comparison. Controls,
 cleanup and late-start cancellation have mounted coverage; physical audio remains unverified.
 
+## Human-aligned multi-track Guitar Looper (2026-12-03)
+
+- **Sample-accurate AudioWorklet Looper (`src/looper/dsp.ts`, `src/looper/presets.ts`, `src/looper/engine.ts`, `src/looper/useLooper.ts`, `src/looper/LooperRoom.tsx`, `src/looper/looper.css`)**:
+  - Accessible from the topbar (**Looper**) and from inside `SongCoach` instruments while respecting the single-practice-window lock, shared `InputApi` stream, `PoolRoom`, `AbyssalWater` (`looper` scene), and `GuitarPad` D♯5 summon.
+  - **Hands-free alignment**: Bar-locked auto-loop (2 / 4 / 8 / 12 / 16 bars, count-in or first-strum threshold auto-start) auto-closes cleanly on Beat 1 with a two-stage instant start + 320 ms additive cosine **tail-wrap** so the last chord rings naturally across Beat 1. **Free** mode trims leading silence, snaps the seam to a repeat-downbeat strum (or waveform phase match), and estimates BPM/bar count.
+  - **Latency & human pocket correction**: Captures PCM on the shared `AudioContext` sample clock via an inline `AudioWorkletProcessor` (with `ScriptProcessorNode` fallback), auto-compensates round-trip latency (`outputLatency + baseLatency + inputLag() + local trim`) with a built-in 10-click Sync Check, runs whole-track **Auto-Pocket** circular shifting (locking overdubs to Layer 1's actual human transients when present), and provides a non-destructive **Tighten (0–100%)** slider using transient-preserving WSOLA sustain micro-splicing plus ±5 ms pocket nudge.
+  - **Studio tone & mix**: Built-in `Click` / `Drums` / `Swing` groove companion (reusing sampled kick/hat/ride/click) with optional auto-fade click, per-layer voicing presets (`Warm`, `Clean`, `Lead`, `Bass`, `Ambient`) with automatic stereo pan spread, soft-limiting RMS conditioning, shared wooden room reverb (`roomSend`), opt-in headphone monitoring, and 16-bit stereo `.wav` export.
+  - **Verified:** `make check` (typecheck, repo map freshness, unit & mounted UI tests in `looper.test.tsx`) and `npm run build:quiet`. **Runtime-unverified:** live physical guitar/interface audio latency, audible WSOLA quality, and browser microphone recording feel.
+
 ## Songsterr & Spotify repertoire scaling (2026-11-29)
 
 - **Smarter Guitar Pro (`.gp`) tuning, capo, key inference, chord inference & octave control (`src/tunes/guitarpro.ts`, `src/tunes/musicxml.ts`, `src/tunes/library.ts`, `src/components/TuneView.tsx`)**:

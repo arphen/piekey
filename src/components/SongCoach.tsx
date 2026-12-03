@@ -55,6 +55,7 @@ import { chooseShape, keepOwnShape, useShapeBook } from "../song/shapeBook";
 import { knownLine, placeOwn, shapeFrets, shapeLine, shapeOptions, variantId, type ShapeBook, type ShapeOption } from "../song/scaleShapes";
 import { useHeardPass } from "../song/useHeardPass";
 import { GuitarToolsRoom } from "../tools/GuitarTools";
+import { LooperRoom } from "../looper/LooperRoom";
 import { TuneCheck, isTuned } from "../tools/TuneCheck";
 import { PoolRoom, usePoolCalm, usePoolEmit } from "../pool/PoolRoom";
 import { ROOM_MODES, useRoomRender, type RoomMode } from "../pool/mode";
@@ -96,11 +97,11 @@ interface SongCoachProps {
   served?: MutableRefObject<number>;
 }
 
-export type RoomSurface = "practice" | "free" | "tuner" | "metronome";
+export type RoomSurface = "practice" | "free" | "looper" | "tuner" | "metronome";
 
 export interface RoomRequest {
   serial: number;
-  kind: "practice" | "tuner" | "metronome" | "free" | "settings";
+  kind: "practice" | "looper" | "tuner" | "metronome" | "free" | "settings";
 }
 
 export interface RoomHandle {
@@ -123,7 +124,7 @@ const IDLE_MS = 2600; // then the corner buttons and the cursor fade
 // A♯: free · C♯: settings · G♯: mix · F: length · E♭: self · F♯: tune · C: instruments. Every pitch class
 // off the open strings is in use; the metronome is one switch inside the instruments room.
 const READY_KEYS = [46, 49, 56, 53, 51, 54, 48];
-type RoomTool = "tuner" | "metronome";
+type RoomTool = "tuner" | "metronome" | "looper";
 const NECK_MS = 7000; // the neck stays this long after it was called for
 const NO_TUNES: { sheet: LeadSheet; tl: Timeline }[] = [];
 const IV_LABEL: Record<number, string> = { 0: "R", 1: "♭9", 2: "9", 3: "♭3", 4: "3", 5: "4", 6: "♭5", 7: "5", 8: "♯5", 9: "6", 10: "♭7", 11: "7" };
@@ -1245,7 +1246,11 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
       ) : null}
       </div>
       {choosingTune ? <TunePicker input={input} sources={themeSources} currentTuneId={sheet.id} session={sessionSet} onCancel={closeTunePicker} onChoose={chooseTune} /> : null}
-      {tools ? <GuitarToolsRoom input={input} initialTool={tools} initialBpm={session.bpm} onToolChange={setTools} onClose={closeTools} /> : null}
+      {tools === "looper" ? (
+        <LooperRoom input={input} initialBpm={session.bpm} onClose={closeTools} />
+      ) : tools ? (
+        <GuitarToolsRoom input={input} initialTool={tools} initialBpm={session.bpm} onToolChange={setTools} onClose={closeTools} />
+      ) : null}
     </div>
   );
 }
@@ -1256,6 +1261,7 @@ function RoomInstruments({ onOpen, ready = false, held = null, disabled = false 
   return <nav className={`ss-instruments ${ready ? "ss-instruments--ready" : "ss-instruments--running"}`} aria-label="Practice instruments">
     <button type="button" onClick={() => onOpen("tuner")} disabled={disabled} title={ready ? "Hold C in any octave" : "Tuner · Guitar menu → Tune & session"}><Glyph name="tools" size={ready ? 17 : 14} /><span>Tuner</span>{ready ? <NoteTag midi={READY_KEYS[6]} held={held === 6} octave={false} /> : null}</button>
     <button type="button" onClick={() => onOpen("metronome")} disabled={disabled} title={ready ? "Hold C for the instruments, then switch with the guitar menu" : "Metronome · Guitar menu → Tune & session"}><Glyph name="free" size={ready ? 18 : 15} /><span>Metronome</span></button>
+    <button type="button" onClick={() => onOpen("looper")} disabled={disabled} title="Human-aligned multi-track guitar looper"><Glyph name="loop" size={ready ? 17 : 14} /><span>Looper</span></button>
   </nav>;
 }
 
