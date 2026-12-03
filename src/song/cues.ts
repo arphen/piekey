@@ -1,7 +1,8 @@
 import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
 import { pluckBuffer } from "../audio/pluck";
-import { bassBuffer, clickBuffer, harmonicBuffer, OneShots, padBuffer } from "../audio/samples";
+import { bassBuffer, clickBuffer, harmonicBuffer, OneShots, padBuffer, type PlayOptions } from "../audio/samples";
+import { categoryRoomScale, createBus, speechVolume, type ManagedBus } from "../audio/volume";
 import { mod } from "../musicTheory";
 
 // Small sounds around the exercises: a soft chord under your own-pace playing, a bass note for the
@@ -10,7 +11,14 @@ import { mod } from "../musicTheory";
 
 let shots: OneShots | null = null;
 let pads: OneShots | null = null; // the harmony pad, on its own so one chord can make way for the next
-let out: Tone.Volume | null = null;
+let out: ManagedBus | null = null;
+let previewBus: ManagedBus | null = null;
+
+const cueOpts = (opts: PlayOptions): PlayOptions => {
+  if (!opts.room) return opts;
+  const scaled = opts.room * categoryRoomScale("click");
+  return scaled > 1e-4 ? { ...opts, room: scaled } : { pan: opts.pan };
+};
 
 function ready(): { shots: OneShots; pads: OneShots; out: Tone.Volume; now: number } | null {
   try {
@@ -18,10 +26,30 @@ function ready(): { shots: OneShots; pads: OneShots; out: Tone.Volume; now: numb
     if (Tone.getContext().state !== "running") return null; // only after a click has unlocked audio
     shots ??= new OneShots();
     pads ??= new OneShots();
-    out ??= new Tone.Volume(-10).toDestination();
-    return { shots, pads, out, now: Tone.now() + 0.03 };
+    out ??= createBus("click", -6);
+    return { shots, pads, out: out.node, now: Tone.now() + 0.03 };
   } catch {
     return null;
+  }
+}
+
+/** A warm plucked chord preview so the player can dial in output volume before starting a session. */
+export async function previewSound(): Promise<void> {
+  try {
+    ensureAudio();
+    await Tone.start();
+    shots ??= new OneShots();
+    previewBus ??= createBus("melody", -2);
+    const now = Tone.now() + 0.03;
+    const scale = categoryRoomScale("melody");
+    const notes = [52, 57, 61, 64, 69]; // warm open A-major chord voicing
+    const mid = (notes.length - 1) / 2;
+    notes.forEach((m, i) => {
+      const pan = ((i - mid) / Math.max(1, mid)) * 0.2;
+      shots!.play(pluckBuffer(m), previewBus!.node, now + i * 0.028, 0.56, 1.5, 0.4, scale > 1e-4 ? { pan, room: 0.24 * scale } : { pan });
+    });
+  } catch {
+    /* audio unavailable */
   }
 }
 
@@ -34,19 +62,19 @@ export function padChord(midis: number[]) {
   const mid = (sorted.length - 1) / 2;
   sorted.forEach((m, i) => {
     const pan = sorted.length > 1 ? ((i - mid) / Math.max(1, mid)) * 0.22 : 0;
-    a.pads.play(padBuffer(m), a.out, a.now + 0.05 + i * 0.022, 0.22, undefined, 0.25, { pan, room: 0.32 });
+    a.pads.play(padBuffer(m), a.out, a.now + 0.05 + i * 0.022, 0.22, undefined, 0.25, cueOpts({ pan, room: 0.32 }));
   });
 }
 
 export function bassHint(midi: number) {
   const a = ready();
-  if (a) a.shots.play(bassBuffer(midi), a.out, a.now, 0.62, 1.7, 0.22, { room: 0.1 });
+  if (a) a.shots.play(bassBuffer(midi), a.out, a.now, 0.62, 1.7, 0.22, cueOpts({ room: 0.1 }));
 }
 
 /** The note that is waited for, quietly: for a player who has stopped. */
 export function hintNote(midi: number) {
   const a = ready();
-  if (a) a.shots.play(pluckBuffer(midi), a.out, a.now, 0.5, 1.6, 0.35, { room: 0.28 });
+  if (a) a.shots.play(pluckBuffer(midi), a.out, a.now, 0.5, 1.6, 0.35, cueOpts({ room: 0.28 }));
 }
 
 /** A soft click to be heard `ms` from now (the output's own delay is taken off). False when that is too soon. */
@@ -56,7 +84,7 @@ export function tickIn(ms: number): boolean {
   const ctx = Tone.getContext().rawContext as AudioContext;
   const lead = ms / 1000 - (ctx.outputLatency ?? 0.02);
   if (lead < 0.01) return false;
-  a.shots.play(clickBuffer(false), a.out, ctx.currentTime + lead, 0.52, undefined, 0.04, { room: 0.05 });
+  a.shots.play(clickBuffer(false), a.out, ctx.currentTime + lead, 0.52, undefined, 0.04, cueOpts({ room: 0.05 }));
   return true;
 }
 
@@ -66,20 +94,20 @@ export function chime(good: boolean) {
   const notes = good ? [76, 79, 84] : [64, 60];
   notes.forEach((m, i) => {
     const pan = good ? (i - 1) * 0.18 : (i - 0.5) * 0.12;
-    a.shots.play(harmonicBuffer(m), a.out, a.now + i * 0.095, good ? 0.48 : 0.28, 1.5, 0.4, { pan, room: 0.38 });
+    a.shots.play(harmonicBuffer(m), a.out, a.now + i * 0.095, good ? 0.48 : 0.28, 1.5, 0.4, cueOpts({ pan, room: 0.38 }));
   });
 }
 
 /** Two high notes, barely there: a take that came out clean. */
 export function glint() {
   const a = ready();
-  if (a) [84, 91].forEach((m, i) => a.shots.play(harmonicBuffer(m), a.out, a.now + i * 0.075, 0.24, 1.1, 0.35, { pan: i ? 0.16 : -0.16, room: 0.44 }));
+  if (a) [84, 91].forEach((m, i) => a.shots.play(harmonicBuffer(m), a.out, a.now + i * 0.075, 0.24, 1.1, 0.35, cueOpts({ pan: i ? 0.16 : -0.16, room: 0.44 })));
 }
 
 /** A quiet rising fifth when a clean pass lifts the tempo a notch. */
 export function lift() {
   const a = ready();
-  if (a) [79, 86].forEach((m, i) => a.shots.play(harmonicBuffer(m), a.out, a.now + i * 0.07, 0.24, 1.0, 0.32, { pan: i ? 0.14 : -0.14, room: 0.38 }));
+  if (a) [79, 86].forEach((m, i) => a.shots.play(harmonicBuffer(m), a.out, a.now + i * 0.07, 0.24, 1.0, 0.32, cueOpts({ pan: i ? 0.14 : -0.14, room: 0.38 })));
 }
 
 /**
@@ -99,9 +127,9 @@ export function interlude(tonic: number, minor: boolean): number {
     const mid = (ivs.length - 1) / 2;
     ivs.forEach((iv, i) => {
       const pan = ((i - mid) / Math.max(1, mid)) * 0.18;
-      a.shots.play(pluckBuffer(root + iv), a.out, t + i * step, gain, 3.0, 0.9, { pan, room: 0.34 });
+      a.shots.play(pluckBuffer(root + iv), a.out, t + i * step, gain, 3.0, 0.9, cueOpts({ pan, room: 0.34 }));
     });
-    a.shots.play(padBuffer(root + ivs[0]), a.out, t, 0.16, 2.8, 0.85, { room: 0.36 });
+    a.shots.play(padBuffer(root + ivs[0]), a.out, t, 0.16, 2.8, 0.85, cueOpts({ room: 0.36 }));
     t += ivs.length * step + 0.35;
   };
   strum(home, 0.36);
@@ -118,6 +146,8 @@ export function hush() {
 /** Speaks a card title, chord symbols read the way a musician says them. */
 export function say(text: string) {
   try {
+    const vol = speechVolume();
+    if (vol <= 0) return;
     const synth = window.speechSynthesis;
     if (!synth) return;
     synth.cancel();
@@ -134,7 +164,7 @@ export function say(text: string) {
       .replace(/–/g, " ");
     const u = new SpeechSynthesisUtterance(spoken);
     u.rate = 1.02;
-    u.volume = 0.9;
+    u.volume = vol;
     synth.speak(u);
   } catch {
     // no speech here

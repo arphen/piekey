@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Tone from "tone";
 import { ctxToPerf, fitLatency, loadLatency, saveLatency } from "../audio/latency";
 import { clickBuffer, OneShots } from "../audio/samples";
+import { createBus } from "../audio/volume";
 import { createAttacks } from "../listen/attacks";
 import type { InputApi } from "../listen/useInput";
 import { IDLE_BEAT, type BeatSignal } from "../song/pulse";
@@ -941,7 +942,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       const calibBpm = 92;
       const spb = 60 / calibBpm;
       const rawCtx = Tone.getContext().rawContext as AudioContext;
-      const out = new Tone.Volume(-3).toDestination();
+      const out = createBus("click", -2);
       const shots = new OneShots();
       const t0 = rawCtx.currentTime + 0.35;
       const clickPerfTimes: number[] = [];
@@ -949,7 +950,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       for (let i = 0; i < totalClicks; i++) {
         const at = t0 + i * spb;
         clickPerfTimes.push(ctxToPerf(rawCtx, at));
-        shots.play(clickBuffer(i % 4 === 0), out, at, i % 4 === 0 ? 0.78 : 0.56);
+        shots.play(clickBuffer(i % 4 === 0), out.node, at, i % 4 === 0 ? 0.78 : 0.56);
       }
 
       const heard: number[] = [];

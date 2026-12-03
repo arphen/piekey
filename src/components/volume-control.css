@@ -1,0 +1,465 @@
+/* Output volume trigger, topbar glass popover and shared mix-balance sliders. */
+
+.vol-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.app .shell-end .shell-volume.is-muted {
+  color: var(--ink-faint);
+}
+
+.app .shell-end .shell-volume.is-muted svg {
+  opacity: 0.58;
+}
+
+.app .shell-end .shell-volume.is-boost {
+  color: var(--brass);
+}
+
+.app .shell-end .shell-volume.is-boost svg {
+  color: var(--brass);
+  opacity: 0.95;
+}
+
+.app .shell-end .shell-volume[aria-expanded="true"] {
+  background: rgba(56, 232, 198, 0.12);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.vol-trigger-val {
+  font-variant-numeric: tabular-nums;
+}
+
+.vol-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: min(312px, calc(100vw - 24px));
+  padding: 15px 16px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: linear-gradient(165deg, rgba(6, 18, 34, 0.96), rgba(4, 10, 22, 0.98));
+  backdrop-filter: blur(22px) saturate(1.25);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  box-shadow:
+    0 20px 52px rgba(0, 6, 16, 0.72),
+    0 0 0 1px rgba(112, 232, 186, 0.08) inset;
+  animation: vol-pop-in 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes vol-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vol-popover {
+    animation: none;
+  }
+}
+
+/* ---------- Panel body (shared between topbar popover and Practice Settings drawer) ---------- */
+
+.vol-panel {
+  display: grid;
+  gap: 12px;
+  color: var(--ink);
+}
+
+.vol-panel.is-compact {
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(4, 12, 24, 0.62);
+}
+
+.vol-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vol-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.vol-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vol-panel .vol-chip,
+.vol-panel .vol-mute,
+.vol-panel .vol-preset {
+  transform: none;
+  filter: none;
+}
+
+.vol-panel .vol-chip {
+  min-height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(56, 232, 198, 0.06);
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s, border-color 0.16s, box-shadow 0.16s;
+}
+
+.vol-panel .vol-chip:hover:not(:disabled) {
+  background: rgba(90, 232, 107, 0.14);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.vol-panel .vol-chip.is-testing {
+  background: rgba(90, 232, 107, 0.22);
+  border-color: rgba(155, 255, 107, 0.6);
+  color: var(--algae-bright);
+  box-shadow: 0 0 12px rgba(90, 232, 107, 0.35);
+}
+
+.vol-panel .vol-chip:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+/* ---------- Master fader row ---------- */
+
+.vol-master {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 48px;
+  align-items: center;
+  gap: 10px;
+}
+
+.vol-panel .vol-mute {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(56, 232, 198, 0.07);
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s, border-color 0.16s;
+}
+
+.vol-panel .vol-mute:hover {
+  background: rgba(56, 232, 198, 0.15);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.vol-panel .vol-mute.is-on {
+  background: rgba(255, 110, 110, 0.12);
+  border-color: rgba(255, 130, 130, 0.34);
+  color: #ff9c9c;
+}
+
+.vol-panel.is-boost .vol-mute:not(.is-on) {
+  border-color: rgba(228, 193, 106, 0.4);
+  color: var(--brass);
+}
+
+.vol-readout {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.vol-readout.is-boost {
+  color: var(--brass);
+}
+
+.vol-panel.is-muted .vol-readout {
+  color: var(--ink-faint);
+  font-size: 11.5px;
+}
+
+/* ---------- Custom luminous track + unity notch ---------- */
+
+.vol-track-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 24px;
+}
+
+.vol-track-wrap::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 5px;
+  border-radius: 999px;
+  transform: translateY(-50%);
+  background: rgba(112, 214, 198, 0.14);
+  pointer-events: none;
+}
+
+.vol-track-wrap::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: var(--vol-fill, 50%);
+  top: 50%;
+  height: 5px;
+  border-radius: 999px;
+  transform: translateY(-50%);
+  background: linear-gradient(90deg, var(--algae-cyan), var(--algae));
+  box-shadow: 0 0 10px rgba(90, 232, 107, 0.35);
+  pointer-events: none;
+}
+
+.vol-panel.is-boost .vol-track-wrap.is-master::after,
+.vol-track-wrap.is-bal.is-boost::after {
+  background: linear-gradient(90deg, var(--algae-cyan) 0%, var(--algae) 52%, var(--brass) 100%);
+  box-shadow: 0 0 12px rgba(228, 193, 106, 0.42);
+}
+
+.vol-panel.is-muted .vol-track-wrap.is-master::after {
+  opacity: 0.22;
+  box-shadow: none;
+}
+
+.vol-unity {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2px;
+  height: 11px;
+  border-radius: 2px;
+  transform: translate(-50%, -50%);
+  background: rgba(233, 246, 242, 0.42);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.vol-unity.is-bal {
+  left: 66.6667%;
+  height: 9px;
+  opacity: 0.7;
+}
+
+.vol-range {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.vol-range:focus-visible {
+  outline: 2px solid var(--algae);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.vol-range::-webkit-slider-runnable-track {
+  height: 5px;
+  background: transparent;
+}
+
+.vol-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  margin-top: -5px;
+  border-radius: 50%;
+  border: 2px solid #04101f;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px rgba(112, 232, 186, 0.55), 0 2px 8px rgba(0, 0, 0, 0.55);
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.vol-range:hover::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.vol-panel.is-boost .is-master .vol-range::-webkit-slider-thumb,
+.is-bal.is-boost .vol-range::-webkit-slider-thumb {
+  background: var(--brass);
+  box-shadow: 0 0 0 1px rgba(228, 193, 106, 0.7), 0 2px 10px rgba(0, 0, 0, 0.6);
+}
+
+.vol-range::-moz-range-track {
+  height: 5px;
+  background: transparent;
+}
+
+.vol-range::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid #04101f;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px rgba(112, 232, 186, 0.55), 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+
+.vol-panel.is-boost .is-master .vol-range::-moz-range-thumb,
+.is-bal.is-boost .vol-range::-moz-range-thumb {
+  background: var(--brass);
+}
+
+/* ---------- Master presets ---------- */
+
+.vol-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.vol-panel .vol-preset {
+  min-height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(4, 12, 24, 0.72);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s, border-color 0.16s;
+}
+
+.vol-panel .vol-preset:hover {
+  background: rgba(56, 232, 198, 0.1);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.vol-panel .vol-preset.is-on {
+  background: rgba(86, 232, 112, 0.2);
+  border-color: rgba(86, 232, 112, 0.5);
+  color: var(--algae-bright);
+}
+
+.vol-panel .vol-preset.is-boost.is-on {
+  background: rgba(228, 193, 106, 0.18);
+  border-color: rgba(228, 193, 106, 0.55);
+  color: var(--brass);
+}
+
+.vol-caption {
+  margin: -4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-faint);
+}
+
+.vol-caption.is-boost {
+  color: rgba(228, 193, 106, 0.86);
+}
+
+/* ---------- Category balance sliders ---------- */
+
+.vol-section {
+  display: grid;
+  gap: 8px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+
+.vol-subhead {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.vol-balances {
+  display: grid;
+  gap: 6px;
+}
+
+.vol-bal-row {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) 38px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.vol-bal-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vol-bal-val {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.vol-bal-val.is-zero {
+  color: var(--ink-faint);
+}
+
+.vol-bal-val.is-boost {
+  color: var(--brass);
+}
+
+/* ---------- Output device selector inside popover ---------- */
+
+.vol-device {
+  display: grid;
+  gap: 6px;
+}
+
+.vol-device select {
+  appearance: none;
+  width: 100%;
+  padding: 7px 30px 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  background:
+    linear-gradient(45deg, transparent 50%, var(--ink-soft) 50%) right 14px center / 5px 5px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--ink-soft) 50%) right 9px center / 5px 5px no-repeat,
+    rgba(5, 14, 28, 0.88);
+}
+
+.vol-device select:focus-visible {
+  outline: 2px solid var(--algae);
+  outline-offset: 2px;
+}

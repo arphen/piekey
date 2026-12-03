@@ -20,6 +20,7 @@ import { PlatformStatus } from "./platform/PlatformStatus";
 import { Glyph, type UtilityGlyphName } from "./components/Glyph";
 import { AbyssalWater, type WaterScene } from "./components/AbyssalWater";
 import { DeviceSync } from "./components/DeviceSync";
+import { VolumeControl } from "./components/VolumeControl";
 import { openPractice, type RoomHandle, type RoomRequest, type RoomSurface } from "./components/SongCoach";
 import { PracticeRoom, type RoomLaunch } from "./components/PracticeRoom";
 import type { GlyphName, TutorTargetTab } from "./overview/modes";
@@ -516,6 +517,7 @@ export default function App() {
               </button>
             </nav>
             <div className="shell-end">
+              <VolumeControl />
               <button type="button" className="device-sync-trigger shell-settings" onClick={openSettings} aria-label="Practice settings" title="Practice settings"><Glyph name="gear" size={20} /><span>Settings</span></button>
               <DeviceSync open={devicesOpen} onOpenChange={changeDevices} onUpdated={refreshState} />
             </div>

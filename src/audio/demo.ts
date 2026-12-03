@@ -5,6 +5,7 @@ import { compVoicing } from "./backing";
 import { ensureAudio } from "./context";
 import { attachRoomBus } from "./room";
 import { bassBuffer, keysBuffer, OneShots, rideBuffer } from "./samples";
+import { createBus, type ManagedBus } from "./volume";
 
 // One-shot "warm horn over a studio trio" for legend demos. Runs on raw context time, not the
 // Transport, so it never disturbs the practice player's schedule.
@@ -14,7 +15,8 @@ export const DEMO_BPM = 112;
 interface DemoEngine {
   horn: Tone.MonoSynth;
   shots: OneShots;
-  out: Tone.Volume;
+  bandBus: ManagedBus;
+  melodyBus: ManagedBus;
   nodes: Tone.ToneAudioNode[];
   detachRoom(): void;
 }
@@ -23,9 +25,11 @@ let engine: DemoEngine | null = null;
 
 function getEngine(): DemoEngine {
   if (engine) return engine;
-  const out = new Tone.Volume(-5).toDestination();
-  const detachRoom = attachRoomBus(out, 0.24);
-  const vibrato = new Tone.Vibrato({ frequency: 5.0, depth: 0.042 }).connect(out);
+  const bandBus = createBus("band", -3);
+  const melodyBus = createBus("melody", -3);
+  const detachBandRoom = attachRoomBus(bandBus.node, 0.24);
+  const detachMelodyRoom = attachRoomBus(melodyBus.node, 0.24);
+  const vibrato = new Tone.Vibrato({ frequency: 5.0, depth: 0.042 }).connect(melodyBus.node);
   const formant = new Tone.Filter({ frequency: 1250, type: "peaking", Q: 1.4, gain: 3.5 }).connect(vibrato);
   const warmth = new Tone.Filter({ frequency: 2150, type: "lowpass", rolloff: -24 }).connect(formant);
   const horn = new Tone.MonoSynth({
@@ -37,7 +41,17 @@ function getEngine(): DemoEngine {
     volume: -11,
   }).connect(warmth);
   const shots = new OneShots();
-  engine = { horn, shots, out, nodes: [horn, warmth, formant, vibrato, out], detachRoom };
+  engine = {
+    horn,
+    shots,
+    bandBus,
+    melodyBus,
+    nodes: [horn, warmth, formant, vibrato],
+    detachRoom: () => {
+      detachBandRoom();
+      detachMelodyRoom();
+    },
+  };
   return engine;
 }
 
@@ -72,17 +86,17 @@ export async function playDemo(demo: LegendDemo, key: KeyInfo): Promise<DemoPlay
     const base = bar * 4;
     const voicing = compVoicing(chord, key);
     voicing.forEach((m, idx) => {
-      e.shots.play(keysBuffer(m), e.out, at(base) + idx * 0.014, 0.24, spb * 0.85, 0.24);
-      e.shots.play(keysBuffer(m), e.out, at(base + 1.5) + idx * 0.012, 0.19, spb * 0.48, 0.22);
+      e.shots.play(keysBuffer(m), e.bandBus.node, at(base) + idx * 0.014, 0.24, spb * 0.85, 0.24);
+      e.shots.play(keysBuffer(m), e.bandBus.node, at(base + 1.5) + idx * 0.012, 0.19, spb * 0.48, 0.22);
     });
     const bassPcs = [chord.rootPc, chord.chordTones[2] ?? chord.rootPc, chord.guideTones[0], chord.rootPc];
     bassPcs.forEach((pc, k) => {
       const m = 36 + ((pc - 36) % 12 + 12) % 12;
-      e.shots.play(bassBuffer(m), e.out, at(base + k), k === 0 ? 0.62 : 0.48, spb * 0.88, 0.14);
+      e.shots.play(bassBuffer(m), e.bandBus.node, at(base + k), k === 0 ? 0.62 : 0.48, spb * 0.88, 0.14);
     });
     for (let k = 0; k < 4; k++) {
-      e.shots.play(rideBuffer(), e.out, at(base + k), k % 2 ? 0.34 : 0.26, undefined, 0.08, { pan: 0.2 });
-      if (k % 2) e.shots.play(rideBuffer(), e.out, at(base + k + 0.5), 0.18, undefined, 0.08, { pan: 0.22 });
+      e.shots.play(rideBuffer(), e.bandBus.node, at(base + k), k % 2 ? 0.34 : 0.26, undefined, 0.08, { pan: 0.2 });
+      if (k % 2) e.shots.play(rideBuffer(), e.bandBus.node, at(base + k + 0.5), 0.18, undefined, 0.08, { pan: 0.22 });
     }
   });
 
@@ -99,7 +113,8 @@ export async function playDemo(demo: LegendDemo, key: KeyInfo): Promise<DemoPlay
       // Scheduled notes live on this engine's nodes: fade out and throw the engine away.
       if (engine === e) engine = null;
       e.shots.stopAll(0.04);
-      e.out.volume.rampTo(-60, 0.06);
+      e.bandBus.dispose(0.06);
+      e.melodyBus.dispose(0.06);
       window.setTimeout(() => {
         e.detachRoom();
         for (const n of e.nodes) {

@@ -2,6 +2,7 @@ import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
 import { pluckBuffer } from "../audio/pluck";
 import { bassBuffer, keysBuffer, OneShots } from "../audio/samples";
+import { categoryRoomScale, createBus } from "../audio/volume";
 import { voiceProgression, type Voicing } from "./theory";
 
 export type Instrument = "keys" | "guitar";
@@ -50,8 +51,12 @@ export function totalDuration(events: PlayEvent[]): number {
 }
 
 class Voices {
-  out = new Tone.Volume(-4).toDestination();
+  bus = createBus("band", -2);
   shots = new OneShots();
+
+  get out() {
+    return this.bus.node;
+  }
 
   prepare(events: PlayEvent[], instrument: Instrument) {
     for (const e of events) {
@@ -68,9 +73,10 @@ class Voices {
 
   strum(notes: number[], time: number, spread: number, vel: number, dur: number) {
     const mid = (notes.length - 1) / 2;
+    const room = 0.26 * categoryRoomScale("band");
     notes.forEach((m, i) => {
       const pan = notes.length > 1 ? ((i - mid) / Math.max(1, mid)) * 0.16 : 0;
-      this.shots.play(pluckBuffer(m), this.out, time + i * spread, vel, dur, 0.28, { pan, room: 0.26 });
+      this.shots.play(pluckBuffer(m), this.out, time + i * spread, vel, dur, 0.28, room > 1e-4 ? { pan, room } : { pan });
     });
   }
 
@@ -80,7 +86,7 @@ class Voices {
 
   dispose() {
     this.shots.stopAll(0.02);
-    this.out.dispose();
+    this.bus.dispose();
   }
 }
 
@@ -142,13 +148,14 @@ export class EarEngine {
 
   private sound(v: Voices, e: PlayEvent, time: number) {
     const hold = Math.max(0.24, e.dur - 0.05);
-    v.shots.play(bassBuffer(e.voicing.bass), v.out, time, 0.72, hold, 0.16, { room: 0.08 });
+    const scale = categoryRoomScale("band");
+    v.shots.play(bassBuffer(e.voicing.bass), v.out, time, 0.72, hold, 0.16, scale > 1e-4 ? { room: 0.08 * scale } : undefined);
     if (e.bassOnly) return;
     if (this.instrument === "keys") {
       const mid = (e.voicing.upper.length - 1) / 2;
       e.voicing.upper.forEach((m, k) => {
         const pan = e.voicing.upper.length > 1 ? ((k - mid) / Math.max(1, mid)) * 0.18 : 0;
-        v.shots.play(keysBuffer(m), v.out, time + k * 0.014, 0.34, hold, 0.28, { pan, room: 0.28 });
+        v.shots.play(keysBuffer(m), v.out, time + k * 0.014, 0.34, hold, 0.28, scale > 1e-4 ? { pan, room: 0.28 * scale } : { pan });
       });
     } else {
       // down-strum on the chord, a lighter up-strum halfway through longer chords

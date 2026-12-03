@@ -61,6 +61,7 @@ import { PoolRoom, usePoolCalm, usePoolEmit } from "../pool/PoolRoom";
 import { ROOM_MODES, useRoomRender, type RoomMode } from "../pool/mode";
 import { MAX_NAV_SILENCE_S, MIN_NAV_SILENCE_S, useNavSilence } from "../nav/silence";
 import { Glyph } from "./Glyph";
+import { VolumePanel } from "./VolumeControl";
 import "../song/song.css";
 import "../song/coach-flow.css";
 
@@ -3195,6 +3196,7 @@ function Drawer({
           ) : (
             <p className="ss-note">The app's sound follows the system's output: this browser can't send it elsewhere (Chrome and Edge can).</p>
           )}
+          <VolumePanel compact />
           <div className="ss-row">
             <span title="Require silence before shell guitar navigation (D♯5) can arm">Nav after silence</span>
             <span className="ss-stepper">

@@ -18,7 +18,7 @@ interface Engine {
   dispose(): void;
 }
 
-const MIX_OFFSET: Record<keyof Mix, number> = { click: -6, bass: -4, comp: -12, drums: -14 };
+const MIX_OFFSET: Record<keyof Mix, number> = { click: -4, bass: -2, comp: -10, drums: -12 };
 
 // Every instrument is a pre-rendered buffer (see samples.ts): between notes the audio graph is
 // just these five volume buses, so a looping backing costs almost nothing when it's quiet.
@@ -29,7 +29,7 @@ function createEngine(mix: Mix): Engine {
     comp: new Tone.Volume(db(mix.comp, MIX_OFFSET.comp)).toDestination(),
     drums: new Tone.Volume(db(mix.drums, MIX_OFFSET.drums)).toDestination(),
   };
-  const pluckVol = new Tone.Volume(-8).toDestination();
+  const pluckVol = new Tone.Volume(-6).toDestination();
   const shots = new OneShots();
   const detaches = [
     attachRoomBus(vol.comp, 0.26),

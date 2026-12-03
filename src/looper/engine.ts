@@ -3,6 +3,7 @@ import { ensureAudio } from "../audio/context";
 import { inputLag, nativeContext, heardTime } from "../audio/latency";
 import { roomSend } from "../audio/room";
 import { clickBuffer, hatBuffer, kickBuffer, OneShots, rideBuffer } from "../audio/samples";
+import { categoryRoomScale, createBus, type ManagedBus } from "../audio/volume";
 import { encodeWavStereo } from "./dsp";
 import { TONE_PRESETS, type GrooveStyle, type LayerTone } from "./presets";
 
@@ -113,7 +114,7 @@ export class LooperAudioEngine {
   private rawCtx: AudioContext | null = null;
   private nativeCtx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
-  private grooveOut: Tone.Volume | null = null;
+  private grooveBus: ManagedBus | null = null;
   private shots = new OneShots();
 
   // Capture graph (runs on nativeCtx so AudioWorklet and MediaStreamSource share the exact hardware clock).
@@ -169,8 +170,8 @@ export class LooperAudioEngine {
       Tone.connect(g, Tone.getDestination());
       this.masterGain = g;
     }
-    if (!this.grooveOut) {
-      this.grooveOut = new Tone.Volume(-4).toDestination();
+    if (!this.grooveBus) {
+      this.grooveBus = createBus("band", -2);
     }
     return raw.sampleRate;
   }
@@ -680,9 +681,9 @@ export class LooperAudioEngine {
     this.clearLayers();
     this.detachInputStream();
     try { this.masterGain?.disconnect(); } catch { /* ignore */ }
-    try { this.grooveOut?.dispose(); } catch { /* ignore */ }
+    this.grooveBus?.dispose();
     this.masterGain = null;
-    this.grooveOut = null;
+    this.grooveBus = null;
   }
 
   private applyToneStrip(ch: LayerChannel): void {
@@ -805,7 +806,7 @@ export class LooperAudioEngine {
   private startGrooveScheduler(): void {
     this.stopGrooveScheduler();
     const raw = this.rawCtx;
-    if (!raw || !this.grooveOut) return;
+    if (!raw || !this.grooveBus) return;
 
     // Step resolution = eighth notes (2 steps per beat) so drums/swing feel alive.
     const spb = 60 / this.bpm;
@@ -819,7 +820,13 @@ export class LooperAudioEngine {
     this.nextScheduledStep = Math.max(startIndex, startIndex + Math.max(0, elapsedSteps));
 
     const schedule = () => {
-      if (!this.transportPlaying || !this.rawCtx || !this.grooveOut) return;
+      if (!this.transportPlaying || !this.rawCtx || !this.grooveBus) return;
+      const grooveOut = this.grooveBus.node;
+      const roomScale = categoryRoomScale("band");
+      const grooveRoom = (room: number, pan?: number) => {
+        const scaled = room * roomScale;
+        return scaled > 1e-4 ? (pan !== undefined ? { pan, room: scaled } : { room: scaled }) : pan !== undefined ? { pan } : undefined;
+      };
       const horizon = this.rawCtx.currentTime + 0.22;
       const curSpb = 60 / this.bpm;
       const curStepS = curSpb / 2;
@@ -846,7 +853,7 @@ export class LooperAudioEngine {
         if (counting) {
           if (!isOffbeat) {
             const accent = beatInBar === 0;
-            this.shots.play(clickBuffer(accent), this.grooveOut, t, accent ? 0.72 : 0.48, undefined, 0.03, { room: 0.06 });
+            this.shots.play(clickBuffer(accent), grooveOut, t, accent ? 0.72 : 0.48, undefined, 0.03, grooveRoom(0.06));
           }
           continue;
         }
@@ -857,30 +864,30 @@ export class LooperAudioEngine {
         if (this.grooveStyle === "click") {
           if (!isOffbeat) {
             const accent = beatInBar === 0;
-            this.shots.play(clickBuffer(accent), this.grooveOut, t, (accent ? 0.65 : 0.4) * g, undefined, 0.03, { room: 0.05 });
+            this.shots.play(clickBuffer(accent), grooveOut, t, (accent ? 0.65 : 0.4) * g, undefined, 0.03, grooveRoom(0.05));
           }
         } else if (this.grooveStyle === "drums") {
           if (!isOffbeat) {
             if (beatInBar === 0 || (this.beatsPerBar >= 4 && beatInBar === 2)) {
-              this.shots.play(kickBuffer(), this.grooveOut, t, (beatInBar === 0 ? 0.78 : 0.56) * g, undefined, 0.06, { room: 0.05 });
+              this.shots.play(kickBuffer(), grooveOut, t, (beatInBar === 0 ? 0.78 : 0.56) * g, undefined, 0.06, grooveRoom(0.05));
             }
             const hatAccent = beatInBar === 1 || beatInBar === 3;
-            this.shots.play(hatBuffer(), this.grooveOut, t, (hatAccent ? 0.44 : 0.28) * g, undefined, 0.04, { pan: -0.16, room: 0.14 });
+            this.shots.play(hatBuffer(), grooveOut, t, (hatAccent ? 0.44 : 0.28) * g, undefined, 0.04, grooveRoom(0.14, -0.16));
           } else {
-            this.shots.play(hatBuffer(), this.grooveOut, t, 0.2 * g, undefined, 0.03, { pan: -0.16, room: 0.14 });
+            this.shots.play(hatBuffer(), grooveOut, t, 0.2 * g, undefined, 0.03, grooveRoom(0.14, -0.16));
           }
         } else if (this.grooveStyle === "swing") {
           if (!isOffbeat) {
-            this.shots.play(rideBuffer(), this.grooveOut, t, (beatInBar === 0 ? 0.52 : 0.36) * g, undefined, 0.08, { pan: 0.18, room: 0.18 });
+            this.shots.play(rideBuffer(), grooveOut, t, (beatInBar === 0 ? 0.52 : 0.36) * g, undefined, 0.08, grooveRoom(0.18, 0.18));
             if (beatInBar === 0) {
-              this.shots.play(kickBuffer(), this.grooveOut, t, 0.5 * g, undefined, 0.06, { room: 0.05 });
+              this.shots.play(kickBuffer(), grooveOut, t, 0.5 * g, undefined, 0.06, grooveRoom(0.05));
             }
             if (beatInBar === 1 || beatInBar === 3) {
-              this.shots.play(hatBuffer(), this.grooveOut, t, 0.36 * g, undefined, 0.04, { pan: -0.2, room: 0.12 });
+              this.shots.play(hatBuffer(), grooveOut, t, 0.36 * g, undefined, 0.04, grooveRoom(0.12, -0.2));
             }
           } else if (beatInBar === 1 || beatInBar === 3) {
             // Classic jazz skip note on the "a" of 2 and 4.
-            this.shots.play(rideBuffer(), this.grooveOut, t, 0.26 * g, undefined, 0.06, { pan: 0.18, room: 0.18 });
+            this.shots.play(rideBuffer(), grooveOut, t, 0.26 * g, undefined, 0.06, grooveRoom(0.18, 0.18));
           }
         }
       }

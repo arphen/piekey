@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { GlyphName } from "../overview/modes";
 
-export type UtilityGlyphName = "home" | "play" | "library" | "curriculum" | "record" | "loop" | "arrow" | "clock" | "check" | "devices" | "sync" | "close" | "copy" | "plus" | "download" | "progress" | "tools" | "gear" | "search" | "spark";
+export type UtilityGlyphName = "home" | "play" | "library" | "curriculum" | "record" | "loop" | "arrow" | "clock" | "check" | "devices" | "sync" | "close" | "copy" | "plus" | "download" | "progress" | "tools" | "gear" | "search" | "spark" | "volume" | "volumeLow" | "volumeMute";
 
 const PATHS: Record<GlyphName | UtilityGlyphName, ReactNode> = {
   home: <><path d="m3 11 9-7 9 7" /><path d="M5 10v10h5v-6h4v6h5V10" /></>,
@@ -24,6 +24,9 @@ const PATHS: Record<GlyphName | UtilityGlyphName, ReactNode> = {
   gear: <><circle cx="12" cy="12" r="3.2" /><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.9 1.9M16.6 16.6l1.9 1.9M18.5 5.5l-1.9 1.9M7.4 16.6l-1.9 1.9" /></>,
   search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></>,
   spark: <path d="M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z" />,
+  volume: <><path d="M11 5 6 9H3v6h3l5 4z" /><path d="M15.2 9.2a4.2 4.2 0 0 1 0 5.6M18 6.5a8 8 0 0 1 0 11" /></>,
+  volumeLow: <><path d="M11 5 6 9H3v6h3l5 4z" /><path d="M15.2 9.2a4.2 4.2 0 0 1 0 5.6" /></>,
+  volumeMute: <><path d="M11 5 6 9H3v6h3l5 4z" /><path d="m16 9.5 5 5M21 9.5l-5 5" /></>,
   melody: (
     <>
       <path d="M9 18V6l9-2v12" />
