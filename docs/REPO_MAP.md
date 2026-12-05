@@ -205,7 +205,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/usePlayer.ts` — `usePlayer:57`
 - `src/audio/useTakePlayback.ts` — `useTakePlayback:23`
 - `src/audio/volume.ts` — `AudioCategory:15`, `AudioVolumeState:17`, `VOLUME_STORAGE_KEY:30`, `MIN_MASTER:31`, `MAX_MASTER:32`, `MIN_CATEGORY:33`, `MAX_CATEGORY:34`, `BASE_MAKEUP_DB:35`, `MASTER_PRESETS:36`, `DEFAULT_AUDIO_VOLUME:38`, `parseAudioVolume:52`, `masterGainDb:70`, `categoryOffsetDb:78`, `categoryRoomScale:86`, `speechVolume:93`, `isDefaultAudioVolume:101` (+10 more)
-- `src/components/AbyssalWater.tsx` — `WaterScene:34`, `WaterDrive:46`, `setWaterLabOverride:76`, `publishPoolPace:82`, `setLivingPoolActive:87`, `publishWaterDrive:97`, `wakeWaterDrive:108`, `hasLiveAbyssalWater:113`, `useLiveAbyssalWater:123`, `AbyssalWater:805`
+- `src/components/AbyssalWater.tsx` — `WaterScene:34`, `WaterDrive:46`, `setWaterLabOverride:76`, `publishPoolPace:82`, `setLivingPoolActive:87`, `publishWaterDrive:97`, `wakeWaterDrive:108`, `hasLiveAbyssalWater:113`, `useLiveAbyssalWater:123`, `AbyssalWater:804`
 - `src/components/Calibrate.tsx` — `Calibrate:35`
 - `src/components/CampfireView.tsx` — `CampfireView:21`
 - `src/components/ChordBox.tsx` — `ChordBox:15`

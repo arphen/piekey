@@ -237,6 +237,8 @@ const FRAGMENT = `
 precision highp float;
 uniform vec2 resolution;
 uniform float time;
+uniform float flowPhase;
+uniform float contourPhase;
 uniform float panX;
 uniform float panVel;
 uniform float scrollY;
@@ -275,7 +277,6 @@ uniform float hasSwells;
 uniform float hasWounds;
 uniform float stageMix;        // 0 = legacy look, 1 = OKLCH stage/intensity look
 uniform float stageIntensity;  // 0..1 player edge + groove
-uniform float stageMotion;     // fluid drift / contour / vein-crawl speed multiplier
 uniform float stageRelief;     // 3D relief parallax & micro-octave depth multiplier
 uniform float stageHueSpread;  // spatial hue gradient across the flow surface
 uniform vec3 stageAbyss;       // OKLCH-resolved deep shadow water anchor
@@ -361,7 +362,7 @@ vec3 sampleCell(vec2 P, vec2 v, float depth, float t) {
   vec2 h = hash22(v + vec2(17.3, 31.7));
   float spinDir = h.y > 0.5 ? 1.0 : -1.0;
   float cellPhase = h.x * 6.2831853 + h.y * 3.1415926;
-  float ang = h.x * 6.2831853 + spinDir * sin(t * 0.11 + cellPhase) * (0.02 + 0.085 * depth);
+  float ang = h.x * 6.2831853 + spinDir * sin(t * 0.065 + cellPhase) * (0.012 + 0.036 * depth);
   float cs = cos(ang);
   float sn = sin(ang);
   vec2 dr = vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs);
@@ -408,24 +409,24 @@ vec3 sampleLagoon(
 
   vec3 h = vec3(algaeHeight(cA), algaeHeight(cB), algaeHeight(cC));
 
-  // Contour-harmonic height emergence: elevation bands of the 3 overlapping photographs take turns
-  // rising organically through crevices and submerging back on a slow breathing cycle.
-  float contourFreq = 7.5 + 5.0 * depth;
-  vec3 hMod = h + (0.028 + 0.095 * depth) * sin(h * contourFreq - cPhase);
+  // Contour-harmonic height emergence: fixed spatial frequency + monotonically integrated cPhase
+  // so elevation bands glide continuously and never reverse or snap between overlapping photos.
+  float contourFreq = 8.0;
+  vec3 hMod = h + (0.024 + 0.055 * depth) * sin(h * contourFreq - cPhase);
   vec3 cellSeeds = vec3(
     hash12(vA + vec2(5.1, 9.7)),
     hash12(vB + vec2(5.1, 9.7)),
     hash12(vC + vec2(5.1, 9.7))
   ) * 6.2831853;
-  vec3 cellOsc = sin(vec3(t * 0.18) + cellSeeds);
+  vec3 cellOsc = sin(vec3(t * 0.11) + cellSeeds);
 
   vec3 fade = smoothstep(0.02, 0.26, w);
-  float hGain = 0.22 + 0.15 * depth;
+  float hGain = 0.20 + 0.12 * depth;
   vec3 score = w
     + hGain * hMod * smoothstep(0.05, 0.34, w)
-    + (0.022 + 0.075 * depth) * cellOsc * smoothstep(0.06, 0.36, w);
+    + (0.016 + 0.042 * depth) * cellOsc * smoothstep(0.06, 0.36, w);
   float top = max(score.x, max(score.y, score.z));
-  float sharp = 10.5 + 7.5 * depth;
+  float sharp = 8.5 + 3.5 * depth;
   vec3 bw = exp((score - top) * sharp) * fade;
   float sum = bw.x + bw.y + bw.z;
   bw = sum > 1e-5 ? bw / sum : w;
@@ -573,25 +574,24 @@ void main() {
   // Calm center keeps scores/dials flatter and crisp; mistakes locally flatten 3D relief back to still 2D.
   float reliefMask = mix(1.0 - calmCenter * (0.52 - zone * 0.22), 1.0, rim) * (1.0 - woundMask * 0.85);
 
-  // Unified texture-modulation depth axis: gentle tactile 3D breath at rest, deepening into full
-  // self-flowing relief, recursive detail unfolding, and contour shimmer as musical groove builds.
+  // Separate smooth topography depth (never yanked by per-beat sway) from luminous light breathing.
   float grooveAxis = bloom * 0.58 + zone * 0.44 + playEnergy * bloom * 0.10;
   float edgeBoost = stageMix * stageIntensity * 0.34;
-  float beatBreath = sway * (0.15 + 0.20 * bloom + 0.14 * downbeat + stageMix * stageIntensity * 0.12);
-  float localDepth = ptrNear * 0.42 + burstLocal * 0.35 + noteNear * (0.26 + 0.28 * bloom) + swellLocal * 0.24 + healLocal * 0.32;
+  float beatBreath = sway * (0.10 + 0.14 * bloom + 0.10 * downbeat + stageMix * stageIntensity * 0.08);
+  float localDepth = ptrNear * 0.36 + burstLocal * 0.30 + noteNear * (0.20 + 0.22 * bloom) + swellLocal * 0.22 + healLocal * 0.28;
   float reliefScale = mix(1.0, stageRelief, stageMix);
+  float geoDepth = clamp((0.16 + grooveAxis + edgeBoost + localDepth) * alive * reliefMask * mix(1.0, 0.88 + 0.22 * stageRelief, stageMix), 0.0, 1.0);
   float depth = clamp((0.18 + grooveAxis + edgeBoost + beatBreath + localDepth) * alive * reliefMask * reliefScale, 0.0, 1.0);
 
-  // Smooth low-frequency ambient curl (accelerated cleanly by stageMotion at high intensity / push).
-  float motionMul = mix(1.0, stageMotion, stageMix);
+  // Smooth low-frequency ambient curl driven by monotonically integrated flowPhase (never t * varyingSpeed).
   vec2 q = p * 1.25 + drift * 0.45;
-  float f0 = fbm(q + vec2(t * 0.014 * motionMul, -t * 0.011 * motionMul));
-  float fx = fbm(q + vec2(0.06 + t * 0.014 * motionMul, -t * 0.011 * motionMul));
-  float fy = fbm(q + vec2(t * 0.014 * motionMul, 0.06 - t * 0.011 * motionMul));
-  vec2 curl = vec2(fy - f0, -(fx - f0)) * (0.24 + agitation * 0.14 + bloom * 0.16 + stageMix * stageIntensity * 0.18);
+  float f0 = fbm(q + vec2(flowPhase * 0.014, -flowPhase * 0.011));
+  float fx = fbm(q + vec2(0.06 + flowPhase * 0.014, -flowPhase * 0.011));
+  float fy = fbm(q + vec2(flowPhase * 0.014, 0.06 - flowPhase * 0.011));
+  vec2 curl = vec2(fy - f0, -(fx - f0)) * (0.22 + agitation * 0.12 + bloom * 0.14 + stageMix * stageIntensity * 0.12);
 
-  vec2 coord = p + drift + swirl * 0.26 + curl * (0.12 + stageMix * stageIntensity * 0.05);
-  float cPhase = t * (0.36 + 0.34 * bloom + 0.26 * zone) * motionMul + sway * 0.55 - noteHue * 2.2;
+  vec2 coord = p + drift + swirl * 0.26 + curl * (0.11 + stageMix * stageIntensity * 0.04);
+  float cPhase = contourPhase;
 
   vec3 raw = abyssColor;
   vec2 grad = vec2(0.0);
@@ -601,35 +601,34 @@ void main() {
   if (hasTex > 0.5) {
     // Pass 1: Read smooth macro algae topography & tangent field (zero grain noise -> zero frost).
     vec2 grad0;
-    sampleLagoon(coord, 1.05, depth, cPhase, t, true, hMacro, grad0);
+    sampleLagoon(coord, 1.05, geoDepth, cPhase, t, true, hMacro, grad0);
     vec2 tangent = vec2(-grad0.y, grad0.x);
     vec2 flowDir = tangent / (length(tangent) + 1.1);
 
-    // Pass 2: Smooth macro 3D relief parallax + self-driven harmonic vein crawl along ribbon curves.
-    vec2 viewTilt = vec2(sin(t * 0.23 + p.y * 0.65), cos(t * 0.18 - p.x * 0.65)) * (0.65 + 0.35 * depth);
-    viewTilt += vec2(cos(t * 0.62), sin(t * 0.62)) * sway * 0.48;
+    // Pass 2: Unhurried 3D relief parallax + gentle vein flow (no per-beat geometry twisting).
+    vec2 viewTilt = vec2(sin(t * 0.14 + p.y * 0.55), cos(t * 0.11 - p.x * 0.55)) * (0.55 + 0.30 * geoDepth);
     if (hasWakes > 0.5 && ptrNear > 0.01) {
-      viewTilt += clamp((wake0 - p) * 2.4, vec2(-1.0), vec2(1.0)) * ptrNear * 0.95;
+      viewTilt += clamp((wake0 - p) * 2.0, vec2(-1.0), vec2(1.0)) * ptrNear * 0.75;
     }
-    vec2 parallax = (hMacro - 0.34) * viewTilt * (0.011 + 0.036 * depth) * mix(1.0, 0.85 + 0.30 * stageRelief, stageMix);
-    float crawlWave = 0.58 * sin(t * 0.36 * motionMul + hMacro * 4.5 + f0 * 2.2) + 0.42 * sin(t * 0.21 * motionMul - hMacro * 3.0 + p.x * 0.9);
-    vec2 veinCrawl = flowDir * (0.006 + 0.028 * depth) * mix(1.0, 0.8 + 0.35 * stageMotion, stageMix) * crawlWave;
+    vec2 parallax = (hMacro - 0.34) * viewTilt * (0.008 + 0.022 * geoDepth) * mix(1.0, 0.88 + 0.20 * stageRelief, stageMix);
+    float crawlWave = 0.58 * sin(flowPhase * 0.22 + hMacro * 3.6 + f0 * 1.8) + 0.42 * sin(flowPhase * 0.13 - hMacro * 2.4 + p.x * 0.8);
+    vec2 veinCrawl = flowDir * (0.004 + 0.016 * geoDepth) * crawlWave;
 
     vec2 liveCoord = coord + parallax + veinCrawl;
     float dummyH;
     vec2 dummyG;
-    raw = sampleLagoon(liveCoord, 1.05, depth, cPhase, t, false, dummyH, dummyG);
+    raw = sampleLagoon(liveCoord, 1.05, geoDepth, cPhase, t, false, dummyH, dummyG);
     grad = grad0;
     hLive = algaeHeight(raw);
 
     // Pass 3: Crisp multiplicative 2.28x micro-octave unfolding strictly inside bright algae mats
     // (carves darker wet crevices and finer fractal tendrils without ever lifting blacks into fog).
-    float detailAmp = smoothstep(0.22, 0.88, depth) * smoothstep(0.20, 0.60, hLive);
+    float detailAmp = smoothstep(0.24, 0.88, geoDepth) * smoothstep(0.20, 0.60, hLive);
     if (detailAmp > 0.015) {
       vec2 microCoord = liveCoord * 2.28 + vec2(3.7, -2.1)
-        + flowDir * (0.048 * sin(t * 0.29 + hMacro * 3.2))
-        + vec2(t * 0.008, -t * 0.006);
-      vec3 micro = sampleLagoon(microCoord, 1.05, depth * 0.85, cPhase * 1.35 + 1.4, t * 1.25, false, dummyH, dummyG);
+        + flowDir * (0.022 * sin(flowPhase * 0.16 + hMacro * 2.6))
+        + vec2(flowPhase * 0.006, -flowPhase * 0.0045);
+      vec3 micro = sampleLagoon(microCoord, 1.05, geoDepth * 0.75, cPhase * 1.25 + 1.4, t * 0.85, false, dummyH, dummyG);
       float microH = algaeHeight(micro);
       raw = raw * mix(vec3(1.0), 0.50 + 1.18 * micro, detailAmp * 0.62);
       hLive = mix(hLive, hLive * (0.68 + 0.62 * microH), detailAmp * 0.55);
@@ -637,10 +636,10 @@ void main() {
 
     // Pass 4: Subtle deep-liquid chromatic refraction strictly along smooth macro ribbon slopes.
     float ridgeSlope = clamp(length(grad) * 0.58, 0.0, 1.0);
-    if (depth > 0.28 && ridgeSlope > 0.12) {
+    if (geoDepth > 0.28 && ridgeSlope > 0.12) {
       vec2 ridgeDir = grad / (length(grad) + 1e-4);
-      float disp = (0.0025 + 0.006 * zone) * smoothstep(0.28, 0.95, depth) * ridgeSlope;
-      vec3 dispFwd = sampleLagoon(liveCoord + ridgeDir * disp, 1.05, depth, cPhase, t, false, dummyH, dummyG);
+      float disp = (0.002 + 0.0045 * zone) * smoothstep(0.28, 0.95, geoDepth) * ridgeSlope;
+      vec3 dispFwd = sampleLagoon(liveCoord + ridgeDir * disp, 1.05, geoDepth, cPhase, t, false, dummyH, dummyG);
       vec3 dispBack = max(2.0 * raw - dispFwd, 0.0);
       raw = vec3(mix(raw.r, dispBack.r, 0.18), raw.g, mix(raw.b, dispFwd.b, 0.44));
     }
@@ -664,12 +663,12 @@ void main() {
   vec3 waterSheen = vec3(0.006, 0.036, 0.115) * smoothstep(0.30, 0.88, f0) * (0.68 + 0.32 * oceanSheen);
   vec3 baseWater = deepOcean + waterSheen;
 
-  // Smooth macro 3D normal with subtle breathing contour ripple; beats rock the virtual light.
+  // Smooth macro 3D normal with slow gliding light (beats breathe light intensity, never whip angle).
   float slope = clamp(length(grad) * 0.58, 0.0, 1.0);
-  float contourCos = cos(hMacro * (9.5 + 5.5 * zone) - cPhase);
-  float contourTerrace = 1.0 + depth * (0.24 + 0.38 * zone) * contourCos;
-  vec3 N = normalize(vec3(-grad * (0.62 + 1.35 * depth) * contourTerrace, 1.0));
-  float lAng = t * 0.15 + sway * 0.68 + noteHue * 1.6;
+  float contourCos = cos(hMacro * 10.0 - cPhase);
+  float contourTerrace = 1.0 + geoDepth * (0.18 + 0.26 * zone) * contourCos;
+  vec3 N = normalize(vec3(-grad * (0.62 + 1.15 * geoDepth) * contourTerrace, 1.0));
+  float lAng = t * 0.10 + noteHue * 0.35;
   vec3 L = normalize(vec3(cos(lAng) * 0.72, sin(lAng) * 0.72, 0.66));
   float ndl = dot(N, L);
 
@@ -723,8 +722,8 @@ void main() {
   color += specCol * wetSpec * (0.42 + stageMix * stageIntensity * 0.32) * alive;
 
   // Sharp, liquid-oil topographic contour iridescence gliding through macro elevation bands.
-  float iso = pow(0.5 + 0.5 * sin(hMacro * (11.0 + 6.5 * zone) - cPhase), 10.0);
-  float isoIridescence = iso * veinMask * (0.35 + 0.65 * slope) * (0.04 + 0.44 * smoothstep(0.16, 0.95, depth));
+  float iso = pow(0.5 + 0.5 * sin(hMacro * 11.5 - cPhase), 10.0);
+  float isoIridescence = iso * veinMask * (0.35 + 0.65 * slope) * (0.04 + 0.40 * smoothstep(0.16, 0.95, depth));
   vec3 legacyIso = mix(emerald, deepTeal, 0.35 + 0.35 * sin(cPhase * 0.7));
   vec3 okIso = mix(stageCrest, stageAccent, 0.38 + 0.42 * sin(cPhase * 0.7 + flowBand * 2.4));
   color += mix(legacyIso, okIso, stageMix) * isoIridescence * (0.36 + stageMix * beatAccentAmp * 0.34) * alive;
@@ -742,10 +741,10 @@ void main() {
   // Expanding medium gesture for moments (clean pass, new best, cleared exhale, push start/return).
   if (momentWave.y > 0.005 && momentWave.x < momentWave.w) {
     float mRad = momentWave.x * momentWave.z;
-    float mBand = exp(-pow((centerDist - mRad) / 0.18, 2.0));
-    float mEnv = smoothstep(0.0, 0.18, momentWave.x) * (1.0 - smoothstep(momentWave.w * 0.45, momentWave.w, momentWave.x)) * momentWave.y;
-    float mMask = mBand * mEnv * (0.16 + 0.68 * veinMask + 0.52 * slope);
-    color += momentColor * mMask * 0.58 * alive;
+    float mBand = exp(-pow((centerDist - mRad) / 0.26, 2.0));
+    float mEnv = smoothstep(0.0, 0.28, momentWave.x) * (1.0 - smoothstep(momentWave.w * 0.45, momentWave.w, momentWave.x)) * momentWave.y;
+    float mMask = mBand * mEnv * (0.14 + 0.64 * veinMask + 0.48 * slope);
+    color += momentColor * mMask * 0.44 * alive;
   }
 
   // Subtle wet ridge luminescence for heal/pointer/click (tightly bound to real veins & glossy slopes).
@@ -892,13 +891,13 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
     gpu.vertexAttribPointer(position, 2, gpu.FLOAT, false, 0, 0);
 
     const names = [
-      "resolution", "time", "panX", "panVel", "scrollY", "scrollVel",
+      "resolution", "time", "flowPhase", "contourPhase", "panX", "panVel", "scrollY", "scrollVel",
       "hasTex", "abyssColor", "glowColor", "flareColor",
       "calmCenter", "vortex", "surge", "wake0", "wake1", "wake2", "wake3",
       "wakeSpin", "wakeEnergy", "burstPos", "burstAge", "burstPower",
       "playEnergy", "bloom", "zone", "decay", "miss", "sway", "downbeat", "notePos", "noteWarmth", "noteHue", "swells", "wounds", "healWave",
       "hasWakes", "hasSwells", "hasWounds",
-      "stageMix", "stageIntensity", "stageMotion", "stageRelief", "stageHueSpread",
+      "stageMix", "stageIntensity", "stageRelief", "stageHueSpread",
       "stageAbyss", "stageVein", "stageCrest", "stageAccent", "momentWave", "momentColor",
       "tex0", "tex1", "tex2", "tex3", "tex4", "tex5", "tex6",
     ];
@@ -914,6 +913,8 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
     let frame = 0;
     let previous = 0;
     let elapsed = 0;
+    let flowPhase = 0;
+    let contourPhase = 0;
     let changedSize = true;
     let painted = false;
 
@@ -1071,9 +1072,9 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
 
     // Adaptive resolution & frame-rate tiers with a self-throttling governor so slow GPUs/browsers stay smooth.
     const QUALITY = [
-      { maxScale: 0.28, maxEdge: 360, activeFps: 14, idleFps: 6 },
-      { maxScale: 0.38, maxEdge: 520, activeFps: 20, idleFps: 10 },
-      { maxScale: 0.50, maxEdge: 720, activeFps: 28, idleFps: 16 },
+      { maxScale: 0.28, maxEdge: 360, activeFps: 18, idleFps: 8 },
+      { maxScale: 0.38, maxEdge: 520, activeFps: 24, idleFps: 12 },
+      { maxScale: 0.50, maxEdge: 720, activeFps: 32, idleFps: 16 },
     ] as const;
     let tier = 2;
     let govWindowAt = 0;
@@ -1309,10 +1310,15 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       const stageVeinRgb = oklchToSrgb(curStageVeinLch);
       const stageCrestRgb = oklchToSrgb(curStageCrestLch);
       const stageAccentRgb = oklchToSrgb(curStageAccentLch);
-      smoothMotion += (targetVis.flowSpeed - smoothMotion) * (1 - Math.exp(-dt / 1.2));
-      smoothRelief += (targetVis.reliefDepth - smoothRelief) * (1 - Math.exp(-dt / 1.4));
-      smoothHueSpread += (targetVis.hueSpread - smoothHueSpread) * (1 - Math.exp(-dt / 1.6));
+      smoothMotion += (targetVis.flowSpeed - smoothMotion) * (1 - Math.exp(-dt / 1.8));
+      smoothRelief += (targetVis.reliefDepth - smoothRelief) * (1 - Math.exp(-dt / 1.6));
+      smoothHueSpread += (targetVis.hueSpread - smoothHueSpread) * (1 - Math.exp(-dt / 1.8));
       curCalm = Math.max(0.06, Math.min(0.82, curCalm + targetVis.calmBias * smoothStageMix * (1 - Math.exp(-dt * 2))));
+      if (moving) {
+        const effMotion = lerp(1, smoothMotion, smoothStageMix);
+        flowPhase += dt * effMotion;
+        contourPhase = (contourPhase + dt * (0.28 + 0.20 * bloom + 0.14 * zone) * effMotion) % (Math.PI * 200);
+      }
 
       if (drive?.moment && drive.moment.serial !== lastMomentSerial) {
         if (lastMomentSerial >= 0 || drive.moment.serial > 0) {
@@ -1371,6 +1377,8 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       }
       gpu.uniform2f(u.resolution, el.width, el.height);
       gpu.uniform1f(u.time, elapsed);
+      gpu.uniform1f(u.flowPhase, flowPhase);
+      gpu.uniform1f(u.contourPhase, contourPhase);
       gpu.uniform1f(u.panX, curPanX);
       gpu.uniform1f(u.panVel, moving ? panVel : 0);
       gpu.uniform1f(u.scrollY, curScrollY);
@@ -1412,7 +1420,6 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       gpu.uniform1f(u.hasWounds, wounds.length > 0 ? 1 : 0);
       gpu.uniform1f(u.stageMix, smoothStageMix);
       gpu.uniform1f(u.stageIntensity, smoothStageIntensity);
-      gpu.uniform1f(u.stageMotion, moving ? smoothMotion : 1);
       gpu.uniform1f(u.stageRelief, smoothRelief);
       gpu.uniform1f(u.stageHueSpread, smoothHueSpread);
       gpu.uniform3f(u.stageAbyss, stageAbyssRgb[0], stageAbyssRgb[1], stageAbyssRgb[2]);
