@@ -5,21 +5,31 @@ Regenerate with `make map-update`; verify with `make map-check`.
 
 ## Navigation
 
-- `src/App.tsx` — app shell: Practice/Songs/Progress, focused modes, tools, direct practice launches, standalone Free play, scale-explorer key and shared mic input.
+- `src/App.tsx` — app shell: Home, Curriculum, Library and Progress tabs plus the Play room, focused modes, tools, Devices, the shared mic input and the `{ tab, song, depth }` route mirrored into history.
 - `src/core/` — pure music domain: `contract.ts` shared types, keys/scales, fretboard, patterns, landings, shapes, Roman numerals, tune data.
 - `src/musicTheory.ts`, `src/pitchDetection.ts` — shared pitch/note-name primitives and microphone analysis.
-- `src/components/` — Practice, Songs, Progress, focused modes and Free play views; shared score, fretboard, session and device controls.
-- `src/audio/` — Web Audio playback: context, samples/pluck, metronome, backing band, MIDI export, `usePlayer` transport hook.
-- `src/reading/` — legacy deterministic sight-reading generator and levels, retained as score test fixtures.
-- `src/song/` — song/coach domain: harmony, cues, deck, fingering, Leitner review, lines, notation, voicings, session/follower hooks.
-- `src/tunes/` — MusicXML import/preview/unzip/order, durable library identities, IndexedDB score storage, backups, scoring and playback.
 - `src/storage.ts` — visible browser-save failures, pending writes and retry/read-through helpers.
-- `src/agent/` — pure, bounded practice-brief projection for explicit user export to an external agent.
+- `src/components/` — views for Home, Curriculum, Library, Progress, the Play room (`PracticeRoom` → `SongCoach`), focused modes and Free play; shared score, fretboard, session and device controls.
+- `src/song/` — practice-session domain: deck, planner/curriculum, Leitner box, visit/tempo rules, judging, spots, goals, harmony, notation, voicings, technique; `useSession` and follower hooks.
+- `src/tunes/` — MusicXML and Guitar Pro import, preview/unzip/order, durable library identities, IndexedDB score storage, repertoire, backups, scoring and playback.
+- `src/audio/` — Web Audio: context and output routing, samples/pluck, backing band, recorder, latency/heard clock, volume, `usePlayer` transport hook.
+- `src/listen/` — microphone input, AudioWorklet attack capture, pitch/spectrum analysis, calibration and timing audit.
+- `src/follow/` — own-pace melody follower and the echo/neck search follower, with their hooks.
+- `src/overview/` — Home data: tutor summary, the `homeTree` spec and progress, dashboard, focus modes.
+- `src/tree/` — generic Path of Building–style tree model and layout resolver used by Home.
+- `src/nav/` — played navigation for the whole shell: lead keys, silence gate, DOM-driven cursor (`useGuitarNav`).
+- `src/platform/` — one practice writer per browser window, the practice boundary, offline/update status.
+- `src/sync/` — occasional two-way device exchange: immutable transaction journal, validated projection, merge, encrypted WebRTC transport, devices.
+- `src/pool/` — optional living-pool decoration: one-way bus, params, OKLCH stages, lazily loaded WebGL engine (`host.ts`, `engine/`).
+- `src/looper/` — multi-track guitar looper: AudioWorklet capture engine, loop DSP (alignment, tightening), presets, `LooperRoom`.
+- `src/tools/` — guitar tools inside the practice boundary: tuner, tune check, timing.
 - `src/ear/` — ear-training engine, library, theory and session hook.
-- `src/listen/` — microphone input, pitch/spectrum analysis, calibration.
-- `src/follow/` — own-pace melody follower and hook.
+- `src/triads/` — triads explorer and drill: box/triad model and `useTriads`.
+- `src/reading/` — legacy deterministic sight-reading generator and levels, retained as score test fixtures.
+- `src/agent/` — pure, bounded practice-brief projection for explicit user export to an external agent.
+- `src/assets/` — bundled fonts and the water, leaf and pond textures.
 - `src/__tests__/` — Vitest suites; tests are path-only in this map.
-- `scripts/` — repository tooling (repo-map generator).
+- `scripts/` — repository tooling (repo-map generator, publish report).
 - `tunes/` — local score staging; only its guidance is published.
 
 Read source to confirm any line hint. Search exact symbol names with `grep`/`rg`
