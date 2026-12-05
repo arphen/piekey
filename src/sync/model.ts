@@ -192,8 +192,10 @@ function validEar(value: unknown): boolean {
     && isRecord(entry.mastery) && Object.values(entry.mastery).every((mastery) => isRecord(mastery) && fraction(mastery.score) && count(mastery.attempts))
     && isRecord(entry.confusion) && Object.values(entry.confusion).every(count) && Array.isArray(entry.recent) && entry.recent.every(fraction));
   const stats = value.stats, settings = value.settings;
+  const validInstrument = settings.instrument === "piano" || settings.instrument === "keys" || settings.instrument === "guitar";
+  const validDir = optional(settings.intervalDir, (dir) => dir === "both" || dir === "up" || dir === "down" || dir === "harmonic");
   return progress && [stats.rounds, stats.streak, stats.best].every(count) && isRecord(stats.names) && [stats.names.right, stats.names.total].every(count)
-    && (settings.instrument === "keys" || settings.instrument === "guitar") && finite(settings.pace) && settings.pace > 0
+    && validInstrument && validDir && finite(settings.pace) && settings.pace > 0
     && count(settings.length) && typeof settings.randomKey === "boolean" && count(settings.fixedKey) && settings.fixedKey < 12;
 }
 

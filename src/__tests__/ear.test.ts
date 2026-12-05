@@ -15,7 +15,18 @@ import {
   voiceProgression,
   type TrackId,
 } from "../ear/theory";
-import { buildEvents } from "../ear/engine";
+import { buildEvents, buildIntervalContrastEvents, buildIntervalEvents } from "../ear/engine";
+import {
+  generateInterval,
+  INTERVAL_DEFS,
+  INTERVAL_STAGES,
+  intervalContrastTip,
+  intervalMasteryKey,
+  intervalMasterySummary,
+  intervalVocab,
+  parseIntervalConfusion,
+  readyToAdvanceIntervals,
+} from "../ear/intervals";
 
 describe("ear theory", () => {
   it("every stage chord and famous numeral exists", () => {
@@ -140,5 +151,83 @@ describe("your music", async () => {
     expect(matchFamous(["IV", "I", "vi", "V"])?.famous.id).toBe("fastcar");
     expect(matchFamous(["I", "ii", "V", "I"])).toBeNull();
     expect(songsFor("sensitive").length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("interval ear training", () => {
+  it("starts with the perfect intervals (P4, P5, P8) both ascending and descending", () => {
+    expect(intervalVocab(0)).toEqual(["P4", "P5", "P8"]);
+    const rng = makeRng(42);
+    const seenIds = new Set<string>();
+    const seenDirs = new Set<string>();
+    let prev: number | undefined;
+    for (let i = 0; i < 60; i++) {
+      const q = generateInterval({ stage: 0, dirMode: "both", mastery: {}, prevRootMidi: prev, rng });
+      expect(["P4", "P5", "P8"]).toContain(q.interval);
+      expect(["up", "down"]).toContain(q.dir);
+      expect(Math.abs(q.targetMidi - q.rootMidi)).toBe(INTERVAL_DEFS[q.interval].semitones);
+      expect(q.targetMidi > q.rootMidi).toBe(q.dir === "up");
+      expect(q.rootMidi).toBeGreaterThanOrEqual(48);
+      expect(q.rootMidi).toBeLessThanOrEqual(76);
+      expect(q.targetMidi).toBeGreaterThanOrEqual(48);
+      expect(q.targetMidi).toBeLessThanOrEqual(76);
+      if (prev !== undefined) expect(q.rootMidi).not.toBe(prev);
+      prev = q.rootMidi;
+      seenIds.add(q.interval);
+      seenDirs.add(q.dir);
+    }
+    expect(seenIds.size).toBe(3);
+    expect(seenDirs).toEqual(new Set(["up", "down"]));
+    expect(intervalVocab(INTERVAL_STAGES.length - 1)).toHaveLength(12);
+  });
+
+  it("biases toward weak interval+direction pairs and gates stage unlocks cleanly", () => {
+    const strong = {
+      "P4:up": { score: 0.95, attempts: 20 },
+      "P4:down": { score: 0.95, attempts: 20 },
+      "P5:up": { score: 0.95, attempts: 20 },
+      "P8:up": { score: 0.95, attempts: 20 },
+      "P8:down": { score: 0.95, attempts: 20 },
+    };
+    const countDownP5 = (score: number) => {
+      const rng = makeRng(9);
+      let n = 0;
+      const mastery = { ...strong, "P5:down": { score, attempts: 20 } };
+      for (let i = 0; i < 300; i++) {
+        const q = generateInterval({ stage: 0, dirMode: "both", mastery, rng });
+        if (q.interval === "P5" && q.dir === "down") n++;
+      }
+      return n;
+    };
+    expect(countDownP5(0.2)).toBeGreaterThan(countDownP5(0.95));
+
+    const readyMastery = { ...strong, "P5:down": { score: 0.9, attempts: 10 } };
+    expect(readyToAdvanceIntervals(Array(10).fill(1), intervalVocab(0), readyMastery)).toBe(true);
+    expect(readyToAdvanceIntervals(Array(9).fill(1), intervalVocab(0), readyMastery)).toBe(false);
+    expect(intervalMasterySummary("P5", readyMastery)?.attempts).toBe(30);
+    expect(intervalMasteryKey("P4", "down")).toBe("P4:down");
+    expect(parseIntervalConfusion("P4:down>P5:down")).toEqual({ actual: "P4", guess: "P5", dir: "down" });
+    expect(intervalContrastTip("P4", "P5", "down")).toMatch(/P5↓/);
+  });
+
+  it("builds expressive overlapping melodic, harmonic, and contrast interval events", () => {
+    const melodic = buildIntervalEvents(60, 67, "up", 0.6);
+    expect(melodic).toHaveLength(2);
+    expect(melodic[0].midis).toEqual([60]);
+    expect(melodic[1].midis).toEqual([67]);
+    // Note 1 gently overlaps note 2 (damper pedal resonance)
+    expect(melodic[0].at + melodic[0].dur).toBeGreaterThan(melodic[1].at);
+
+    const harm = buildIntervalEvents(60, 67, "harmonic", 0.6);
+    expect(harm).toHaveLength(1);
+    expect(harm[0].midis).toEqual([60, 67]);
+
+    const contrast = buildIntervalContrastEvents(60, 65, 67, "up", 0.55);
+    expect(contrast).toHaveLength(4);
+    expect(contrast[0].midis).toEqual([60]);
+    expect(contrast[1].midis).toEqual([65]);
+    expect(contrast[2].midis).toEqual([60]);
+    expect(contrast[3].midis).toEqual([67]);
+    expect(contrast[2].at).toBeGreaterThan(contrast[1].at + contrast[1].dur);
   });
 });

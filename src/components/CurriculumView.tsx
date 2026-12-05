@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
+import { earSummary } from "../ear/useEarTrainer";
 import type { InputApi } from "../listen/useInput";
 import { mod } from "../musicTheory";
 import { songFill } from "../overview/map";
-import type { TutorTargetTab } from "../overview/modes";
+import type { GlyphName, TutorTargetTab } from "../overview/modes";
 import { useSongSummaries } from "../overview/useSongSummaries";
 import {
   addCurriculumCustom,
@@ -31,12 +32,20 @@ import { keyStudyId, parseHubId } from "../song/keyStudy";
 import { BOXES, loadSharedSkills, today } from "../song/leitner";
 import { useSessionSet } from "../song/sessionSet";
 import { FOUNDATION_GROUPS, TECHNIQUE_TRACKS, type FoundationGroup } from "../song/technique";
+import { loadTriads } from "../triads/box";
+import { TRIAD_CARDS } from "../triads/triads";
 import { ExerciseRecorder } from "./ExerciseRecorder";
-import { Glyph } from "./Glyph";
+import { Glyph, type UtilityGlyphName } from "./Glyph";
 import type { PracticeLaunchOptions } from "./TuneView";
 import "../song/curriculum.css";
 
 const GROUP_ORDER: FoundationGroup[] = ["fingers", "picking", "time", "phrasing"];
+const GROUP_GLYPH: Record<FoundationGroup, GlyphName | UtilityGlyphName> = {
+  fingers: "scales",
+  picking: "spark",
+  time: "clock",
+  phrasing: "melody",
+};
 
 function BoxDots({ box }: { box: number }) {
   return (
@@ -71,6 +80,11 @@ export function CurriculumView({
   const curriculum = useCurriculum();
   const customExercises = useCustomExercises();
   const shared = useMemo(() => loadSharedSkills(), [customExercises, curriculum, songs]);
+  const ear = useMemo(() => earSummary(), []);
+  const triadsKnown = useMemo(() => {
+    const t = loadTriads();
+    return TRIAD_CARDS.filter((c) => (t.cards[c.id]?.box ?? 0) >= 2).length;
+  }, []);
 
   const [studioOpen, setStudioOpen] = useState(false);
   const [editing, setEditing] = useState<CustomExercise | null>(null);
@@ -84,6 +98,7 @@ export function CurriculumView({
   );
   const summaryText = curriculumSummaryLabel(counts);
   const scaleChoices = useMemo(() => scaleCardOptionsForHub(scaleHub), [scaleHub]);
+  const earIv = ear.tracks.find((t) => t.id === "intervals");
 
   const openNewRecorder = () => {
     setEditing(null);
@@ -155,131 +170,208 @@ export function CurriculumView({
   }
 
   return (
-    <main className="cur-page" aria-label="Curriculum overview">
-      <header className="cur-hero">
-        <div className="cur-hero-copy">
-          <p className="cur-kicker">Total curriculum</p>
-          <h2>What you practise</h2>
-          <p className="cur-byline">
-            Add or remove songs, your own recorded exercises, scales, and foundations. Hitting <strong>Practice</strong> blends everything active here — no need to pick a song first.
-          </p>
-          <div className="cur-stat-strip" aria-label="Curriculum contents">
-            <span className={counts.songs ? "is-lit" : ""}><strong>{counts.songs}</strong> song{counts.songs === 1 ? "" : "s"}</span>
-            <span className={counts.custom ? "is-lit" : ""}><strong>{counts.custom}</strong> recorded exercise{counts.custom === 1 ? "" : "s"}</span>
-            <span className={counts.scales ? "is-lit" : ""}><strong>{counts.scales}</strong> scale drill{counts.scales === 1 ? "" : "s"}</span>
-            <span className={counts.foundations ? "is-lit" : ""}><strong>{counts.foundations}</strong> foundation{counts.foundations === 1 ? "" : "s"}</span>
-          </div>
-        </div>
-        <div className="cur-hero-actions">
-          <button
-            type="button"
-            className="cur-btn is-primary"
-            onClick={onPracticeCurriculum}
-            disabled={counts.total === 0}
-            title={counts.total ? `Practice everything in your curriculum (${summaryText})` : "Add at least one item to your curriculum first"}
-          >
-            <Glyph name="play" size={16} />
-            <span>Practice curriculum</span>
-          </button>
-          <button type="button" className="cur-btn is-record" onClick={openNewRecorder}>
-            <Glyph name="record" size={16} />
-            <span>Record exercise</span>
-          </button>
-        </div>
+    <main className="cur-hud" aria-label="Curriculum HUD">
+      {/* Top Launch Strip — live action tiles */}
+      <header className="cur-launch-row">
+        <button
+          type="button"
+          className="cur-live-tile is-launch is-wide"
+          onClick={onPracticeCurriculum}
+          disabled={counts.total === 0}
+          title={counts.total ? `Practice (${summaryText})` : "Select at least one tile"}
+        >
+          <span className="cur-tile-icon"><Glyph name="play" size={24} /></span>
+          <span className="cur-tile-body">
+            <strong>Practice</strong>
+            <small>{counts.total ? summaryText : "Pick tiles below"}</small>
+          </span>
+          <span className="cur-tile-num">{counts.total}</span>
+        </button>
+
+        <button type="button" className="cur-live-tile is-record" onClick={openNewRecorder}>
+          <span className="cur-tile-icon"><Glyph name="record" size={22} /></span>
+          <span className="cur-tile-body">
+            <strong>Record</strong>
+            <small>{counts.custom} active</small>
+          </span>
+        </button>
+
+        <button type="button" className="cur-live-tile is-trainer" onClick={() => onOpenMode("ear")}>
+          <span className="cur-tile-icon"><Glyph name="ear" size={22} /></span>
+          <span className="cur-tile-body">
+            <strong>Ear</strong>
+            <small>{earIv ? `Stage ${earIv.stage + 1}/${earIv.stages}` : "Intervals & chords"}</small>
+          </span>
+          <span className="cur-tile-bar"><i style={{ width: `${Math.round(ear.fill * 100)}%` }} /></span>
+        </button>
+
+        <button type="button" className="cur-live-tile is-trainer" onClick={() => onOpenMode("triads")}>
+          <span className="cur-tile-icon"><Glyph name="chords" size={22} /></span>
+          <span className="cur-tile-body">
+            <strong>Triads</strong>
+            <small>{triadsKnown}/{TRIAD_CARDS.length}</small>
+          </span>
+          <span className="cur-tile-bar"><i style={{ width: `${Math.round((triadsKnown / Math.max(1, TRIAD_CARDS.length)) * 100)}%` }} /></span>
+        </button>
       </header>
 
-      {/* Section 1: Recorded / Custom Exercises */}
-      <section className="cur-section" aria-labelledby="cur-custom-heading">
-        <div className="cur-section-head">
-          <div>
-            <h3 id="cur-custom-heading">My recorded exercises</h3>
-            <p>Loop your own scale-in-thirds shapes, patterns, and phrases — scored with tempo climbs and Leitner boxes.</p>
+      {/* Fullscreen Start-Menu style HUD clusters */}
+      <div className="cur-board">
+        {/* Cluster 1: Songs */}
+        <section className="cur-cluster cur-cluster-songs" aria-labelledby="cur-songs-heading">
+          <div className="cur-cluster-head">
+            <h3 id="cur-songs-heading">
+              <Glyph name="melody" size={14} />
+              <span>Songs</span>
+              <em>{counts.songs}</em>
+            </h3>
+            <div className="cur-cluster-tools">
+              {songs.length > 0 ? (
+                <button
+                  type="button"
+                  className="cur-mini-pill"
+                  onClick={() => {
+                    if (session.ids.length === songs.length) songs.forEach((s) => session.remove(s.tuneId));
+                    else songs.forEach((s) => session.add(s.tuneId));
+                  }}
+                >
+                  {session.ids.length === songs.length ? "None" : "All"}
+                </button>
+              ) : null}
+              <button type="button" className="cur-mini-pill" onClick={onOpenLibrary}>
+                <Glyph name="library" size={12} />Library
+              </button>
+            </div>
           </div>
-          <button type="button" className="cur-btn" onClick={openNewRecorder}>
-            <Glyph name="plus" size={15} />Record new
-          </button>
-        </div>
 
-        {customExercises.length === 0 ? (
-          <div className="cur-empty-box">
-            <p>No custom exercises yet. Record your own scale in thirds, shape pattern, or lick on guitar and fix any note right on the score.</p>
-            <button type="button" className="cur-btn is-record" onClick={openNewRecorder}>
-              <Glyph name="record" size={15} />Record your first exercise
+          {loading ? (
+            <p className="cur-muted">Loading…</p>
+          ) : (
+            <div className="cur-tile-grid is-songs" role="list" aria-label="Songs">
+              {songs.map((song) => {
+                const active = session.has(song.tuneId);
+                const pct = Math.round(songFill(song) * 100);
+                return (
+                  <article key={song.tuneId} role="listitem" className={`cur-tile is-song ${active ? "is-in" : "is-out"}`}>
+                    <button
+                      type="button"
+                      className="cur-tile-hit"
+                      aria-pressed={active}
+                      onClick={() => session.toggle(song.tuneId)}
+                      title={`${song.title} · click to ${active ? "remove from" : "add to"} curriculum`}
+                    >
+                      <span className="cur-tile-top">
+                        <span className="cur-key-emblem">{song.key || "♪"}</span>
+                        <span className={`cur-pin ${active ? "is-on" : ""}`} aria-hidden="true">
+                          <Glyph name={active ? "check" : "plus"} size={11} />
+                        </span>
+                      </span>
+                      <strong className="cur-tile-title">{song.title}</strong>
+                      <small className="cur-tile-meta">
+                        {[song.barCount ? `${song.barCount}b` : null, `${pct}%`].filter(Boolean).join(" · ")}
+                      </small>
+                      <span className="cur-tile-bar"><i style={{ width: `${Math.max(pct, pct > 0 ? 5 : 0)}%` }} /></span>
+                    </button>
+                    <div className="cur-tile-acts">
+                      <button type="button" onClick={() => onStartPractice(song.tuneId, undefined, false, { mixIds: [] })} title="Solo practice" aria-label={`Solo ${song.title}`}>
+                        <Glyph name="play" size={11} />
+                      </button>
+                      <button type="button" onClick={() => onOpenSong(song.tuneId)} title="Open score" aria-label={`Open ${song.title} score`}>
+                        <Glyph name="reading" size={11} />
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+              <button type="button" className="cur-tile is-add-tile" onClick={onOpenLibrary}>
+                <Glyph name="plus" size={20} />
+                <span>Library</span>
+              </button>
+            </div>
+          )}
+        </section>
+
+        {/* Cluster 2: Recorded Exercises */}
+        <section className="cur-cluster cur-cluster-custom" aria-labelledby="cur-custom-heading">
+          <div className="cur-cluster-head">
+            <h3 id="cur-custom-heading">
+              <Glyph name="record" size={14} />
+              <span>My exercises</span>
+              <em>{counts.custom}</em>
+            </h3>
+            <button type="button" className="cur-mini-pill" onClick={openNewRecorder}>
+              <Glyph name="plus" size={12} />Record
             </button>
           </div>
-        ) : (
-          <div className="cur-list" role="list" aria-label="Custom exercises">
+
+          <div className="cur-tile-grid is-custom" role="list" aria-label="Custom exercises">
             {customExercises.map((ex) => {
               const active = curriculum.customIds.includes(ex.id);
               const st = shared.cards[ex.id];
               const box = st?.box ?? 0;
               const bpm = st?.bestCleanBpm ?? st?.bpm ?? ex.bpm;
               const keyInfo = parseHubId(ex.hub);
-              const pitched = ex.notes.filter((n) => n.midi !== null).length;
               const confirming = confirmDeleteId === ex.id;
               const transposing = transposeOpenId === ex.id;
               const sameModeHubs = HUB_OPTIONS.filter((o) => o.minor === Boolean(keyInfo?.minor) && o.hub !== ex.hub);
 
               return (
-                <article key={ex.id} role="listitem" className={`cur-row ${active ? "is-in" : "is-out"}`}>
-                  <div className="cur-row-main">
-                    <span className="cur-badge is-key">{keyInfo?.shortName ?? "C"}</span>
-                    <div className="cur-row-copy">
-                      <strong>{ex.title}</strong>
-                      <small>
-                        {[
-                          ex.shape ? `${ex.shape} shape` : null,
-                          `frets ${ex.p}–${ex.p + 3}`,
-                          `${pitched} notes`,
-                          `♩${bpm} → ${ex.goalBpm}`,
-                        ].filter(Boolean).join(" · ")}
-                      </small>
-                    </div>
-                    <BoxDots box={box} />
-                  </div>
+                <article key={ex.id} role="listitem" className={`cur-tile is-custom ${active ? "is-in" : "is-out"} ${transposing ? "is-expanded" : ""}`}>
+                  <button
+                    type="button"
+                    className="cur-tile-hit"
+                    aria-pressed={active}
+                    onClick={() => toggleCurriculumCustom(ex.id)}
+                    title={`${ex.title} · click to ${active ? "remove" : "include"}`}
+                  >
+                    <span className="cur-tile-top">
+                      <span className="cur-key-emblem is-cyan">
+                        {keyInfo?.shortName ?? "C"}{ex.shape ? `·${ex.shape}` : ""}
+                      </span>
+                      <span className={`cur-pin ${active ? "is-on" : ""}`} aria-hidden="true">
+                        <Glyph name={active ? "check" : "plus"} size={11} />
+                      </span>
+                    </span>
+                    <strong className="cur-tile-title">{ex.title}</strong>
+                    <span className="cur-tile-foot">
+                      <small className="cur-tile-meta">♩{bpm}→{ex.goalBpm}</small>
+                      <BoxDots box={box} />
+                    </span>
+                  </button>
 
-                  <div className="cur-row-actions">
-                    <button
-                      type="button"
-                      className={`cur-toggle ${active ? "is-on" : ""}`}
-                      aria-pressed={active}
-                      onClick={() => toggleCurriculumCustom(ex.id)}
-                    >
-                      <Glyph name={active ? "check" : "plus"} size={14} />
-                      <span>{active ? "In curriculum" : "Add"}</span>
+                  <div className="cur-tile-acts">
+                    <button type="button" onClick={() => practiceCustom(ex)} title="Play" aria-label={`Play ${ex.title}`}>
+                      <Glyph name="play" size={11} />
                     </button>
-                    <button type="button" className="cur-chip" onClick={() => practiceCustom(ex)} title="Practice this exercise now">
-                      <Glyph name="play" size={13} />Play
-                    </button>
-                    <button type="button" className="cur-chip" onClick={() => openEditRecorder(ex)}>
-                      Edit
+                    <button type="button" onClick={() => openEditRecorder(ex)} title="Edit" aria-label={`Edit ${ex.title}`}>
+                      <Glyph name="tools" size={11} />
                     </button>
                     <button
                       type="button"
-                      className={`cur-chip ${transposing ? "is-on" : ""}`}
+                      className={transposing ? "is-on" : ""}
                       aria-expanded={transposing}
                       onClick={() => setTransposeOpenId(transposing ? null : ex.id)}
-                      title="Copy this exact shape into another key"
+                      title="Copy to key"
+                      aria-label={`Copy ${ex.title} to another key`}
                     >
-                      Copy to key
+                      <Glyph name="copy" size={11} />
                     </button>
                     {confirming ? (
-                      <span className="cur-confirm-inline">
-                        <button type="button" className="cur-chip is-danger" onClick={() => handleDeleteExercise(ex.id)}>Delete</button>
-                        <button type="button" className="cur-chip" onClick={() => setConfirmDeleteId(null)}>Cancel</button>
-                      </span>
+                      <>
+                        <button type="button" className="is-danger" onClick={() => handleDeleteExercise(ex.id)} aria-label="Confirm delete">✓</button>
+                        <button type="button" onClick={() => setConfirmDeleteId(null)} aria-label="Cancel delete">✕</button>
+                      </>
                     ) : (
-                      <button type="button" className="cur-chip is-danger" onClick={() => setConfirmDeleteId(ex.id)} aria-label={`Delete ${ex.title}`}>
-                        <Glyph name="close" size={13} />
+                      <button type="button" className="is-danger" onClick={() => setConfirmDeleteId(ex.id)} title="Delete" aria-label={`Delete ${ex.title}`}>
+                        <Glyph name="close" size={11} />
                       </button>
                     )}
                   </div>
 
                   {transposing ? (
-                    <div className="cur-transpose-tray" role="group" aria-label={`Copy ${ex.title} to another key`}>
-                      <span>Copy shape to:</span>
+                    <div className="cur-tile-tray" role="group" aria-label={`Copy ${ex.title} to another key`}>
                       {sameModeHubs.map((o) => (
-                        <button key={o.hub} type="button" className="cur-chip" onClick={() => handleCopyToKey(ex, o.hub)}>
+                        <button key={o.hub} type="button" onClick={() => handleCopyToKey(ex, o.hub)}>
                           {o.short}
                         </button>
                       ))}
@@ -288,216 +380,133 @@ export function CurriculumView({
                 </article>
               );
             })}
-          </div>
-        )}
-      </section>
-
-      {/* Section 2: Songs in Library */}
-      <section className="cur-section" aria-labelledby="cur-songs-heading">
-        <div className="cur-section-head">
-          <div>
-            <h3 id="cur-songs-heading">Songs</h3>
-            <p>Toggle which songs from your songbook are mixed into your daily curriculum.</p>
-          </div>
-          <div className="cur-section-btns">
-            {songs.length > 0 ? (
-              <button
-                type="button"
-                className="cur-chip"
-                onClick={() => {
-                  if (session.ids.length === songs.length) songs.forEach((s) => session.remove(s.tuneId));
-                  else songs.forEach((s) => session.add(s.tuneId));
-                }}
-              >
-                {session.ids.length === songs.length ? "Remove all songs" : "Add all songs"}
-              </button>
-            ) : null}
-            <button type="button" className="cur-btn" onClick={onOpenLibrary}>
-              <Glyph name="library" size={15} />Song library
+            <button type="button" className="cur-tile is-add-tile" onClick={openNewRecorder}>
+              <Glyph name="record" size={20} />
+              <span>Record</span>
             </button>
           </div>
-        </div>
+        </section>
 
-        {loading ? (
-          <p className="cur-muted">Loading songbook…</p>
-        ) : songs.length === 0 ? (
-          <div className="cur-empty-box is-compact">
-            <p>No songs in your library yet — you can practise purely with recorded exercises, scales &amp; foundations, or import a score anytime.</p>
+        {/* Cluster 3: Scales */}
+        <section className="cur-cluster cur-cluster-scales" aria-labelledby="cur-scales-heading">
+          <div className="cur-cluster-head">
+            <h3 id="cur-scales-heading">
+              <Glyph name="scales" size={14} />
+              <span>Scales</span>
+              <em>{counts.scales}</em>
+            </h3>
+            <div className="cur-scale-bar" role="group" aria-label="Add scale drill">
+              <select value={scaleHub} onChange={(e) => setScaleHub(e.target.value)} aria-label="Choose key for scale drills">
+                {HUB_OPTIONS.map((o) => (
+                  <option key={o.hub} value={o.hub}>{o.short}</option>
+                ))}
+              </select>
+              {scaleChoices.map((choice) => {
+                const active = curriculum.scaleIds.includes(choice.id);
+                return (
+                  <button
+                    key={choice.id}
+                    type="button"
+                    className={`cur-mini-pill ${active ? "is-on" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => (active ? toggleCurriculumScale(choice.id) : addCurriculumScale(choice.id))}
+                  >
+                    {choice.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        ) : (
-          <div className="cur-list" role="list" aria-label="Songs">
-            {songs.map((song) => {
-              const active = session.has(song.tuneId);
-              const pct = Math.round(songFill(song) * 100);
-              return (
-                <article key={song.tuneId} role="listitem" className={`cur-row ${active ? "is-in" : "is-out"}`}>
-                  <div className="cur-row-main">
-                    <span className="cur-badge is-song">{song.key || "—"}</span>
-                    <div className="cur-row-copy">
-                      <strong>{song.title}</strong>
-                      <small>{[song.composer || null, song.barCount ? `${song.barCount} bars` : null, `${pct}% grown`].filter(Boolean).join(" · ")}</small>
+
+          {curriculum.scaleIds.length > 0 ? (
+            <div className="cur-tile-grid is-scales" role="list" aria-label="Active scale drills">
+              {curriculum.scaleIds.map((scaleId) => {
+                const info = labelForScaleCardId(scaleId);
+                const st = shared.cards[scaleId];
+                const box = st?.box ?? 0;
+                const bpm = st?.bestCleanBpm ?? st?.bpm ?? null;
+                return (
+                  <article key={scaleId} role="listitem" className="cur-tile is-scale is-in">
+                    <button type="button" className="cur-tile-hit" onClick={() => practiceScale(scaleId)} title={`Play ${info.key} ${info.drill}`}>
+                      <span className="cur-tile-top">
+                        <span className="cur-key-emblem is-emerald">{info.key.split(" ")[0]}</span>
+                        <BoxDots box={box} />
+                      </span>
+                      <strong className="cur-tile-title">{info.drill}</strong>
+                      <small className="cur-tile-meta">{bpm ? `♩${bpm}` : info.key}</small>
+                    </button>
+                    <div className="cur-tile-acts">
+                      <button type="button" onClick={() => practiceScale(scaleId)} title="Play" aria-label={`Play ${info.key} ${info.drill}`}>
+                        <Glyph name="play" size={11} />
+                      </button>
+                      <button type="button" className="is-danger" onClick={() => toggleCurriculumScale(scaleId)} title="Remove" aria-label={`Remove ${info.key} ${info.drill}`}>
+                        <Glyph name="close" size={11} />
+                      </button>
                     </div>
-                    <span className="cur-meter" aria-label={`${pct}% mastered`}>
-                      <i style={{ width: `${Math.max(pct, pct > 0 ? 6 : 0)}%` }} />
-                    </span>
-                  </div>
-                  <div className="cur-row-actions">
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="cur-muted">Pick a key &amp; tap a drill above.</p>
+          )}
+        </section>
+
+        {/* Cluster 4: Foundations — compact color-coded icon live tiles */}
+        <section className="cur-cluster cur-cluster-found" aria-labelledby="cur-foundations-heading">
+          <div className="cur-cluster-head">
+            <h3 id="cur-foundations-heading">
+              <Glyph name="spark" size={14} />
+              <span>Foundations</span>
+              <em>{counts.foundations}</em>
+            </h3>
+            <div className="cur-found-legend" aria-hidden="true">
+              {GROUP_ORDER.map((g) => (
+                <span key={g} data-family={g}><i />{FOUNDATION_GROUPS[g].label}</span>
+              ))}
+            </div>
+          </div>
+
+          <div className="cur-tile-grid is-found">
+            {GROUP_ORDER.flatMap((group) =>
+              TECHNIQUE_TRACKS.filter((t) => t.group === group).map((track) => {
+                const active = curriculum.foundationIds.includes(track.id);
+                const st = shared.cards[track.id];
+                const box = st?.box ?? 0;
+                const bpm = st?.bestCleanBpm ?? st?.bpm ?? track.bpm;
+                return (
+                  <article key={track.id} className={`cur-tile is-found ${active ? "is-in" : "is-out"}`} data-family={track.group}>
                     <button
                       type="button"
-                      className={`cur-toggle ${active ? "is-on" : ""}`}
+                      className="cur-tile-hit"
                       aria-pressed={active}
-                      onClick={() => session.toggle(song.tuneId)}
+                      onClick={() => toggleCurriculumFoundation(track.id)}
+                      title={`${track.short} (${FOUNDATION_GROUPS[group].label}) · click to ${active ? "remove" : "add"}`}
                     >
-                      <Glyph name={active ? "check" : "plus"} size={14} />
-                      <span>{active ? "In curriculum" : "Add"}</span>
+                      <span className="cur-tile-top">
+                        <span className="cur-found-glyph"><Glyph name={GROUP_GLYPH[group]} size={15} /></span>
+                        <span className={`cur-pin ${active ? "is-on" : ""}`} aria-hidden="true">
+                          <Glyph name={active ? "check" : "plus"} size={11} />
+                        </span>
+                      </span>
+                      <strong className="cur-tile-title">{track.short}</strong>
+                      <span className="cur-tile-foot">
+                        <small className="cur-tile-meta">♩{bpm}</small>
+                        <BoxDots box={box} />
+                      </span>
                     </button>
-                    <button type="button" className="cur-chip" onClick={() => onStartPractice(song.tuneId, undefined, false, { mixIds: [] })}>
-                      <Glyph name="play" size={13} />Solo
-                    </button>
-                    <button type="button" className="cur-chip" onClick={() => onOpenSong(song.tuneId)}>
-                      Score
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Section 3: Scales & Keys */}
-      <section className="cur-section" aria-labelledby="cur-scales-heading">
-        <div className="cur-section-head">
-          <div>
-            <h3 id="cur-scales-heading">Scales &amp; keys</h3>
-            <p>Add specific key drills directly into your curriculum without needing a song in that key.</p>
-          </div>
-        </div>
-
-        <div className="cur-scale-picker" role="group" aria-label="Add scale drill to curriculum">
-          <label className="cur-inline-select">
-            <span>Key</span>
-            <select value={scaleHub} onChange={(e) => setScaleHub(e.target.value)} aria-label="Choose key for scale drills">
-              {HUB_OPTIONS.map((o) => (
-                <option key={o.hub} value={o.hub}>{o.label}</option>
-              ))}
-            </select>
-          </label>
-          <div className="cur-scale-chips">
-            {scaleChoices.map((choice) => {
-              const active = curriculum.scaleIds.includes(choice.id);
-              return (
-                <button
-                  key={choice.id}
-                  type="button"
-                  className={`cur-toggle ${active ? "is-on" : ""}`}
-                  aria-pressed={active}
-                  onClick={() => (active ? toggleCurriculumScale(choice.id) : addCurriculumScale(choice.id))}
-                >
-                  <Glyph name={active ? "check" : "plus"} size={13} />
-                  <span>{choice.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {curriculum.scaleIds.length > 0 ? (
-          <div className="cur-list" role="list" aria-label="Active scale drills">
-            {curriculum.scaleIds.map((scaleId) => {
-              const info = labelForScaleCardId(scaleId);
-              const st = shared.cards[scaleId];
-              const box = st?.box ?? 0;
-              const bpm = st?.bestCleanBpm ?? st?.bpm ?? null;
-              return (
-                <article key={scaleId} role="listitem" className="cur-row is-in">
-                  <div className="cur-row-main">
-                    <span className="cur-badge is-scale">{info.key.split(" ")[0] || "Scale"}</span>
-                    <div className="cur-row-copy">
-                      <strong>{info.key} · {info.drill}</strong>
-                      <small>{bpm ? `♩${bpm}` : "Ready in your chosen CAGED / default shape"}</small>
+                    <div className="cur-tile-acts">
+                      <button type="button" onClick={() => practiceFoundation(track.id, track.hub)} title="Play now" aria-label={`Play ${track.short}`}>
+                        <Glyph name="play" size={11} />
+                      </button>
                     </div>
-                    <BoxDots box={box} />
-                  </div>
-                  <div className="cur-row-actions">
-                    <button type="button" className="cur-chip" onClick={() => practiceScale(scaleId)}>
-                      <Glyph name="play" size={13} />Play
-                    </button>
-                    <button type="button" className="cur-chip is-danger" onClick={() => toggleCurriculumScale(scaleId)}>
-                      Remove
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
+                  </article>
+                );
+              }),
+            )}
           </div>
-        ) : (
-          <p className="cur-muted">No standalone scale drills added yet — pick a key and click any drill above to add it.</p>
-        )}
-      </section>
-
-      {/* Section 4: Foundations & Technique */}
-      <section className="cur-section" aria-labelledby="cur-foundations-heading">
-        <div className="cur-section-head">
-          <div>
-            <h3 id="cur-foundations-heading">Foundations &amp; technique</h3>
-            <p>Include specific mechanics drills (spiders, string skipping, rhythm pyramid, shifting, enclosures) in your curriculum.</p>
-          </div>
-        </div>
-
-        <div className="cur-found-groups">
-          {GROUP_ORDER.map((group) => {
-            const tracks = TECHNIQUE_TRACKS.filter((t) => t.group === group);
-            return (
-              <div key={group} className="cur-found-group">
-                <h4>{FOUNDATION_GROUPS[group].label} <small>· {FOUNDATION_GROUPS[group].trains}</small></h4>
-                <div className="cur-found-grid">
-                  {tracks.map((track) => {
-                    const active = curriculum.foundationIds.includes(track.id);
-                    const st = shared.cards[track.id];
-                    const box = st?.box ?? 0;
-                    const bpm = st?.bestCleanBpm ?? st?.bpm ?? track.bpm;
-                    return (
-                      <div key={track.id} className={`cur-found-card ${active ? "is-in" : ""}`} data-family={track.group}>
-                        <div className="cur-found-top">
-                          <strong>{track.short}</strong>
-                          <BoxDots box={box} />
-                        </div>
-                        <small>♩{bpm} → {track.goalBpm}</small>
-                        <div className="cur-found-actions">
-                          <button
-                            type="button"
-                            className={`cur-toggle ${active ? "is-on" : ""}`}
-                            aria-pressed={active}
-                            onClick={() => toggleCurriculumFoundation(track.id)}
-                          >
-                            <Glyph name={active ? "check" : "plus"} size={13} />
-                            <span>{active ? "In curriculum" : "Add"}</span>
-                          </button>
-                          <button type="button" className="cur-chip" onClick={() => practiceFoundation(track.id, track.hub)}>
-                            <Glyph name="play" size={12} />Play
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Standalone trainers quick bar */}
-      <section className="cur-trainers" aria-label="Standalone trainers">
-        <span>Standalone drills:</span>
-        <button type="button" className="cur-chip" onClick={() => onOpenMode("triads")}>
-          <Glyph name="chords" size={13} />Triads trainer
-        </button>
-        <button type="button" className="cur-chip" onClick={() => onOpenMode("ear")}>
-          <Glyph name="ear" size={13} />Ear training
-        </button>
-      </section>
+        </section>
+      </div>
     </main>
   );
 }

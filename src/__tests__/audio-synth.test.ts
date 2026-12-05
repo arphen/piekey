@@ -8,6 +8,7 @@ import {
   renderHatBuffer,
   renderKeysBuffer,
   renderKickBuffer,
+  renderPianoBuffer,
   renderRideBuffer,
 } from "../audio/samples";
 import { detectPitchFromBuffer, frequencyToDetectedPitch } from "../pitchDetection";
@@ -126,6 +127,31 @@ describe("audio synthesis buffers", () => {
     const keys = renderKeysBuffer(ctx, 60, false).getChannelData(0);
     const pad = renderKeysBuffer(ctx, 60, true).getChannelData(0);
     expect(rms(pad, 0, Math.floor(sr * 0.015))).toBeLessThan(rms(keys, 0, Math.floor(sr * 0.015)));
+  });
+
+  it("felt grand piano tracks concert pitch accurately with warm stereo unison and natural decay", () => {
+    const ctx = makeContext(sr);
+    for (const midi of [48, 55, 60, 67, 72, 76]) {
+      const piano = renderPianoBuffer(ctx, midi);
+      assertCleanBuffer(piano, 2);
+      const l = piano.getChannelData(0);
+      const r = piano.getChannelData(1);
+      // Triple-unison stereo imaging yields genuine L/R depth
+      let diff = 0;
+      for (let i = 2000; i < 6000; i++) diff += Math.abs(l[i] - r[i]);
+      expect(diff).toBeGreaterThan(2);
+      // Tracks pitch cleanly across the singing register
+      const pitch = detectMidi(l.subarray(Math.floor(sr * 0.06), Math.floor(sr * 0.06) + 4096), sr);
+      expect(pitch?.midi, `piano midi ${midi}`).toBe(midi);
+      expect(Math.abs(pitch?.cents ?? 99), `piano cents ${midi}`).toBeLessThanOrEqual(8);
+      // Warm organic decay
+      const attackRms = rms(l, Math.floor(sr * 0.02), Math.floor(sr * 0.25));
+      const endRms = rms(l, Math.floor(sr * 3.5), Math.floor(sr * 4.0));
+      expect(endRms).toBeLessThan(attackRms * 0.35);
+    }
+    const a = renderPianoBuffer(makeContext(sr), 60).getChannelData(0);
+    const b = renderPianoBuffer(makeContext(sr), 60).getChannelData(0);
+    expect(a[1200]).toBe(b[1200]);
   });
 
   it("upright bass tracks pitch cleanly and decays naturally", () => {

@@ -71,12 +71,12 @@ describe("one practice window", () => {
       expect(quizMounted).not.toHaveBeenCalled();
       const back = [...host.querySelectorAll("button")].find((button) => button.textContent === "Back to browsing")!;
       await act(async () => { back.click(); await flush(); });
-      expect(host.textContent).toContain("Chord quiz");
+      expect(host.textContent).toContain("Ear quiz");
       locks.held = false;
       await act(async () => { host.querySelector("button")!.click(); await flush(); });
       expect(host.textContent).toContain("Quiz writer");
       await act(async () => { host.querySelector("button")!.click(); await flush(); });
-      expect(host.textContent).toContain("Chord quiz");
+      expect(host.textContent).toContain("Ear quiz");
     } finally { await act(async () => { root.unmount(); await flush(); }); }
   });
 

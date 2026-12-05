@@ -1,11 +1,12 @@
 import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
 import { pluckBuffer } from "../audio/pluck";
-import { bassBuffer, keysBuffer, OneShots } from "../audio/samples";
+import { bassBuffer, keysBuffer, OneShots, pianoBuffer } from "../audio/samples";
 import { categoryRoomScale, createBus } from "../audio/volume";
+import type { PlayedDir } from "./intervals";
 import { voiceProgression, type Voicing } from "./theory";
 
-export type Instrument = "keys" | "guitar";
+export type Instrument = "piano" | "keys" | "guitar";
 
 export interface PlayEvent {
   /** seconds from start */
@@ -15,6 +16,19 @@ export interface PlayEvent {
   /** answer slot this chord belongs to, -1 for context (cadence, home reference) */
   slot: number;
   bassOnly?: boolean;
+}
+
+export interface NoteEvent {
+  /** seconds from start */
+  at: number;
+  /** note sustain before gentle release */
+  dur: number;
+  /** MIDI pitches sounding together (1 for melodic note, 2 for harmonic dyad) */
+  midis: number[];
+  /** visual cue slot: 0 = first note, 1 = second note, 2 = harmonic dyad, -1 = neutral */
+  slot: number;
+  /** velocity 0..1 */
+  vel?: number;
 }
 
 export interface Phrase {
@@ -46,12 +60,61 @@ export function buildEvents(phrases: Phrase[], keyPc: number, secPerChord: numbe
   return out;
 }
 
+/**
+ * Build expressive interval note events.
+ * For melodic intervals, note 1 gently sustains underneath note 2 (like a soft piano damper pedal)
+ * so the ear hears both melodic contour AND true acoustic resonance.
+ */
+export function buildIntervalEvents(
+  rootMidi: number,
+  targetMidi: number,
+  dir: PlayedDir,
+  stepSec = 0.62,
+): NoteEvent[] {
+  if (dir === "harmonic") {
+    return [{ at: 0, dur: Math.max(1.4, stepSec * 2.1), midis: [rootMidi, targetMidi], slot: 2, vel: 0.78 }];
+  }
+  const gap = Math.max(0.36, Math.min(1.15, stepSec));
+  const ring = Math.max(1.25, gap * 1.9);
+  return [
+    { at: 0, dur: gap + 0.52, midis: [rootMidi], slot: 0, vel: 0.84 },
+    { at: gap, dur: ring, midis: [targetMidi], slot: 1, vel: 0.9 },
+  ];
+}
+
+/** Play two intervals back to back from the exact same root note so the ear hears the exact difference. */
+export function buildIntervalContrastEvents(
+  rootMidi: number,
+  targetA: number,
+  targetB: number,
+  dir: PlayedDir,
+  stepSec = 0.56,
+): NoteEvent[] {
+  const first = buildIntervalEvents(rootMidi, targetA, dir, stepSec);
+  const offset = totalNoteDuration(first) + 0.34;
+  const second = buildIntervalEvents(rootMidi, targetB, dir, stepSec).map((e) => ({
+    ...e,
+    at: e.at + offset,
+    slot: e.slot >= 0 ? e.slot + 10 : -1,
+  }));
+  return [...first, ...second];
+}
+
 export function totalDuration(events: PlayEvent[]): number {
   return events.reduce((m, e) => Math.max(m, e.at + e.dur), 0);
 }
 
+export function totalNoteDuration(events: NoteEvent[]): number {
+  return events.reduce((m, e) => Math.max(m, e.at + e.dur), 0);
+}
+
+/** Subtle stereo bench pan: lower notes slightly left, upper notes slightly right. */
+function benchPan(midi: number, spread = 0.22): number {
+  return Math.max(-spread, Math.min(spread, ((midi - 60) / 28) * spread));
+}
+
 class Voices {
-  bus = createBus("band", -2);
+  bus = createBus("band", -1.5);
   shots = new OneShots();
 
   get out() {
@@ -62,7 +125,10 @@ class Voices {
     for (const e of events) {
       bassBuffer(e.voicing.bass);
       if (e.bassOnly) continue;
-      if (instrument === "keys") {
+      if (instrument === "piano") {
+        pianoBuffer(e.voicing.bass);
+        for (const m of e.voicing.upper) pianoBuffer(m);
+      } else if (instrument === "keys") {
         for (const m of e.voicing.upper) keysBuffer(m);
       } else {
         pluckBuffer(e.voicing.bass + 12);
@@ -71,17 +137,27 @@ class Voices {
     }
   }
 
+  prepareNotes(events: NoteEvent[], instrument: Instrument) {
+    for (const e of events) {
+      for (const m of e.midis) {
+        if (instrument === "piano") pianoBuffer(m);
+        else if (instrument === "keys") keysBuffer(m);
+        else pluckBuffer(m);
+      }
+    }
+  }
+
   strum(notes: number[], time: number, spread: number, vel: number, dur: number) {
     const mid = (notes.length - 1) / 2;
-    const room = 0.26 * categoryRoomScale("band");
+    const room = 0.32 * categoryRoomScale("band");
     notes.forEach((m, i) => {
-      const pan = notes.length > 1 ? ((i - mid) / Math.max(1, mid)) * 0.16 : 0;
-      this.shots.play(pluckBuffer(m), this.out, time + i * spread, vel, dur, 0.28, room > 1e-4 ? { pan, room } : { pan });
+      const pan = notes.length > 1 ? ((i - mid) / Math.max(1, mid)) * 0.18 : 0;
+      this.shots.play(pluckBuffer(m), this.out, time + i * spread, vel, dur, 0.36, room > 1e-4 ? { pan, room } : { pan });
     });
   }
 
   stop() {
-    this.shots.stopAll(0.03);
+    this.shots.stopAll(0.035);
   }
 
   dispose() {
@@ -99,7 +175,7 @@ export class EarEngine {
   private timer: number | null = null;
   private uiTimers: number[] = [];
   private finish: (() => void) | null = null;
-  instrument: Instrument = "keys";
+  instrument: Instrument = "piano";
 
   private async ready(): Promise<Voices> {
     ensureAudio();
@@ -136,7 +212,39 @@ export class EarEngine {
         onSlot?.(null);
         resolve();
       };
-      this.uiTimers.push(window.setTimeout(() => this.done(), startMs + totalDuration(events) * 1000 + 150));
+      this.uiTimers.push(window.setTimeout(() => this.done(), startMs + totalDuration(events) * 1000 + 180));
+    });
+  }
+
+  async playNotes(events: NoteEvent[], onSlot?: (slot: number | null) => void): Promise<void> {
+    this.stop();
+    const v = await this.ready();
+    v.prepareNotes(events, this.instrument);
+    const t0 = Tone.now() + 0.06;
+    let i = 0;
+    const tick = () => {
+      const horizon = Tone.now() + 0.2;
+      while (i < events.length && t0 + events[i].at < horizon) {
+        this.soundNote(v, events[i], t0 + events[i].at);
+        i++;
+      }
+      if (i >= events.length && this.timer !== null) {
+        window.clearInterval(this.timer);
+        this.timer = null;
+      }
+    };
+    this.timer = window.setInterval(tick, 35);
+    tick();
+    const startMs = (t0 - Tone.now()) * 1000;
+    for (const e of events) {
+      this.uiTimers.push(window.setTimeout(() => onSlot?.(e.slot), startMs + e.at * 1000));
+    }
+    return new Promise((resolve) => {
+      this.finish = () => {
+        onSlot?.(null);
+        resolve();
+      };
+      this.uiTimers.push(window.setTimeout(() => this.done(), startMs + totalNoteDuration(events) * 1000 + 140));
     });
   }
 
@@ -146,21 +254,62 @@ export class EarEngine {
     f?.();
   }
 
-  private sound(v: Voices, e: PlayEvent, time: number) {
-    const hold = Math.max(0.24, e.dur - 0.05);
+  private soundNote(v: Voices, e: NoteEvent, time: number) {
     const scale = categoryRoomScale("band");
-    v.shots.play(bassBuffer(e.voicing.bass), v.out, time, 0.72, hold, 0.16, scale > 1e-4 ? { room: 0.08 * scale } : undefined);
-    if (e.bassOnly) return;
-    if (this.instrument === "keys") {
+    const dyad = e.midis.length > 1;
+    const baseVel = e.vel ?? 0.85;
+    e.midis.forEach((m, k) => {
+      const microRoll = dyad ? k * 0.006 : 0;
+      const pan = dyad
+        ? (k === 0 ? -0.14 : 0.14)
+        : benchPan(m, 0.2);
+      if (this.instrument === "piano") {
+        const vel = (dyad ? 0.62 : 0.78) * baseVel;
+        const room = 0.38 * scale;
+        v.shots.play(pianoBuffer(m), v.out, time + microRoll, vel, e.dur, 0.52, room > 1e-4 ? { pan, room } : { pan });
+      } else if (this.instrument === "keys") {
+        const vel = (dyad ? 0.5 : 0.64) * baseVel;
+        const room = 0.36 * scale;
+        v.shots.play(keysBuffer(m), v.out, time + microRoll, vel, e.dur, 0.45, room > 1e-4 ? { pan, room } : { pan });
+      } else {
+        const vel = (dyad ? 0.68 : 0.86) * baseVel;
+        const room = 0.34 * scale;
+        v.shots.play(pluckBuffer(m), v.out, time + microRoll * 2, vel, e.dur + 0.15, 0.42, room > 1e-4 ? { pan, room } : { pan });
+      }
+    });
+  }
+
+  private sound(v: Voices, e: PlayEvent, time: number) {
+    const hold = Math.max(0.28, e.dur - 0.02);
+    const scale = categoryRoomScale("band");
+    if (e.bassOnly) {
+      const buf = this.instrument === "piano" ? pianoBuffer(e.voicing.bass) : bassBuffer(e.voicing.bass);
+      const room = 0.2 * scale;
+      v.shots.play(buf, v.out, time, 0.78, hold, 0.3, room > 1e-4 ? { pan: -0.06, room } : { pan: -0.06 });
+      return;
+    }
+    if (this.instrument === "piano") {
+      // Rich acoustic grand: warm left-hand bass + gently rolled right-hand upper voicing
+      const room = 0.34 * scale;
+      v.shots.play(pianoBuffer(e.voicing.bass), v.out, time, 0.58, hold + 0.08, 0.46, room > 1e-4 ? { pan: benchPan(e.voicing.bass, 0.24), room } : { pan: benchPan(e.voicing.bass, 0.24) });
+      // Subtle upright warmth underneath for clear root tracking on small speakers
+      v.shots.play(bassBuffer(e.voicing.bass), v.out, time + 0.004, 0.26, hold, 0.24, scale > 1e-4 ? { room: 0.08 * scale } : undefined);
+      e.voicing.upper.forEach((m, k) => {
+        const pan = benchPan(m, 0.24);
+        v.shots.play(pianoBuffer(m), v.out, time + 0.008 + k * 0.013, 0.38, hold + 0.06, 0.46, room > 1e-4 ? { pan, room } : { pan });
+      });
+    } else if (this.instrument === "keys") {
+      v.shots.play(bassBuffer(e.voicing.bass), v.out, time, 0.7, hold, 0.22, scale > 1e-4 ? { room: 0.1 * scale } : undefined);
       const mid = (e.voicing.upper.length - 1) / 2;
       e.voicing.upper.forEach((m, k) => {
-        const pan = e.voicing.upper.length > 1 ? ((k - mid) / Math.max(1, mid)) * 0.18 : 0;
-        v.shots.play(keysBuffer(m), v.out, time + k * 0.014, 0.34, hold, 0.28, scale > 1e-4 ? { pan, room: 0.28 * scale } : { pan });
+        const pan = e.voicing.upper.length > 1 ? ((k - mid) / Math.max(1, mid)) * 0.2 : 0;
+        v.shots.play(keysBuffer(m), v.out, time + k * 0.015, 0.36, hold + 0.04, 0.38, scale > 1e-4 ? { pan, room: 0.32 * scale } : { pan });
       });
     } else {
+      v.shots.play(bassBuffer(e.voicing.bass), v.out, time, 0.62, hold, 0.2, scale > 1e-4 ? { room: 0.08 * scale } : undefined);
       // down-strum on the chord, a lighter up-strum halfway through longer chords
       const strings = [e.voicing.bass + 12, ...e.voicing.upper];
-      v.strum(strings, time, 0.022, 0.62, hold + 0.1);
+      v.strum(strings, time, 0.022, 0.64, hold + 0.12);
       if (e.dur >= 1) v.strum([...e.voicing.upper].reverse(), time + e.dur / 2, 0.014, 0.38, hold * 0.55);
     }
   }

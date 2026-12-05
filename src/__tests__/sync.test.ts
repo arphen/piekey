@@ -114,6 +114,39 @@ describe("transaction replay", () => {
     expect(merged.stats.rounds).toBe(2);
   });
 
+  it("validates and merges interval ear progress and piano instrument settings", () => {
+    const empty = { stage: 0, mastery: {}, confusion: {}, recent: [] as number[] };
+    const initial = {
+      track: "pop",
+      mode: "intervals",
+      settings: { instrument: "piano", pace: 1.3, length: 4, randomKey: true, fixedKey: 0, intervalDir: "both" },
+      progress: { intervals: empty, pop: empty, jazz: empty },
+      stats: { rounds: 0, streak: 0, best: 0, names: { right: 0, total: 0 } },
+    };
+    const devA = {
+      ...initial,
+      progress: { ...initial.progress, intervals: { ...empty, mastery: { "P5:down": { score: 0.675, attempts: 1 } }, recent: [1] } },
+      stats: { ...initial.stats, rounds: 1, streak: 1, best: 1 },
+    };
+    const devB = {
+      ...initial,
+      progress: { ...initial.progress, intervals: { ...empty, mastery: { "P4:up": { score: 0.675, attempts: 1 } }, confusion: { "P4:down>P5:down": 1 }, recent: [0] } },
+      stats: { ...initial.stats, rounds: 1, streak: 0, best: 0 },
+    };
+    const events = [
+      transaction("base", 1, null, initial, { baseline: true, key: "guitar-ear-v1" }),
+      transaction("a", 1, initial, devA, { clock: 2, context: { base: 1 }, key: "guitar-ear-v1" }),
+      transaction("b", 1, initial, devB, { clock: 2, context: { base: 1 }, key: "guitar-ear-v1" }),
+    ];
+    const snap = parseSyncSnapshot({ format: "fretboard-focus-sync", version: 1, device: "a", createdAt: "2026-12-05T23:00:00Z", transactions: events });
+    const merged = valueAt(snap.transactions, "guitar-ear-v1");
+    expect(merged.settings.instrument).toBe("piano");
+    expect(merged.progress.intervals.mastery["P5:down"].attempts).toBe(1);
+    expect(merged.progress.intervals.mastery["P4:up"].attempts).toBe(1);
+    expect(merged.progress.intervals.confusion["P4:down>P5:down"]).toBe(1);
+    expect(merged.stats.rounds).toBe(2);
+  });
+
   it("keeps a tune deletion while preserving a concurrent offline score edit as a separate copy", () => {
     const tune = { id: "tune-1", name: "Original", xml };
     const baseline = transaction("base", 1, null, tune, { kind: "tune", key: tune.id, baseline: true });

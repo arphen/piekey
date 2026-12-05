@@ -192,6 +192,136 @@ export const keysBuffer = (midi: number) => renderKeysBuffer(rawContext(), midi,
 export const padBuffer = (midi: number) => renderKeysBuffer(rawContext(), midi, true);
 
 /**
+ * Warm felt acoustic grand piano buffer (stereo).
+ * Triple-unison strings with subtle piano stiffness inharmonicity, soft wool-felt hammer onset,
+ * spruce soundboard resonance, and a lush two-stage singing decay for focused ear listening.
+ */
+export function renderPianoBuffer(ctx: BaseAudioContext, midi: number): AudioBuffer {
+  const f0 = midiToHz(midi);
+  const reg = Math.max(0, Math.min(1, (midi - 40) / 40));
+  const decayScale = 1.32 - reg * 0.56;
+  const seconds = 4.2;
+  const key = `piano:${midi}`;
+
+  return cachedStereo(
+    ctx,
+    key,
+    seconds,
+    0.86,
+    (sr, left, right) => {
+      const rng = mulberry32(seedFromKey(key));
+      const nyq = sr * 0.43;
+      const B = 0.00011 + reg * 0.00015;
+      // Felt-hammer harmonic recipe: warm low-mid weight, gentle presence, fast upper damping
+      const baseAmps = [1.0, 0.48, 0.24, 0.13, 0.068, 0.034, 0.016, 0.008];
+      const baseTaus = [1.55, 1.05, 0.66, 0.42, 0.26, 0.16, 0.095, 0.055];
+      const brightTilt = Math.max(0.24, 1 - reg * 0.62);
+
+      // Triple-unison string frequencies: center + slight symmetric stereo detune (±0.55 cents)
+      const fLo = f0 * Math.pow(2, -0.55 / 1200);
+      const fHi = f0 * Math.pow(2, 0.62 / 1200);
+
+      const partials: {
+        amp: number;
+        wC: number;
+        wL: number;
+        wR: number;
+        dFast: number;
+        dSlow: number;
+        eFast: number;
+        eSlow: number;
+        pC: number;
+        pL: number;
+        pR: number;
+      }[] = [];
+
+      for (let k = 1; k <= baseAmps.length; k++) {
+        const stretch = Math.sqrt(1 + B * k * k);
+        const fk = f0 * k * stretch;
+        if (fk >= nyq) break;
+        const amp = baseAmps[k - 1] * (k === 1 ? 1 : k === 2 ? 0.94 : brightTilt);
+        const tau = baseTaus[k - 1] * decayScale;
+        partials.push({
+          amp,
+          wC: (TAU * fk) / sr,
+          wL: (TAU * fLo * k * stretch) / sr,
+          wR: (TAU * fHi * k * stretch) / sr,
+          dFast: Math.exp(-1 / (tau * 0.34 * sr)),
+          dSlow: Math.exp(-1 / (tau * 1.48 * sr)),
+          eFast: 1,
+          eSlow: 1,
+          pC: k * 0.27,
+          pL: k * 0.71 + 0.4,
+          pR: k * 1.13 + 1.1,
+        });
+      }
+
+      const attackS = 0.0045 + (1 - reg) * 0.0025;
+      const invAttack = 1 / (attackS * sr);
+      const dFelt = Math.exp(-1 / (0.011 * sr));
+      const dWood = Math.exp(-1 / (0.018 * sr));
+      let eFelt = 1;
+      let eWood = 1;
+      let feltLp1 = 0;
+      let feltLp2 = 0;
+      const wWood = (TAU * (190 + reg * 110)) / sr;
+
+      for (let i = 0; i < left.length; i++) {
+        const rawAtk = i * invAttack;
+        const atk = rawAtk < 1 ? rawAtk * rawAtk * (3 - 2 * rawAtk) : 1;
+
+        let sumL = 0;
+        let sumR = 0;
+        for (let p = 0; p < partials.length; p++) {
+          const st = partials[p];
+          const env = st.amp * (0.44 * st.eFast + 0.56 * st.eSlow);
+          const cVal = Math.sin(st.pC);
+          const lVal = Math.sin(st.pL);
+          const rVal = Math.sin(st.pR);
+          sumL += env * (0.58 * cVal + 0.34 * lVal + 0.08 * rVal);
+          sumR += env * (0.58 * cVal + 0.08 * lVal + 0.34 * rVal);
+          st.pC += st.wC;
+          st.pL += st.wL;
+          st.pR += st.wR;
+          st.eFast *= st.dFast;
+          st.eSlow *= st.dSlow;
+        }
+
+        // Intimate wool-felt hammer & wooden keybed knock
+        const n = rng() * 2 - 1;
+        feltLp1 += 0.11 * (n - feltLp1);
+        feltLp2 += 0.11 * (feltLp1 - feltLp2);
+        const hammer = feltLp2 * eFelt * 0.16 + Math.sin(wWood * i) * eWood * 0.045;
+        eFelt *= dFelt;
+        eWood *= dWood;
+
+        left[i] = Math.tanh((sumL * atk + hammer) * 0.92);
+        right[i] = Math.tanh((sumR * atk + hammer * 0.92) * 0.92);
+      }
+
+      // Spruce soundboard EQ: warm body, clear laptop-speaker pitch presence, silky felt top
+      biquad(left, "highpass", 48, 0.707, sr);
+      biquad(right, "highpass", 48, 0.707, sr);
+      biquad(left, "peaking", 215, 1.3, sr, 2.2);
+      biquad(right, "peaking", 215, 1.3, sr, 2.2);
+      biquad(left, "peaking", 520, 1.4, sr, -1.4);
+      biquad(right, "peaking", 520, 1.4, sr, -1.4);
+      biquad(left, "peaking", 1180, 1.1, sr, 1.2);
+      biquad(right, "peaking", 1180, 1.1, sr, 1.2);
+      biquad(left, "lowpass", 4500, 0.68, sr);
+      biquad(right, "lowpass", 4500, 0.68, sr);
+      dcBlock(left);
+      dcBlock(right);
+    },
+    1.8,
+    70,
+  );
+}
+
+/** Felt acoustic grand piano (stereo): rich, singing tone tailored for ear listening. */
+export const pianoBuffer = (midi: number) => renderPianoBuffer(rawContext(), midi);
+
+/**
  * Acoustic upright / flatwound warm bass (mono).
  * Plucked string pitch bloom (+13 cents settling over ~24 ms), woody fingerboard attack,
  * dynamic 2-pole lowpass closing smoothly, and genuine acoustic decay.

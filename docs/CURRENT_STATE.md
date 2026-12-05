@@ -1,7 +1,7 @@
 # Current state
 
-Updated **2026-12-05** for the session content, pacing and curriculum overhaul (section below); earlier
-sections date from **2026-11-24** and **2026-11-18**. See [SOL_IMPLEMENTATION.md](SOL_IMPLEMENTATION.md)
+Updated **2026-12-05** for the off-guitar Ear interval trainer, felt grand piano audio, ghostly HUD and Curriculum live-tile HUD overhaul (section below); earlier
+sections date from **2026-12-05**, **2026-11-24** and **2026-11-18**. See [SOL_IMPLEMENTATION.md](SOL_IMPLEMENTATION.md)
 for delivered boundaries and remaining product work.
 This is the authoritative description of what exists, what is only partly built, and what is
 broken. Update it when a feature's status changes; wishes belong in [BACKLOG.md](BACKLOG.md).
@@ -75,6 +75,20 @@ the review no longer showed a false claim that another window was practising. Re
 handoff remains a separate hardware/lifecycle check. Progress recordings now have real Play/Pause,
 Restart and seek buttons for the played cursor, sharing one routed player per comparison. Controls,
 cleanup and late-start cancellation have mounted coverage; physical audio remains unverified.
+
+## Off-guitar Ear interval trainer, felt piano & ghostly HUDs (2026-12-05)
+
+- **Didactic interval training (`src/ear/intervals.ts`, `src/ear/useEarTrainer.ts`, `src/sync/model.ts`)**:
+  - Added a 7-stage progressive interval curriculum starting with **Stage 1: Perfect intervals (`P4`, `P5`, `P8`) both ascending and descending**, then layering thirds (`m3`, `M3`), steps (`m2`, `M2`), tritone (`TT`), sixths (`m6`, `M6`), sevenths (`m7`, `M7`), and mixed melodic + harmonic dyads.
+  - Tracks per-interval+direction mastery (`${id}:${dir}`) and directional mix-ups (`actual:dir>guess:dir`) inside `guitar-ear-v1` (`progress.intervals`), weighting weak directions more heavily, preventing back-to-back identical root pitches, keeping pitches in the clear `C3–E5` range, and offering 1-tap instant answers, audition-on-tap from the same root after reveal, harmonic dyad clues (`H`), and same-root A/B contrast playback (`▶ actual vs guess`).
+  - Sync validation (`validEar` in `src/sync/model.ts`) and merge (`src/sync/merge.ts`) accept `"piano"`, `intervalDir`, and `progress.intervals` compatibly alongside Pop and Jazz chord tracks.
+- **Listening audio (`src/audio/samples.ts`, `src/ear/engine.ts`)**:
+  - Added stereo **Felt Grand Piano** (`renderPianoBuffer` / `pianoBuffer`) with triple-unison symmetric stereo detune, subtle piano string stiffness inharmonicity, soft wool-felt hammer onset, spruce soundboard EQ, and two-stage singing decay; selectable alongside Rhodes (`keys`) and Acoustic Guitar (`guitar`).
+  - Extended `EarEngine` with `buildIntervalEvents`, `buildIntervalContrastEvents`, and `playNotes` featuring gentle damper-pedal overlap on melodic intervals, micro-rolled harmonic dyads, keyboard-mapped stereo panning, and shared wooden room ambience.
+- **Ghostly center-stage Ear HUD & Live-Tile Curriculum HUD (`src/components/EarView.tsx`, `src/components/EarHub.tsx`, `src/ear/ear.css`, `src/components/CurriculumView.tsx`, `src/song/curriculum.css`, `src/shell.css`)**:
+  - Replaced `EarView`'s 2-column card/sidebar layout with a transparent full-viewport HUD centered over `AbyssalWater`: luminous center Resonance Orb (Intervals) / floating chord slots (Chords & Songs), flanking left/right listening & telemetry wings, center-docked translucent answer tiles with per-tile mastery hairlines, and on-demand ghostly Path/Mastery tile grid & Settings overlays.
+  - Redesigned `CurriculumView` from stacked text rows into an icon-forward live-tile Start-Menu HUD (Practice, Record, Ear & Triads live tiles across the top; translucent Songs, My Exercises, Scales & 4-color-coded Foundations tile clusters floating over the lagoon).
+- **Verified:** `make check`, `npm run build:quiet`, extended `ear.test.ts` / `audio-synth.test.ts` / `sync.test.ts` / `platform.test.tsx`, and live browser inspection at `1440×900` across Curriculum HUD, Ear Intervals (live & reveal), HUD Map overlay, and Ear Chords with `0` console errors and clean clearance above `GuitarNav`. **Runtime-unverified:** audible listening balance of the felt grand piano on physical headphones/laptop speakers and portrait/mobile touch layouts.
 
 ## Session content, pacing & curriculum overhaul (2026-12-05)
 

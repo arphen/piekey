@@ -200,7 +200,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/pluck.ts` — `renderPluckBuffer:95`, `BufferPluck:155`, `pluckBuffer:207`
 - `src/audio/recorder.ts` — `TakeMeta:9`, `StoredTake:20`, `RecordingSaveStatus:21`, `Recording:22`, `getPendingTakes:29`, `getRecordingSaves:30`, `subscribeRecordingSaves:31`, `toDrop:73`, `saveTake:79`, `finishTake:117`, `retryPendingTakes:128`, `readAllTakes:144`, `readExportableTakes:157`, `storeTransferredTake:164`, `listTakes:176`, `takeAudio:189` (+1 more)
 - `src/audio/room.ts` — `roomIrBuffer:28`, `roomSend:89`, `attachRoomBus:109`
-- `src/audio/samples.ts` — `renderKeysBuffer:72`, `keysBuffer:189`, `padBuffer:192`, `renderBassBuffer:199`, `bassBuffer:257`, `renderRideBuffer:263`, `rideBuffer:321`, `renderHatBuffer:324`, `hatBuffer:363`, `renderKickBuffer:370`, `kickBuffer:401`, `renderClickBuffer:408`, `clickBuffer:442`, `renderHarmonicBuffer:448`, `harmonicBuffer:484`, `PlayOptions:486` (+1 more)
+- `src/audio/samples.ts` — `renderKeysBuffer:72`, `keysBuffer:189`, `padBuffer:192`, `renderPianoBuffer:199`, `pianoBuffer:322`, `renderBassBuffer:329`, `bassBuffer:387`, `renderRideBuffer:393`, `rideBuffer:451`, `renderHatBuffer:454`, `hatBuffer:493`, `renderKickBuffer:500`, `kickBuffer:531`, `renderClickBuffer:538`, `clickBuffer:572`, `renderHarmonicBuffer:578` (+3 more)
 - `src/audio/setup.ts` — `InputSetup:2`, `AudioSetup:7`, `currentInputSetup:14`, `currentAudioSetup:15`, `setInputSetup:16`, `setOutputSetup:17`, `sameInputSetup:18`, `sameAudioSetup:20`
 - `src/audio/usePlayer.ts` — `usePlayer:57`
 - `src/audio/useTakePlayback.ts` — `useTakePlayback:23`
@@ -209,12 +209,12 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/Calibrate.tsx` — `Calibrate:35`
 - `src/components/CampfireView.tsx` — `CampfireView:21`
 - `src/components/ChordBox.tsx` — `ChordBox:15`
-- `src/components/CurriculumView.tsx` — `CurriculumViewProps:51`, `CurriculumView:60`
+- `src/components/CurriculumView.tsx` — `CurriculumViewProps:60`, `CurriculumView:69`
 - `src/components/DeviceSync.tsx` — `DeviceSync:13`
 - `src/components/DeviceSyncPanel.tsx` — `DeviceSyncPanel:15`
 - `src/components/Ear.tsx` — `Ear:9`
 - `src/components/EarHub.tsx` — `EarHub:11`
-- `src/components/EarView.tsx` — `EarView:25`
+- `src/components/EarView.tsx` — `EarView:49`
 - `src/components/ExerciseRecorder.tsx` — `ExerciseRecorderProps:120`, `ExerciseRecorder:128`
 - `src/components/FocusView.tsx` — `FocusView:30`
 - `src/components/FreePlay.tsx` — `FreePlay:108`
@@ -270,10 +270,11 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/core/shapes.ts` — `ShapeNote:8`, `ScaleShape:15`, `harmonicMinorShapes:46`, `rootShape:57`, `ShapeDrill:61`, `DRILL_LABELS:63`, `shapeDrill:75`
 - `src/core/tunes/autumnLeaves.ts` — `buildAutumnLeaves:77`, `buildMinorVamp:92`
 - `src/ear/ear.css`
-- `src/ear/engine.ts` — `Instrument:8`, `PlayEvent:10`, `Phrase:20`, `buildEvents:32`, `totalDuration:49`, `EarEngine:97`
+- `src/ear/engine.ts` — `Instrument:9`, `PlayEvent:11`, `NoteEvent:21`, `Phrase:34`, `buildEvents:46`, `buildIntervalEvents:68`, `buildIntervalContrastEvents:86`, `totalDuration:103`, `totalNoteDuration:107`, `EarEngine:173`
+- `src/ear/intervals.ts` — `IntervalId:9`, `IntervalFamily:10`, `IntervalDir:11`, `PlayedDir:12`, `IntervalDef:14`, `INTERVAL_DEFS:27`, `INTERVAL_ORDER:174`, `IntervalStage:178`, `INTERVAL_STAGES:196`, `intervalVocab:206`, `intervalMasteryKey:212`, `intervalMasterySummary:217`, `INTERVAL_STAGE_WINDOW:238`, `readyToAdvanceIntervals:240`, `GeneratedInterval:258`, `GenIntervalOptions:265` (+6 more)
 - `src/ear/library.ts` — `MySong:10`, `MY_SONGS:22`, `LIBRARY_SIZE:40`, `spotifyUrl:42`, `isInUserRepertoire:58`, `songsFor:62`, `matchFamous:85`
 - `src/ear/theory.ts` — `Quality:8`, `TrackId:9`, `Mode:10`, `ChordSym:12`, `INTERVALS:25`, `CHORDS:39`, `Stage:72`, `Track:77`, `TRACKS:84`, `vocabulary:116`, `tonicId:120`, `KEY_NAMES:128`, `noteName:133`, `chordName:139`, `pitchClasses:147`, `Rng:154` (+21 more)
-- `src/ear/useEarTrainer.ts` — `EarMode:22`, `TrackProgress:24`, `Settings:33`, `ChordQuestion:57`, `NameQuestion:68`, `Question:77`, `earSummary:107`, `useEarTrainer:125`, `EarTrainer:413`
+- `src/ear/useEarTrainer.ts` — `EarMode:41`, `ProgressTrack:42`, `TrackProgress:44`, `Settings:53`, `IntervalQuestion:78`, `ChordQuestion:88`, `NameQuestion:99`, `Question:108`, `earSummary:146`, `useEarTrainer:187`, `EarTrainer:622`
 - `src/follow/follower.ts` — `FollowState:46`, `initFollow:72`, `stepFollow:233`, `takeFrom:268`
 - `src/follow/search.ts` — `SearchState:23`, `initSearch:46`, `distance:59`, `SearchOptions:65`, `stepSearch:71`, `searchSummary:111`
 - `src/follow/useFollower.ts` — `useFollower:7`
@@ -405,7 +406,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/sync/exchange.ts` — `RecordingDescriptor:12`, `ExchangeProgress:25`, `ExchangeResult:26`, `parseRecordingManifest:36`, `recordingHash:57`, `exchangeState:96`, `createTransferFile:155`, `importTransferFile:168`
 - `src/sync/journal.ts` — `SyncTransaction:4`, `syncableStorageKey:5`, `SyncState:17`, `getSyncState:27`, `subscribeSyncState:28`, `recordStorageChange:169`, `recordLibraryChange:175`, `recordLibraryRemoval:190`, `bootstrapStorage:195`, `bootstrapLibrary:198`, `withSyncSuppressed:202`, `flushSyncJournal:212`, `readSyncJournal:218`, `PracticeTransactionRead:237`, `readPracticeTransactions:242`, `importSyncTransactions:272`
 - `src/sync/merge.ts` — `Projection:315`, `projectTransactions:318`
-- `src/sync/model.ts` — `SyncTransaction:12`, `SyncSnapshot:30`, `SyncConflict:38`, `MergeResult:45`, `syncableStorageKey:55`, `isRecord:59`, `canonical:64`, `parseValue:70`, `validTune:75`, `validAttemptConditions:96`, `validGoalData:175`, `parseSyncSnapshot:234`, `addedRows:266`, `compactValues:278`, `unionTransactions:309`
+- `src/sync/model.ts` — `SyncTransaction:12`, `SyncSnapshot:30`, `SyncConflict:38`, `MergeResult:45`, `syncableStorageKey:55`, `isRecord:59`, `canonical:64`, `parseValue:70`, `validTune:75`, `validAttemptConditions:96`, `validGoalData:175`, `parseSyncSnapshot:236`, `addedRows:268`, `compactValues:280`, `unionTransactions:311`
 - `src/sync/state.ts` — `MergeResult:7`, `SyncConflict:7`, `SyncSnapshot:7`, `SyncTransaction:7`, `parseSyncSnapshot:8`, `flushSyncJournal:9`, `getSyncState:9`, `subscribeSyncState:9`, `initializeSyncJournal:15`, `captureSnapshot:29`, `mergeSnapshot:94`
 - `src/sync/sync.css`
 - `src/sync/transport.ts` — `PairedDevice:3`, `PairInvite:10`, `SyncConnection:18`, `SyncTransportOptions:29`, `SyncTransport:42`, `syncNetworkConfig:51`, `encodePairInvite:149`, `decodePairInvite:153`, `createSyncTransport:458`

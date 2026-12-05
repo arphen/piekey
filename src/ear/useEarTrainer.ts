@@ -1,6 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getStoredItem, setStoredItem } from "../storage";
-import { buildEvents, EarEngine, type Instrument, type Phrase } from "./engine";
+import {
+  buildEvents,
+  buildIntervalContrastEvents,
+  buildIntervalEvents,
+  EarEngine,
+  type Instrument,
+  type NoteEvent,
+  type Phrase,
+} from "./engine";
+import {
+  generateInterval,
+  INTERVAL_DEFS,
+  INTERVAL_STAGES,
+  intervalMasteryKey,
+  intervalVocab,
+  readyToAdvanceIntervals,
+  type IntervalDir,
+  type IntervalId,
+  type PlayedDir,
+} from "./intervals";
 import { songsFor, type MySong } from "./library";
 import {
   cadence,
@@ -19,7 +38,8 @@ import {
   type TrackId,
 } from "./theory";
 
-export type EarMode = "chords" | "names";
+export type EarMode = "intervals" | "chords" | "names";
+export type ProgressTrack = TrackId | "intervals";
 
 export interface TrackProgress {
   stage: number;
@@ -32,11 +52,12 @@ export interface TrackProgress {
 
 export interface Settings {
   instrument: Instrument;
-  /** seconds per chord */
+  /** seconds per chord (intervals scale proportionally) */
   pace: number;
   length: number;
   randomKey: boolean;
   fixedKey: number;
+  intervalDir: IntervalDir;
 }
 
 interface Stats {
@@ -50,8 +71,18 @@ interface Saved {
   track: TrackId;
   mode: EarMode;
   settings: Settings;
-  progress: Record<TrackId, TrackProgress>;
+  progress: Record<ProgressTrack, TrackProgress>;
   stats: Stats;
+}
+
+export interface IntervalQuestion {
+  kind: "intervals";
+  serial: number;
+  interval: IntervalId;
+  dir: PlayedDir;
+  rootMidi: number;
+  targetMidi: number;
+  picked: IntervalId | null;
 }
 
 export interface ChordQuestion {
@@ -74,15 +105,15 @@ export interface NameQuestion {
   picked: string | null;
 }
 
-export type Question = ChordQuestion | NameQuestion;
+export type Question = IntervalQuestion | ChordQuestion | NameQuestion;
 
 const STORE = "guitar-ear-v1";
 const emptyProgress = (): TrackProgress => ({ stage: 0, mastery: {}, confusion: {}, recent: [] });
 const DEFAULTS: Saved = {
   track: "pop",
-  mode: "chords",
-  settings: { instrument: "keys", pace: 1.3, length: 4, randomKey: true, fixedKey: 0 },
-  progress: { pop: emptyProgress(), jazz: emptyProgress() },
+  mode: "intervals",
+  settings: { instrument: "piano", pace: 1.3, length: 4, randomKey: true, fixedKey: 0, intervalDir: "both" },
+  progress: { intervals: emptyProgress(), pop: emptyProgress(), jazz: emptyProgress() },
   stats: { rounds: 0, streak: 0, best: 0, names: { right: 0, total: 0 } },
 };
 
@@ -91,11 +122,19 @@ function load(): Saved {
     const raw = getStoredItem(STORE);
     if (!raw) return DEFAULTS;
     const s = JSON.parse(raw) as Partial<Saved>;
+    const mode: EarMode = s.mode === "intervals" || s.mode === "chords" || s.mode === "names" ? s.mode : DEFAULTS.mode;
+    const track: TrackId = s.track === "jazz" ? "jazz" : "pop";
     return {
       ...DEFAULTS,
       ...s,
+      mode,
+      track,
       settings: { ...DEFAULTS.settings, ...s.settings },
-      progress: { pop: { ...emptyProgress(), ...s.progress?.pop }, jazz: { ...emptyProgress(), ...s.progress?.jazz } },
+      progress: {
+        intervals: { ...emptyProgress(), ...s.progress?.intervals },
+        pop: { ...emptyProgress(), ...s.progress?.pop },
+        jazz: { ...emptyProgress(), ...s.progress?.jazz },
+      },
       stats: { ...DEFAULTS.stats, ...s.stats },
     };
   } catch {
@@ -104,9 +143,26 @@ function load(): Saved {
 }
 
 /** Where each ear track stands, read from storage (the keystone on Home). */
-export function earSummary(): { tracks: { id: TrackId; label: string; stage: number; stages: number }[]; rounds: number; fill: number } {
+export function earSummary(): {
+  tracks: { id: ProgressTrack; label: string; stage: number; stages: number }[];
+  rounds: number;
+  fill: number;
+} {
   const saved = load();
-  const tracks = (Object.keys(TRACKS) as TrackId[]).map((id) => ({ id, label: TRACKS[id].label, stage: saved.progress[id]?.stage ?? 0, stages: TRACKS[id].stages.length }));
+  const tracks: { id: ProgressTrack; label: string; stage: number; stages: number }[] = [
+    {
+      id: "intervals",
+      label: "Intervals",
+      stage: saved.progress.intervals?.stage ?? 0,
+      stages: INTERVAL_STAGES.length,
+    },
+    ...(Object.keys(TRACKS) as TrackId[]).map((id) => ({
+      id,
+      label: TRACKS[id].label,
+      stage: saved.progress[id]?.stage ?? 0,
+      stages: TRACKS[id].stages.length,
+    })),
+  ];
   const fill = saved.stats.rounds > 0 ? Math.max(...tracks.map((t) => (t.stage + 1) / t.stages)) : 0;
   return { tracks, rounds: saved.stats.rounds, fill };
 }
@@ -122,11 +178,19 @@ function pickWeighted<T>(items: T[], weights: number[], rng: () => number): T {
 /** Early stages give you the first chord (always home) so you can find your footing. */
 const anchored = (stage: number) => stage < 2;
 
+function clampRootForInterval(rootMidi: number, st: number, dir: PlayedDir): number {
+  const lo = dir === "down" ? 48 + st : 48;
+  const hi = dir === "down" ? 76 : 76 - st;
+  return Math.max(lo, Math.min(hi, rootMidi));
+}
+
 export function useEarTrainer() {
   const [saved, setSaved] = useState<Saved>(load);
   const { track, mode, settings, progress, stats } = saved;
   const prog = progress[track];
+  const intervalProgress = progress.intervals;
   const vocab = useMemo(() => vocabulary(track, prog.stage), [track, prog.stage]);
+  const ivVocab = useMemo(() => intervalVocab(intervalProgress.stage), [intervalProgress.stage]);
 
   useEffect(() => {
     try {
@@ -144,7 +208,8 @@ export function useEarTrainer() {
 
   const [cursor, setCursor] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [unlocked, setUnlocked] = useState<number | null>(null);
+  const [unlocked, setUnlocked] = useState<{ kind: "intervals" | "chords"; stage: number } | null>(null);
+  const prevRootRef = useRef<number | undefined>(undefined);
 
   const nextKey = useCallback(
     () => (settings.randomKey ? Math.floor(rngRef.current() * 12) : settings.fixedKey),
@@ -152,8 +217,25 @@ export function useEarTrainer() {
   );
 
   const makeQuestion = useCallback(
-    (m: EarMode = mode, t: TrackId = track, p: TrackProgress = progress[t]): Question => {
+    (
+      m: EarMode = mode,
+      t: TrackId = track,
+      p: TrackProgress = progress[t],
+      ivProg: TrackProgress = progress.intervals,
+      dirMode: IntervalDir = settings.intervalDir,
+    ): Question => {
       const rng = rngRef.current;
+      if (m === "intervals") {
+        const gen = generateInterval({
+          stage: ivProg.stage,
+          dirMode,
+          mastery: ivProg.mastery,
+          prevRootMidi: prevRootRef.current,
+          rng,
+        });
+        prevRootRef.current = gen.rootMidi;
+        return { kind: "intervals", serial: ++serial, ...gen, picked: null };
+      }
       if (m === "names") {
         let pool = famousPool(t, p.stage);
         if (pool.length < 4) {
@@ -172,12 +254,14 @@ export function useEarTrainer() {
       const given = ids.map((_, i) => anchor && i === 0);
       return { kind: "chords", serial: ++serial, ids, keyPc: nextKey(), answers: ids.map((id, i) => (given[i] ? id : null)), given, revealed: false };
     },
-    [mode, track, progress, settings.length, nextKey],
+    [mode, track, progress, settings.length, settings.intervalDir, nextKey],
   );
 
   const [q, setQ] = useState<Question>(() => makeQuestion());
 
   /* ---------- audio ---------- */
+
+  const intervalStepSec = Math.max(0.38, Math.min(1.05, settings.pace * 0.48));
 
   const run = useCallback(
     async (phrases: Phrase[], keyPc: number, pace = settings.pace) => {
@@ -187,6 +271,12 @@ export function useEarTrainer() {
     },
     [settings.pace],
   );
+
+  const runNotes = useCallback(async (events: NoteEvent[]) => {
+    setPlaying(true);
+    await engine.current!.playNotes(events, setCursor);
+    setPlaying(false);
+  }, []);
 
   const stop = useCallback(() => {
     engine.current?.stop();
@@ -204,41 +294,89 @@ export function useEarTrainer() {
     [track, q],
   );
 
-  const questionIds = q.kind === "chords" ? q.ids : q.answer.numerals;
+  const questionIds = q.kind === "chords" ? q.ids : q.kind === "names" ? q.answer.numerals : [];
 
   const play = useCallback(
     (withCadence = true) => {
+      if (q.kind === "intervals") {
+        void runNotes(buildIntervalEvents(q.rootMidi, q.targetMidi, q.dir, intervalStepSec));
+        return;
+      }
       const phrases: Phrase[] = withCadence ? [homeCadence()] : [];
       // named progressions are loops: hear it twice
       if (q.kind === "names") phrases.push({ ids: questionIds, slotBase: 0, gap: 0.5 });
       phrases.push({ ids: questionIds, slotBase: 0 });
       void run(phrases, q.keyPc);
     },
-    [homeCadence, questionIds, q, run],
+    [homeCadence, questionIds, q, run, runNotes, intervalStepSec],
+  );
+
+  /** Hear the active interval stacked simultaneously as a harmonic dyad (helpful clue!). */
+  const playIntervalHarmonic = useCallback(() => {
+    if (q.kind !== "intervals") return;
+    void runNotes(buildIntervalEvents(q.rootMidi, q.targetMidi, "harmonic", intervalStepSec));
+  }, [q, runNotes, intervalStepSec]);
+
+  /** Audition any interval from the current root note (or C4 outside interval mode). */
+  const auditionInterval = useCallback(
+    (id: IntervalId, dir?: PlayedDir) => {
+      const d: PlayedDir = dir ?? (q.kind === "intervals" ? q.dir : "up");
+      const st = INTERVAL_DEFS[id].semitones;
+      const base = q.kind === "intervals" ? q.rootMidi : d === "down" ? 67 : 60;
+      const root = clampRootForInterval(base, st, d);
+      const target = d === "down" ? root - st : root + st;
+      void runNotes(buildIntervalEvents(root, target, d, intervalStepSec));
+    },
+    [q, runNotes, intervalStepSec],
+  );
+
+  /** Contrast two intervals back-to-back from the same root note. */
+  const contrastIntervals = useCallback(
+    (actual: IntervalId, guess: IntervalId, dir?: PlayedDir) => {
+      const d: PlayedDir = dir ?? (q.kind === "intervals" ? q.dir : "up");
+      const maxSt = Math.max(INTERVAL_DEFS[actual].semitones, INTERVAL_DEFS[guess].semitones);
+      const base = q.kind === "intervals" ? q.rootMidi : d === "down" ? 67 : 60;
+      const root = clampRootForInterval(base, maxSt, d);
+      const tA = d === "down" ? root - INTERVAL_DEFS[actual].semitones : root + INTERVAL_DEFS[actual].semitones;
+      const tB = d === "down" ? root - INTERVAL_DEFS[guess].semitones : root + INTERVAL_DEFS[guess].semitones;
+      void runNotes(buildIntervalContrastEvents(root, tA, tB, d, intervalStepSec * 0.92));
+    },
+    [q, runNotes, intervalStepSec],
   );
 
   const playBass = useCallback(() => {
+    if (q.kind === "intervals") {
+      playIntervalHarmonic();
+      return;
+    }
     void run([{ ids: [tonicId(track)], slotBase: -1, bassOnly: true, gap: 0.5 }, { ids: questionIds, slotBase: 0, bassOnly: true }], q.keyPc);
-  }, [run, track, questionIds, q.keyPc]);
+  }, [run, track, questionIds, q, playIntervalHarmonic]);
 
-  const playHome = useCallback(() => void run([{ ids: [tonicId(track)], slotBase: -1, len: 1.5 }], q.keyPc), [run, track, q.keyPc]);
+  const playHome = useCallback(() => {
+    if (q.kind === "intervals") {
+      void runNotes([{ at: 0, dur: 1.1, midis: [q.rootMidi], slot: 0, vel: 0.85 }]);
+      return;
+    }
+    void run([{ ids: [tonicId(track)], slotBase: -1, len: 1.5 }], q.keyPc);
+  }, [run, runNotes, track, q]);
 
   /** Hear a chord against home: I → X → I. The fastest way to learn a chord's "flavour". */
   const audition = useCallback(
-    (id: string, keyPc = q.keyPc) => {
+    (id: string, keyPc = q.kind === "intervals" ? 0 : q.keyPc) => {
       const home = tonicId(track);
       void run([{ ids: id === home ? [home] : [home, id, home], slotBase: -1 }], keyPc);
     },
-    [run, track, q.keyPc],
+    [run, track, q],
   );
 
   /** Alternate two easily-confused chords, each framed by home. */
   const contrast = useCallback(
     (a: string, b: string) => {
       const home = tonicId(track);
-      void run([{ ids: [home, a, home], slotBase: -1, gap: 0.6 }, { ids: [home, b, home], slotBase: -1 }], q.keyPc);
+      const keyPc = q.kind === "intervals" ? 0 : q.keyPc;
+      void run([{ ids: [home, a, home], slotBase: -1, gap: 0.6 }, { ids: [home, b, home], slotBase: -1 }], keyPc);
     },
-    [run, track, q.keyPc],
+    [run, track, q],
   );
 
   const playAnswer = useCallback(() => {
@@ -257,11 +395,54 @@ export function useEarTrainer() {
     [run],
   );
 
-  const playCorrect = useCallback(() => void run([{ ids: questionIds, slotBase: 0 }], q.keyPc), [questionIds, q.keyPc, run]);
+  const playCorrect = useCallback(() => {
+    if (q.kind === "intervals") {
+      play(false);
+      return;
+    }
+    void run([{ ids: questionIds, slotBase: 0 }], q.keyPc);
+  }, [questionIds, q, run, play]);
 
   /* ---------- answering ---------- */
 
   const activeSlot = q.kind === "chords" && !q.revealed ? q.answers.findIndex((a) => a === null) : -1;
+
+  const pickInterval = useCallback(
+    (id: IntervalId) => {
+      if (q.kind !== "intervals") return;
+      if (q.picked !== null) {
+        auditionInterval(id, q.dir);
+        return;
+      }
+      const ok = id === q.interval;
+      let p = {
+        ...intervalProgress,
+        mastery: { ...intervalProgress.mastery },
+        confusion: { ...intervalProgress.confusion },
+      };
+      const mKey = intervalMasteryKey(q.interval, q.dir);
+      p.mastery[mKey] = updateMastery(p.mastery[mKey], ok);
+      if (!ok) {
+        const cKey = `${q.interval}:${q.dir}>${id}:${q.dir}`;
+        p.confusion[cKey] = (p.confusion[cKey] ?? 0) + 1;
+      }
+      p.recent = [...p.recent, ok ? 1 : 0].slice(-20);
+      if (readyToAdvanceIntervals(p.recent, ivVocab, p.mastery) && p.stage < INTERVAL_STAGES.length - 1) {
+        p = { ...p, stage: p.stage + 1, recent: [] };
+        setUnlocked({ kind: "intervals", stage: p.stage });
+      }
+      setSaved((s) => {
+        const streak = ok ? s.stats.streak + 1 : 0;
+        return {
+          ...s,
+          progress: { ...s.progress, intervals: p },
+          stats: { ...s.stats, rounds: s.stats.rounds + 1, streak, best: Math.max(s.stats.best, streak) },
+        };
+      });
+      setQ({ ...q, picked: id });
+    },
+    [q, intervalProgress, ivVocab, auditionInterval],
+  );
 
   const choose = useCallback(
     (id: string) => {
@@ -312,7 +493,7 @@ export function useEarTrainer() {
     const perfect = acc === 1;
     if (readyToAdvance(p.recent, vocab, p.mastery) && p.stage < TRACKS[track].stages.length - 1) {
       p = { ...p, stage: p.stage + 1, recent: [] };
-      setUnlocked(p.stage);
+      setUnlocked({ kind: "chords", stage: p.stage });
     }
     setSaved((s) => {
       const streak = perfect ? s.stats.streak + 1 : 0;
@@ -367,28 +548,45 @@ export function useEarTrainer() {
     (t: TrackId) => {
       stop();
       setSaved((s) => ({ ...s, track: t }));
-      setQ(makeQuestion(mode, t, progress[t]));
+      setQ(makeQuestion(mode, t, progress[t], progress.intervals, settings.intervalDir));
     },
-    [stop, makeQuestion, mode, progress],
+    [stop, makeQuestion, mode, progress, settings.intervalDir],
   );
 
   const setMode = useCallback(
     (m: EarMode) => {
       stop();
       setSaved((s) => ({ ...s, mode: m }));
-      setQ(makeQuestion(m));
+      setQ(makeQuestion(m, track, progress[track], progress.intervals, settings.intervalDir));
     },
-    [stop, makeQuestion],
+    [stop, makeQuestion, track, progress, settings.intervalDir],
   );
 
   const setStage = useCallback(
     (stage: number) => {
       stop();
+      if (mode === "intervals") {
+        const p = { ...progress.intervals, stage, recent: [] };
+        setSaved((s) => ({ ...s, progress: { ...s.progress, intervals: p } }));
+        setQ(makeQuestion("intervals", track, progress[track], p, settings.intervalDir));
+        return;
+      }
       const p = { ...progress[track], stage, recent: [] };
       setSaved((s) => ({ ...s, progress: { ...s.progress, [track]: p } }));
-      setQ(makeQuestion(mode, track, p));
+      setQ(makeQuestion(mode, track, p, progress.intervals, settings.intervalDir));
     },
-    [stop, progress, track, makeQuestion, mode],
+    [stop, progress, track, makeQuestion, mode, settings.intervalDir],
+  );
+
+  const setIntervalDir = useCallback(
+    (dir: IntervalDir) => {
+      stop();
+      setSaved((s) => ({ ...s, settings: { ...s.settings, intervalDir: dir } }));
+      if (mode === "intervals") {
+        setQ(makeQuestion("intervals", track, progress[track], progress.intervals, dir));
+      }
+    },
+    [stop, makeQuestion, mode, track, progress],
   );
 
   const updateSettings = useCallback((patch: Partial<Settings>) => {
@@ -397,14 +595,25 @@ export function useEarTrainer() {
 
   const reset = useCallback(() => {
     stop();
-    setSaved((s) => ({ ...s, progress: { ...s.progress, [track]: emptyProgress() }, stats: DEFAULTS.stats }));
-    setQ(makeQuestion(mode, track, emptyProgress()));
-  }, [stop, track, makeQuestion, mode]);
+    const target: ProgressTrack = mode === "intervals" ? "intervals" : track;
+    const fresh = emptyProgress();
+    setSaved((s) => ({ ...s, progress: { ...s.progress, [target]: fresh }, stats: DEFAULTS.stats }));
+    setQ(
+      makeQuestion(
+        mode,
+        track,
+        target === track ? fresh : progress[track],
+        target === "intervals" ? fresh : progress.intervals,
+        settings.intervalDir,
+      ),
+    );
+  }, [stop, track, makeQuestion, mode, progress, settings.intervalDir]);
 
   return {
-    track, mode, settings, progress: prog, stats, vocab, q, cursor, playing, activeSlot,
+    track, mode, settings, progress: prog, intervalProgress, stats, vocab, ivVocab, q, cursor, playing, activeSlot,
     unlocked, dismissUnlock: () => setUnlocked(null),
     play, playBass, playHome, playSong, audition, contrast, playAnswer, playCorrect, stop,
+    playIntervalHarmonic, auditionInterval, contrastIntervals, pickInterval, setIntervalDir,
     choose, setSlot, undo, check, pickName, next,
     setTrack, setMode, setStage, updateSettings, reset,
   };
