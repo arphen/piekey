@@ -24,7 +24,8 @@ exact phrases in `SongCoach`; do not restore an inline Learn flow. Ear (`src/ear
 ## Stack
 
 - React 18.3 + ReactDOM 18.3, Vite 5.4, TypeScript 5.6 (strict; `noUnusedLocals`, `noUnusedParameters`).
-- Tone.js 15.1 for the transport, synths and backing band; `@tonejs/midi` for MIDI export; VexFlow 4.2 for notation.
+- Tone.js 15.1 for the transport, synths and backing band; VexFlow 4.2 for notation. `@tonejs/midi` is
+  still installed but unused (see Cleanup candidates in `docs/CURRENT_STATE.md`).
 - Vitest 2.1 + jsdom; tests live under `src/__tests__/`. ESLint runs the React hooks rules only
   (`eslint.config.js`, `make lint`); there is no formatter.
 - Node 18+ (Vite 5 requirement). No Node version file is committed.

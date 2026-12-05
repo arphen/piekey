@@ -19,7 +19,7 @@ import {
 import type { SessionSetApi } from "../song/sessionSet";
 import { relativeDay } from "../overview/visual";
 import { today } from "../song/leitner";
-import { ChordSymbol } from "./LeadSheet";
+import { ChordSymbol } from "./ChordSymbol";
 import { Glyph } from "./Glyph";
 import { SpotifyRepertoirePanel } from "./SpotifyRepertoirePanel";
 

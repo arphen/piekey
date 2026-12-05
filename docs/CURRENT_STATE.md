@@ -190,8 +190,8 @@ dedicated "play the progression" card exists yet; a tune with no chord symbols h
   Play along or Wait for me mode competes with the full-screen session.
 - Full-screen **Practice session** (`SongCoach`) with multi-tune exercise mixing, free play,
   settings, calibration, input/output device choice, and the done-screen summary.
-- Older `LearnView`/`useCoach` modules and stored `guitar-learn:*` data remain compatible legacy
-  code/data; the Song page no longer renders them.
+- The old Learn flow (`LearnView`/`useCoach`) was removed on 2026-12-06. Stored `guitar-learn:*`
+  data is still accepted by sync and backup for compatibility, but nothing reads it.
 
 **Canonical modern path:** Tunes → Practice session → `SongCoach`. See
 [PRACTICE_SESSION.md](PRACTICE_SESSION.md) for behavior and gestures.
@@ -530,7 +530,7 @@ card. Progressions are not logged to `guitar-freeplay` or the map yet.
 | `guitar-changes`, `guitar-changes-times` | (none) | Written by the removed ii–V–I drill; no longer read or written. |
 | `guitar-tunes-v2` | `tunes/library.ts` | Imported tune index: stable id/name, part/voice and small XML or large-XML reference. |
 | `guitar-tune` | `TuneView.tsx` | Currently selected tune id. |
-| `guitar-learn:<tune>` | `tunes/useCoach.ts` | Learn-mode plan progress. |
+| `guitar-learn:<tune>` | (none) | Written by the removed Learn flow; still accepted by sync for compatibility, no longer read. |
 | `guitar-latency` | `audio/latency.ts` | Measured input lag bound to input device/sample rate and output route. |
 | `guitar-arc` | `song/planner.ts` | The planner's current focus (mistake class, start day, strength). |
 | `guitar-recordings` (IndexedDB) | `audio/recorder.ts` | Run-through takes per tune. |
@@ -696,8 +696,10 @@ no Playwright or other browser automation.
 These modules remain in the source. Review their consumers before removing them.
 
 - `src/reading/*` — only `Score`'s test uses it now (the Reading mode runs on `song/reading.ts` cards).
-- `src/audio/exportMidi.ts` — `exportBackingMidi` has no UI wiring; MIDI export is effectively
-  unfinished.
+- `src/core/demos.ts` — only tests use it since the unused lead-sheet hover demos were removed.
+- `@tonejs/midi` — no code imports it since the unwired MIDI export was removed (2026-12-06). Drop
+  it with `npm uninstall @tonejs/midi` and remove its entry from `notices/` and
+  `THIRD_PARTY_NOTICES.md`.
 - Legacy-only code in `src/core/`: `PathStep` (contract), `landings.ts` (`landingMoves`,
   `LandingMove`, `stepShort`: voice-leading landings for the removed Practice) and the exported
   `buildAutumnLeaves`. Kept as possibly useful logic; only tests and each other use them.

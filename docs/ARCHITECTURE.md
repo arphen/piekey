@@ -118,8 +118,7 @@ printed bars with notes/rests, chord symbols, key/meter/tempo, repeats/endings/j
 numbers, and optional comping voicings. `buildTimeline` expands the playing order into `Slot[]` and
 `Target[]` (the actual notes to play, with ties collapsed and timing in beats). Used by:
 
-- Tunes: score-centered `TuneView` and listening-only `usePlayback`; legacy `LearnView`/`useCoach`
-  remain as compatible modules but are not rendered by Song.
+- Tunes: score-centered `TuneView` and listening-only `usePlayback`.
 - SongCoach: `buildDeck` turns the `LeadSheet` + `Timeline` into exercise cards.
 - The flowing score: `flowOf` (`src/tunes/flow.ts`, pure) unrolls a card's slots into a forward
   stream of bars (repeats, endings and jumps resolved; their marks dropped), maps every target to its
@@ -428,7 +427,7 @@ applied by the detector. String attribution is inferred by `song/fingering.ts`, 
 | `src/components/Fretboard.tsx` | Shared fretboard renderer: notes, labels, position window, pattern, active step, ghosts, pulses. |
 | `src/components/Score.tsx` | VexFlow renderer: bars, chords, repeats/endings, tuplets, results, cursor, playhead, focus/hide bars, note labels, fingering. |
 | `src/components/ScoreFlow.tsx` | The flowing score: one time-proportional line in SVG pieces, clock-driven scroll under a still now-line, form strip, sticky clef, zoom gestures. |
-| `src/components/LeadSheet.tsx` | Lead-sheet layout with chord symbols and bar selection. |
+| `src/components/ChordSymbol.tsx` | Chord symbol with superscript quality and optional Roman numeral. |
 | `src/components/GuitarPad.tsx` | Guitar-as-controller primitives: `useNoteKeys`, `useToneKeys`, `useSummon`, `GuitarPad`, `NoteTag`, `ToneTag`, tone-key assignment. |
 | `src/components/keyContext.ts` | Key/Roman React contexts. |
 | `src/components/Transport.tsx` | Shared play/stop, BPM, swing, click, count-in, mix, loop controls for `usePlayer`. |
@@ -489,7 +488,6 @@ applied by the detector. String attribution is inferred by `song/fingering.ts`, 
 | `src/tunes/order.ts` | `playOrder`, `buildTimeline`, `slotOfBar`, `firstTargetAt`, `printedResults`. |
 | `src/tunes/flow.ts` | `flowOf`: a card's slots as forward bars, target ↔ flow-note mapping, printed or found sections. |
 | `src/tunes/usePlayback.ts` | Audio-clock playback and in-time scoring. |
-| `src/tunes/useCoach.ts` | Learn-mode plan progression and persisted state. |
 | `src/tunes/learn.ts` | `buildPlan` (2-bar units with thin-unit merging, sections from rehearsal marks or `flowOf`), `partDensity` (thin-part flagging), chord landings, melody-over-chords reduction. |
 | `src/tunes/unzip.ts` | `.mxl` unzip. |
 | `src/tunes/chordName.ts` | Names chords from voicings when the file has no symbols. |
@@ -878,8 +876,8 @@ Do not create a new AudioContext, a new click scheduler, or a new tick-based tim
    (timeline/scoring) coexist. They solve different problems but overlap in click/backing. Prefer
    `usePlayback` for note-accurate work and `usePlayer` for bar/pattern work; do not add a third.
 3. **Note-name/spelling duplication.** `musicTheory.ts`, `core/scales.ts`, `song/harmony.ts`,
-   `song/deck.ts` (`noteName`), `tunes/chordName.ts`, `Score.tsx` (`prettyChord`), `LearnView`
-   (`pretty`) all have spelling/formatting logic. Reuse the domain functions where possible; the
+   `song/deck.ts` (`noteName`), `tunes/chordName.ts`, `Score.tsx` (`prettyChord`) and `ChordSymbol`
+   all have spelling/formatting logic. Reuse the domain functions where possible; the
    presentation formatters can stay local.
 4. **Large orchestration files.** `SongCoach.tsx` (~1,650 lines), `useSession.ts` (~990),
    `deck.ts` (~760). Split only along clear seams (stage components, pure helpers) and keep tests
@@ -888,8 +886,9 @@ Do not create a new AudioContext, a new click scheduler, or a new tick-based tim
    supported. Adding them is a product decision, not a quick refactor.
 6. **No browser automation.** CI runs `make check` and the build on every push to `main`, but there
    is no Playwright, so browser/audio/mic behavior is unverified by automation.
-7. **Dead/unused code.** `audio/exportMidi.ts` (no UI) and the legacy-only bits listed under
-   "Cleanup candidates" in CURRENT_STATE. Either wire or remove with approval.
+7. **Legacy-only code.** The bits listed under "Cleanup candidates" in CURRENT_STATE are reached
+   only by tests. Unreachable modules (the unwired MIDI export, the old Learn flow, the unused
+   lead-sheet view and its hover demos) were removed on 2026-12-06. Remove more only with approval.
 8. **Node types are global.** `@types/node` is a dev dependency and `tsconfig.json` sets no
    `types` list, so Node globals typecheck everywhere under `src/`. Keep Node APIs out of app code
    (nothing uses them today), and keep local conversion and parser experiments outside the published

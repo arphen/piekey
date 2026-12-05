@@ -207,9 +207,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/agent/brief.ts` — `BriefMaterial:5`, `BriefDays:11`, `BriefScope:12`, `PracticeBriefInput:14`, `PracticeBrief:72`, `buildPracticeBrief:202`
 - `src/audio/backing.ts` — `BackingKind:5`, `BackingEvent:7`, `compVoicing:39`, `generateBacking:52`
 - `src/audio/context.ts` — `ensureAudio:18`
-- `src/audio/demo.ts` — `DEMO_BPM:14`, `DemoPlayback:59`, `playDemo:68`, `demoNow:133`
 - `src/audio/dsp.ts` — `TAU:3`, `midiToHz:5`, `mulberry32:8`, `seedFromKey:18`, `BiquadType:27`, `biquad:30`, `dcBlock:123`, `normalizeChannels:136`
-- `src/audio/exportMidi.ts` — `exportBackingMidi:5`
 - `src/audio/humanize.ts` — `roundRobinDetune:11`, `beatAccent:17`, `melodyVelocity:27`, `StrumNote:41`, `strumChord:55`, `guitarFilterHz:100`
 - `src/audio/latency.ts` — `loadLatency:39`, `saveLatency:43`, `inputLag:56`, `latencyMeasured:64`, `fitLatency:71`, `nativeContext:89`, `heardTime:98`, `heardPerf:106`, `PAINT_LEAD_S:114`, `ctxToPerf:117`, `ClockAnchor:121`, `createClockAnchor:134`
 - `src/audio/output.ts` — `SYSTEM_OUTPUT:11`, `OutputDevice:13`, `canChooseOutput:34`, `savedOutput:36`, `listOutputs:44`, `setOutput:68`, `restoreOutput:84`, `watchOutputs:102`, `useOutputs:110`
@@ -229,6 +227,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/Calibrate.tsx` — `Calibrate:35`
 - `src/components/CampfireView.tsx` — `CampfireView:21`
 - `src/components/ChordBox.tsx` — `ChordBox:15`
+- `src/components/ChordSymbol.tsx` — `ChordSymbol:7`
 - `src/components/CurriculumView.tsx` — `CurriculumViewProps:60`, `CurriculumView:69`
 - `src/components/DeviceSync.tsx` — `DeviceSync:13`
 - `src/components/DeviceSyncPanel.tsx` — `DeviceSyncPanel:15`
@@ -244,10 +243,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/GoalChooser.tsx` — `GoalChooser:9`
 - `src/components/GuitarNav.tsx` — `GuitarNav:17`
 - `src/components/GuitarPad.tsx` — `PAD_NOTES:23`, `SUMMON_HINT:99`, `SummonVisual:102`, `useSummon:118`, `toneKeysFor:189`, `drawerToneKeys:201`, `useToneKeys:218`, `noteName:269`, `useNoteKeys:276`, `NoteTag:334`, `ToneTag:344`, `PadRow:354`, `GuitarPad:360`
-- `src/components/HoverDemo.tsx` — `HoverDemo:25`
 - `src/components/InputBar.tsx` — `InputBar:17`
-- `src/components/LeadSheet.tsx` — `LeadSheet:35`, `ChordSymbol:210`
-- `src/components/LearnView.tsx` — `LearnView:34`
 - `src/components/LibraryGrid.tsx` — `LibraryGrid:39`
 - `src/components/OverviewView.tsx` — `OverviewView:75`
 - `src/components/PassiveTree.tsx` — `TreeView:9`, `NodeSkinProps:16`, `NodeSkin:25`, `TreeSkins:32`, `stagePoint:39`, `progressClasses:44`, `PassiveTree:49`
@@ -465,7 +461,6 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/tunes/starter.ts` — `STARTER_ENTRY:23`
 - `src/tunes/tunes.css`
 - `src/tunes/unzip.ts` — `unzip:4`
-- `src/tunes/useCoach.ts` — `Phase:13`, `useCoach:42`
 - `src/tunes/usePlayback.ts` — `PlaybackMix:32`, `PassScore:49`, `phraseGrid:160`, `entrySubdivision:173`, `usePlayback:183`
 
 ## tunes

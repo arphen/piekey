@@ -3,7 +3,7 @@ import { parseTuneEntry, type TuneEntry } from "../tunes/library";
 import { buildCampfireSheet } from "../tunes/campfire";
 import { ChordBox } from "./ChordBox";
 import { Glyph } from "./Glyph";
-import { ChordSymbol } from "./LeadSheet";
+import { ChordSymbol } from "./ChordSymbol";
 import "../tunes/campfire.css";
 
 interface CampfireViewProps {

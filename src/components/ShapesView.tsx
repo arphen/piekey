@@ -7,7 +7,7 @@ import { buildMinorVamp } from "../core/tunes/autumnLeaves";
 import { intervalToDegree, mod } from "../musicTheory";
 import { Fretboard, type LabelMode } from "./Fretboard";
 import { useKey } from "./keyContext";
-import { ChordSymbol } from "./LeadSheet";
+import { ChordSymbol } from "./ChordSymbol";
 import { Transport } from "./Transport";
 
 const DRILLS: ShapeDrill[] = ["run", "threes", "thirds"];
