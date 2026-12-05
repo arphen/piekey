@@ -2,7 +2,7 @@ SHELL := /bin/bash
 NPM_REGISTRY ?= https://registry.npmjs.org
 PORT ?= 5173
 
-.PHONY: install run build preview stop test test-file test-related typecheck quick map-update map-check check hooks publish report
+.PHONY: install run build preview stop test test-file test-related typecheck quick lint map-update map-check check hooks publish report
 
 install:
 	npm install --registry $(NPM_REGISTRY)
@@ -62,6 +62,12 @@ test-file:
 test-related:
 	@test -n "$(FILE)" || { echo "Usage: make test-related FILE=src/song/deck.ts"; exit 2; }
 	@npx vitest related --run "$(FILE)" --reporter=dot
+
+# React hooks rules only (eslint.config.js). Not part of `make check` until its packages are installed
+# and the existing suppressions are reviewed; see docs/HANDOFF.md.
+lint:
+	@test -x node_modules/.bin/eslint || { echo "ESLint is not installed: npm install -D eslint eslint-plugin-react-hooks @typescript-eslint/parser"; exit 2; }
+	@npx --no-install eslint src
 
 # Regenerate the checked-in symbol index after adding, removing, or renaming files.
 map-update:

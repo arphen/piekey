@@ -25,7 +25,8 @@ exact phrases in `SongCoach`; do not restore an inline Learn flow. Ear (`src/ear
 
 - React 18.3 + ReactDOM 18.3, Vite 5.4, TypeScript 5.6 (strict; `noUnusedLocals`, `noUnusedParameters`).
 - Tone.js 15.1 for the transport, synths and backing band; `@tonejs/midi` for MIDI export; VexFlow 4.2 for notation.
-- Vitest 2.1 + jsdom; tests live under `src/__tests__/`. No linter or formatter is configured.
+- Vitest 2.1 + jsdom; tests live under `src/__tests__/`. ESLint runs the React hooks rules only
+  (`eslint.config.js`, `make lint`); there is no formatter.
 - Node 18+ (Vite 5 requirement). No Node version file is committed.
 - npm is the only package manager; the lockfile is `package-lock.json`.
 
@@ -116,6 +117,7 @@ Run from the repository root. Prefer quiet forms and redirect long output.
 | Dev server | `make run` (port 5173; stops a stale listener first) |
 | Build | `npm run build` or `make build`; quiet: `npm run build:quiet` |
 | Typecheck | `npm run typecheck` (or `make typecheck`) |
+| Hooks lint | `make lint` (React hooks rules only; not yet part of `make check`) |
 | Fast loop | `make quick` (typecheck only) |
 | One test file | `make test-file FILE=src/__tests__/song.test.ts` |
 | Related tests | `make test-related FILE=src/song/deck.ts` |
@@ -135,8 +137,10 @@ every push to `main`, then deploys Pages; `make check` is the same gate locally.
 - While editing: run `make quick` plus the smallest test that covers the change
   (`make test-file FILE=...` or `make test-related FILE=...`).
 - Do not run `make test` or `make check` after every edit. They are handoff gates, not a watch loop.
-- Do not add lint, format, CI or other cleanup tooling unless the task is specifically about
-  tooling. Prefer the smallest mechanical check that covers the change.
+- Do not add lint rules, formatters, CI or other cleanup tooling unless the task is specifically
+  about tooling. Prefer the smallest mechanical check that covers the change. A hooks dependency
+  left out on purpose gets a reason after the directive:
+  `// eslint-disable-line react-hooks/exhaustive-deps -- runs once per card (cardKey)`.
 - Before handoff: run `make check` once. If it fails, read the bounded tail instead of rerunning
   the whole command repeatedly.
 

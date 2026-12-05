@@ -54,6 +54,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `Makefile`
 - `README.md`
 - `THIRD_PARTY_NOTICES.md`
+- `eslint.config.js`
 - `index.html`
 - `package.json`
 - `tsconfig.json`

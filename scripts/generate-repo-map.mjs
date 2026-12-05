@@ -29,6 +29,7 @@ const ROOT_FILES = [
   "AGENTS.md",
   "ASSETS.md",
   "LICENSE",
+  "eslint.config.js",
   "Makefile",
   "README.md",
   "THIRD_PARTY_NOTICES.md",
