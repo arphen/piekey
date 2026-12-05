@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { heardTime, inputLag, loadLatency, saveLatency } from "../audio/latency";
+import { createClockAnchor, heardTime, inputLag, loadLatency, saveLatency } from "../audio/latency";
 import { setInputSetup, setOutputSetup } from "../audio/setup";
 import { loadProfile, saveProfile, type Profile } from "../listen/calibration";
+import { analyzeTimingAudit, isTimingTrusted, loadTimingAudit, measuredNoiseFloorMs, saveTimingAudit } from "../listen/timingAudit";
 import { DEFAULT_TUNING } from "../pitchDetection";
 import { createOnsets } from "../song/freeplay";
 import { createEstimator } from "../song/estimator";
-import { assessTiming, judgePitch, timingReady, type PitchSample, type PitchWindow } from "../tunes/scoring";
+import { assessTiming, detectTimingPatterns, judgePitch, timingReady, timingTolerance, type PitchSample, type PitchWindow } from "../tunes/scoring";
 
 const windowOf = (patch: Partial<PitchWindow> = {}): PitchWindow => ({
   midi: 60, anyOctave: false, start: 1000, end: 1500, first: false, last: false,
@@ -148,5 +149,106 @@ describe("calibration belongs to the opened hardware", () => {
     const measured = JSON.parse(localStorage.getItem("guitar-latency")!);
     localStorage.setItem("guitar-latency", JSON.stringify({ ...measured, method: undefined }));
     expect(loadLatency()).toBeNull();
+  });
+
+  it("audits speaker-to-mic scatter separately from constant acoustic delay and respects hardware setup", () => {
+    const scheduled = Array.from({ length: 12 }, (_, i) => 1000 + i * 500);
+    // 62 ms constant round-trip delay with ±2 ms jitter -> tight verdict despite 62 ms offset
+    const tightDetected = scheduled.map((t, i) => t + 62 + ((i % 2 === 0) ? 2 : -2));
+    const tight = analyzeTimingAudit(scheduled, tightDetected, "worklet");
+    expect(tight.verdict).toBe("tight");
+    expect(tight.medianOffsetMs).toBeCloseTo(62, 0);
+    expect(tight.rmsScatterMs).toBeLessThanOrEqual(3);
+    saveTimingAudit(tight);
+    expect(loadTimingAudit()?.verdict).toBe("tight");
+    expect(measuredNoiseFloorMs()).toBeCloseTo(2, 0);
+    expect(isTimingTrusted("analyser")).toBe(true); // tight audit certifies this setup
+
+    // Noisy pipeline (±24 ms alternating jitter) marks untrusted even if worklet reported
+    const noisyDetected = scheduled.map((t, i) => t + 50 + (i % 2 === 0 ? 24 : -24));
+    const noisy = analyzeTimingAudit(scheduled, noisyDetected, "analyser");
+    expect(noisy.verdict).toBe("noisy");
+    saveTimingAudit(noisy);
+    expect(isTimingTrusted("worklet")).toBe(false);
+
+    // Changing output invalidates the stored audit and falls back to worklet-only trust
+    setOutputSetup("headphones");
+    expect(loadTimingAudit()).toBeNull();
+    expect(measuredNoiseFloorMs()).toBe(0);
+    expect(isTimingTrusted("analyser")).toBe(false);
+    expect(isTimingTrusted("worklet")).toBe(true);
+  });
+});
+
+describe("realistic tolerances, gross-vs-scatter verdicts, and pattern detection", () => {
+  it("widens fast-16th tolerance to human resolution and folds audited noise floor in quadrature", () => {
+    // 16ths at 120 bpm: beat = 500 ms, spacing = 125 ms -> >= 38 ms (was 25 ms)
+    const fast = timingTolerance(500, 125);
+    expect(fast).toBeGreaterThanOrEqual(38);
+    expect(fast).toBeLessThan(62.5);
+    expect(timingTolerance(500, 125, 15)).toBeCloseTo(Math.hypot(fast, 15), 2);
+  });
+
+  it("keeps fine scatter informational when untrusted while still catching gross timing breakdown", () => {
+    // ~48 ms scatter at 120 bpm 16ths: slightly looser than 38 ms limit, but far from gross
+    const looseOffsets = [0, -48, 48, -48, 48, -48, 0];
+    const trusted = assessTiming(looseOffsets, 120, 125, { trusted: true });
+    expect(trusted.ready).toBe(false);
+    expect(trusted.grossError).toBe(false);
+    expect(trusted.steeringPass).toBe(false);
+    expect(trusted.scatterBand).toBe("loose");
+
+    const untrusted = assessTiming(looseOffsets, 120, 125, { trusted: false });
+    expect(untrusted.grossError).toBe(false);
+    expect(untrusted.steeringPass).toBe(true);
+
+    // Catastrophic scatter (~115 ms RMS) is a gross error even when untrusted
+    const gross = assessTiming([0, -100, 100, -100, 0], 120, 500, { trusted: false });
+    expect(gross.grossError).toBe(true);
+    expect(gross.steeringPass).toBe(false);
+    expect(gross.scatterBand).toBe("gross");
+  });
+
+  it("flags structured patterns (early after rest, rushed subdivisions, drift) and ignores random scatter", () => {
+    // Random alternating scatter around 0 -> no structural pattern
+    const randomNotes = [-28, 31, -25, 29, -30, 26, -24, 27].map((offsetMs) => ({ offsetMs, afterRest: false, spacingMs: 500 }));
+    expect(detectTimingPatterns(randomNotes, 500)).toEqual([]);
+
+    // Repeated early entries after rests
+    const restNotes = [
+      { offsetMs: 4, afterRest: false, spacingMs: 500 },
+      { offsetMs: -42, afterRest: true, spacingMs: 500 },
+      { offsetMs: 6, afterRest: false, spacingMs: 500 },
+      { offsetMs: -38, afterRest: true, spacingMs: 500 },
+      { offsetMs: 2, afterRest: false, spacingMs: 500 },
+      { offsetMs: -45, afterRest: true, spacingMs: 500 },
+    ];
+    expect(detectTimingPatterns(restNotes, 500).some((p) => p.kind === "early-after-rest")).toBe(true);
+
+    // Rushed fast subdivisions vs steady quarter notes
+    const subNotes = [
+      { offsetMs: 5, spacingMs: 500 },
+      { offsetMs: -32, spacingMs: 125 },
+      { offsetMs: -28, spacingMs: 125 },
+      { offsetMs: -35, spacingMs: 125 },
+      { offsetMs: 4, spacingMs: 500 },
+    ];
+    expect(detectTimingPatterns(subNotes, 500).some((p) => p.kind === "rushed-subdivision")).toBe(true);
+  });
+
+  it("smooths clock-anchor jitter between AudioContext.currentTime and performance.now", () => {
+    let perf = 1000;
+    let ctxTime = 1.0;
+    const spy = vi.spyOn(performance, "now").mockImplementation(() => perf);
+    const fakeCtx = { get currentTime() { return ctxTime; } } as unknown as AudioContext;
+    const anchor = createClockAnchor(fakeCtx);
+    // Feed steady readings with one 12 ms OS spike; median filter keeps the anchor clean
+    for (let i = 0; i < 9; i++) {
+      ctxTime = 1.0 + i * 0.025;
+      perf = 1000 + i * 25 + (i === 4 ? 12 : 0);
+      anchor.sample();
+    }
+    expect(Math.abs(anchor.toPerf(2.0) - 2000)).toBeLessThan(2);
+    spy.mockRestore();
   });
 });

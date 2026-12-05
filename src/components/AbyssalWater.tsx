@@ -1,4 +1,17 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  lerpOklch,
+  MOMENT_SPECS,
+  oklchToSrgb,
+  readStageFxEnabled,
+  resolveStageVisual,
+  STAGE_FX_EVENT,
+  STAGE_FX_KEY,
+  STAGE_LOOKS,
+  type Oklch,
+  type RoomMoment,
+  type RoomStage,
+} from "../pool/stage";
 import swirlUrl from "../assets/pond-swirl.webp";
 import abyssUrl from "../assets/pond-abyss.webp";
 import currentUrl from "../assets/pond-current.webp";
@@ -47,13 +60,23 @@ export interface WaterDrive {
   beatCounting: boolean;
   decay?: number;
   missSerial?: number;
+  stage?: RoomStage;
+  intensity?: number; // 0..1 closeness to the player's edge + groove
+  moment?: RoomMoment | null;
 }
 
 const waterDrives: { current: WaterDrive }[] = [];
+let labDriveOverride: { current: WaterDrive } | null = null;
 const waterDriveWakers = new Set<() => void>();
 const liveListeners = new Set<() => void>();
 const notifyLive = () => { liveListeners.forEach((fn) => fn()); };
 let poolPaceOverride: number | null = null;
+
+/** Dev scrubber hook (.harness/gl.html): overrides the active WaterDrive without playing a guitar. */
+export function setWaterLabOverride(drive: { current: WaterDrive } | null): void {
+  labDriveOverride = drive;
+  waterDriveWakers.forEach((fn) => fn());
+}
 
 /** Lets PoolHost share its paced crescendo curve with AbyssalWater so the foreground water and mist veil breathe together. */
 export function publishPoolPace(pace: number | null): void {
@@ -102,7 +125,7 @@ export function useLiveAbyssalWater(): boolean {
 }
 
 const activeWaterDrive = (): WaterDrive | null =>
-  waterDrives.length ? waterDrives[waterDrives.length - 1].current : null;
+  labDriveOverride?.current ?? (waterDrives.length ? waterDrives[waterDrives.length - 1].current : null);
 
 interface SceneConfig {
   panX: number; // horizontal station along the continuous 7-photo hex-tiled lagoon
@@ -250,6 +273,17 @@ uniform vec4 healWave; // xy pos, z age (s), w strength: 3D relief restoration w
 uniform float hasWakes;
 uniform float hasSwells;
 uniform float hasWounds;
+uniform float stageMix;        // 0 = legacy look, 1 = OKLCH stage/intensity look
+uniform float stageIntensity;  // 0..1 player edge + groove
+uniform float stageMotion;     // fluid drift / contour / vein-crawl speed multiplier
+uniform float stageRelief;     // 3D relief parallax & micro-octave depth multiplier
+uniform float stageHueSpread;  // spatial hue gradient across the flow surface
+uniform vec3 stageAbyss;       // OKLCH-resolved deep shadow water anchor
+uniform vec3 stageVein;        // OKLCH-resolved primary algae vein hue
+uniform vec3 stageCrest;       // OKLCH-resolved peak specular crest (e.g. white-hot green or warm gold)
+uniform vec3 stageAccent;      // OKLCH-resolved beat-accent excursion (cyan/blue or chartreuse/gold)
+uniform vec4 momentWave;       // x age (s), y strength, z speed, w duration
+uniform vec3 momentColor;      // OKLCH-resolved liquid gesture tint
 uniform sampler2D tex0;
 uniform sampler2D tex1;
 uniform sampler2D tex2;
@@ -542,19 +576,22 @@ void main() {
   // Unified texture-modulation depth axis: gentle tactile 3D breath at rest, deepening into full
   // self-flowing relief, recursive detail unfolding, and contour shimmer as musical groove builds.
   float grooveAxis = bloom * 0.58 + zone * 0.44 + playEnergy * bloom * 0.10;
-  float beatBreath = sway * (0.15 + 0.20 * bloom + 0.14 * downbeat);
+  float edgeBoost = stageMix * stageIntensity * 0.34;
+  float beatBreath = sway * (0.15 + 0.20 * bloom + 0.14 * downbeat + stageMix * stageIntensity * 0.12);
   float localDepth = ptrNear * 0.42 + burstLocal * 0.35 + noteNear * (0.26 + 0.28 * bloom) + swellLocal * 0.24 + healLocal * 0.32;
-  float depth = clamp((0.18 + grooveAxis + beatBreath + localDepth) * alive * reliefMask, 0.0, 1.0);
+  float reliefScale = mix(1.0, stageRelief, stageMix);
+  float depth = clamp((0.18 + grooveAxis + edgeBoost + beatBreath + localDepth) * alive * reliefMask * reliefScale, 0.0, 1.0);
 
-  // Smooth low-frequency ambient curl.
+  // Smooth low-frequency ambient curl (accelerated cleanly by stageMotion at high intensity / push).
+  float motionMul = mix(1.0, stageMotion, stageMix);
   vec2 q = p * 1.25 + drift * 0.45;
-  float f0 = fbm(q + vec2(t * 0.014, -t * 0.011));
-  float fx = fbm(q + vec2(0.06 + t * 0.014, -t * 0.011));
-  float fy = fbm(q + vec2(t * 0.014, 0.06 - t * 0.011));
-  vec2 curl = vec2(fy - f0, -(fx - f0)) * (0.24 + agitation * 0.14 + bloom * 0.16);
+  float f0 = fbm(q + vec2(t * 0.014 * motionMul, -t * 0.011 * motionMul));
+  float fx = fbm(q + vec2(0.06 + t * 0.014 * motionMul, -t * 0.011 * motionMul));
+  float fy = fbm(q + vec2(t * 0.014 * motionMul, 0.06 - t * 0.011 * motionMul));
+  vec2 curl = vec2(fy - f0, -(fx - f0)) * (0.24 + agitation * 0.14 + bloom * 0.16 + stageMix * stageIntensity * 0.18);
 
-  vec2 coord = p + drift + swirl * 0.26 + curl * 0.12;
-  float cPhase = t * (0.36 + 0.34 * bloom + 0.26 * zone) + sway * 0.55 - noteHue * 2.2;
+  vec2 coord = p + drift + swirl * 0.26 + curl * (0.12 + stageMix * stageIntensity * 0.05);
+  float cPhase = t * (0.36 + 0.34 * bloom + 0.26 * zone) * motionMul + sway * 0.55 - noteHue * 2.2;
 
   vec3 raw = abyssColor;
   vec2 grad = vec2(0.0);
@@ -574,9 +611,9 @@ void main() {
     if (hasWakes > 0.5 && ptrNear > 0.01) {
       viewTilt += clamp((wake0 - p) * 2.4, vec2(-1.0), vec2(1.0)) * ptrNear * 0.95;
     }
-    vec2 parallax = (hMacro - 0.34) * viewTilt * (0.011 + 0.036 * depth);
-    float crawlWave = 0.58 * sin(t * 0.36 + hMacro * 4.5 + f0 * 2.2) + 0.42 * sin(t * 0.21 - hMacro * 3.0 + p.x * 0.9);
-    vec2 veinCrawl = flowDir * (0.006 + 0.028 * depth) * crawlWave;
+    vec2 parallax = (hMacro - 0.34) * viewTilt * (0.011 + 0.036 * depth) * mix(1.0, 0.85 + 0.30 * stageRelief, stageMix);
+    float crawlWave = 0.58 * sin(t * 0.36 * motionMul + hMacro * 4.5 + f0 * 2.2) + 0.42 * sin(t * 0.21 * motionMul - hMacro * 3.0 + p.x * 0.9);
+    vec2 veinCrawl = flowDir * (0.006 + 0.028 * depth) * mix(1.0, 0.8 + 0.35 * stageMotion, stageMix) * crawlWave;
 
     vec2 liveCoord = coord + parallax + veinCrawl;
     float dummyH;
@@ -620,8 +657,10 @@ void main() {
   float matMask = smoothstep(0.04, 0.19, greenness) * smoothstep(0.18, 0.55, luma);
   float veinMask = smoothstep(0.10, 0.26, greenness) * smoothstep(0.30, 0.66, luma);
 
-  // Deep glossy nocturnal Prussian-blue abyssal water.
-  vec3 deepOcean = abyssColor * (0.82 + 0.88 * smoothstep(0.08, 0.84, f0));
+  // Deep glossy nocturnal Prussian-blue abyssal water — shadows stay ink-deep even at peak intensity.
+  vec3 effectiveAbyss = mix(abyssColor, stageAbyss, stageMix * 0.85);
+  float shadowDeepen = 1.0 - stageMix * stageIntensity * 0.22;
+  vec3 deepOcean = effectiveAbyss * (0.82 + 0.88 * smoothstep(0.08, 0.84, f0)) * shadowDeepen;
   vec3 waterSheen = vec3(0.006, 0.036, 0.115) * smoothstep(0.30, 0.88, f0) * (0.68 + 0.32 * oceanSheen);
   vec3 baseWater = deepOcean + waterSheen;
 
@@ -648,41 +687,66 @@ void main() {
     smoothstep(0.16, 0.72, luma)
   );
   vec3 darkMat = mix(coolMat, mutedMat, dimVeil * 0.75);
-  // Deep saturated wet jewel emerald/jade (never pale chalky mint).
-  vec3 photoTint = mix(vec3(0.18, 0.72, 0.58), vec3(0.14, 0.88, 0.54), bloom * 0.55 + zone * 0.35);
-  vec3 photoDetail = pow(max(raw, 0.0), vec3(2.55 - bloom * 0.24 - zone * 0.18)) * photoTint;
+  // Deep saturated wet jewel emerald/jade (never pale chalky mint), steered smoothly by OKLCH stageVein.
+  vec3 legacyPhotoTint = mix(vec3(0.18, 0.72, 0.58), vec3(0.14, 0.88, 0.54), bloom * 0.55 + zone * 0.35);
+  vec3 photoTint = mix(legacyPhotoTint, mix(stageVein, stageCrest, 0.22 * stageIntensity), stageMix * 0.78);
+  float gammaContrast = 2.55 - bloom * 0.24 - zone * 0.18 + stageMix * stageIntensity * 0.26;
+  vec3 photoDetail = pow(max(raw, 0.0), vec3(gammaContrast)) * photoTint;
   vec3 algaeBody = mix(darkMat, photoDetail, 0.52 + bloom * 0.22 + zone * 0.18) * reliefShade;
 
   float matVis = mix(0.40 * (1.0 - calmCenter * (0.50 - zone * 0.20)) + bloom * 0.09 + zone * 0.14, 0.76 + bloom * 0.08 + zone * 0.10, rim);
   vec3 color = mix(baseWater, algaeBody, clamp(matMask * matVis, 0.0, 0.88));
   color *= (1.0 - woundMask * 0.24);
 
-  // Deep saturated nocturnal jewel hues for tight wet specular & topographic contour iridescence.
+  // Perceptual OKLCH color trajectory:
+  //   - Hue varies organically across the surface along the flow (flowBand) instead of flattening
+  //   - High intensity lifts glossy liquid crests toward white-hot green (stageCrest) while
+  //     keeping dark abyssal voids deep
+  //   - Beat accents flash brief cyan/blue or chartreuse-gold (stageAccent) strictly along steep ridges
   vec3 deepTeal = vec3(0.03, 0.46, 0.54);
   vec3 emerald = vec3(0.06, 0.78, 0.42);
   vec3 liquidJade = vec3(0.10, 0.86, 0.62);
-  vec3 axisCol = mix(
+  vec3 legacyAxis = mix(
     mix(deepTeal, emerald, noteHue * 0.75 + 0.15),
     liquidJade,
     clamp(zone * 0.55 + depth * 0.22, 0.0, 0.82)
   );
+  float flowBand = 0.5 + 0.5 * sin(f0 * 5.2 + hMacro * 4.4 - cPhase * 0.55 + p.x * 1.4);
+  float beatAccentAmp = clamp(sway * (0.35 + 0.85 * stageIntensity + 0.35 * downbeat), 0.0, 1.0);
+  vec3 okFlowCol = mix(stageVein, stageCrest, smoothstep(0.32, 0.92, hLive) * (0.28 + 0.58 * stageIntensity));
+  okFlowCol = mix(okFlowCol, stageAccent, stageHueSpread * (0.14 + 0.42 * flowBand) * (0.35 + 0.65 * stageIntensity));
+  vec3 axisCol = mix(legacyAxis, okFlowCol, stageMix);
 
-  // Tight glossy wet specular glint strictly on the steepest curved liquid crests (zero matte frost).
-  float wetSpec = pow(max(ndl, 0.0), 18.0) * slope * matMask * (0.18 + 0.72 * depth);
-  color += liquidJade * wetSpec * 0.42 * alive;
+  // Tight glossy wet specular glint strictly on the steepest curved liquid crests (white-hot green at peak, warm gold on cleared).
+  vec3 specCol = mix(liquidJade, mix(stageCrest, stageAccent, beatAccentAmp * 0.42), stageMix);
+  float wetSpec = pow(max(ndl, 0.0), mix(18.0, 22.0, stageMix * stageIntensity)) * slope * matMask * (0.18 + 0.78 * depth);
+  color += specCol * wetSpec * (0.42 + stageMix * stageIntensity * 0.32) * alive;
 
   // Sharp, liquid-oil topographic contour iridescence gliding through macro elevation bands.
   float iso = pow(0.5 + 0.5 * sin(hMacro * (11.0 + 6.5 * zone) - cPhase), 10.0);
-  float isoIridescence = iso * veinMask * (0.35 + 0.65 * slope) * (0.04 + 0.42 * smoothstep(0.18, 0.95, depth));
-  color += mix(emerald, deepTeal, 0.35 + 0.35 * sin(cPhase * 0.7)) * isoIridescence * 0.36 * alive;
+  float isoIridescence = iso * veinMask * (0.35 + 0.65 * slope) * (0.04 + 0.44 * smoothstep(0.16, 0.95, depth));
+  vec3 legacyIso = mix(emerald, deepTeal, 0.35 + 0.35 * sin(cPhase * 0.7));
+  vec3 okIso = mix(stageCrest, stageAccent, 0.38 + 0.42 * sin(cPhase * 0.7 + flowBand * 2.4));
+  color += mix(legacyIso, okIso, stageMix) * isoIridescence * (0.36 + stageMix * beatAccentAmp * 0.34) * alive;
 
   // Languid ambient vein bioluminescence & harmonic resonance strictly inside real algae veins.
   float breath = 0.5 + 0.5 * sin(t * 0.32 + hMacro * 4.5 + p.x * 1.1);
   float ambientGlow = veinMask * (0.07 + 0.09 * breath) * (0.48 + 0.62 * rim);
-  color += glowColor * ambientGlow * alive;
+  color += mix(glowColor, stageVein, stageMix * 0.85) * ambientGlow * alive;
 
-  float harmonicGlow = bloom * 0.18 + zone * 0.48 + swellLocal * (0.14 + 0.22 * bloom) + noteNear * (0.12 + 0.18 * bloom + 0.12 * zone) + playEnergy * bloom * 0.08;
-  color += axisCol * veinMask * raw.g * harmonicGlow * alive * (0.36 + 0.72 * rim);
+  float harmonicGlow = bloom * 0.18 + zone * 0.44 + stageMix * stageIntensity * 0.24 + swellLocal * (0.14 + 0.22 * bloom) + noteNear * (0.12 + 0.18 * bloom + 0.12 * zone) + playEnergy * bloom * 0.08;
+  // Keep peak veins sculptural rather than flat neon: modulate by wet slope + high-vein core.
+  float veinSculpt = mix(1.0, 0.62 + 0.68 * smoothstep(0.28, 0.88, hLive) + 0.36 * slope, stageMix * stageIntensity);
+  color += axisCol * veinMask * raw.g * harmonicGlow * veinSculpt * alive * (0.36 + 0.72 * rim);
+
+  // Expanding medium gesture for moments (clean pass, new best, cleared exhale, push start/return).
+  if (momentWave.y > 0.005 && momentWave.x < momentWave.w) {
+    float mRad = momentWave.x * momentWave.z;
+    float mBand = exp(-pow((centerDist - mRad) / 0.18, 2.0));
+    float mEnv = smoothstep(0.0, 0.18, momentWave.x) * (1.0 - smoothstep(momentWave.w * 0.45, momentWave.w, momentWave.x)) * momentWave.y;
+    float mMask = mBand * mEnv * (0.16 + 0.68 * veinMask + 0.52 * slope);
+    color += momentColor * mMask * 0.58 * alive;
+  }
 
   // Subtle wet ridge luminescence for heal/pointer/click (tightly bound to real veins & glossy slopes).
   if (healLocal > 0.005) {
@@ -699,12 +763,12 @@ void main() {
   float sweepGlow = (surge * 0.10 + speed * 0.10 + abs(scrollVel) * 0.04) * (0.12 + 0.75 * veinMask);
   color += mix(glowColor, flareColor, clamp(surge, 0.0, 1.0) * 0.35) * sweepGlow * (0.40 + 0.60 * rim);
 
-  // Subtle dark-blue vignette + deep glossy soft knee.
+  // Subtle dark-blue vignette + glossy soft knee (allows crisp white-hot crests while keeping shadows deep).
   float vig = smoothstep(1.32, 0.22, centerDist);
   color *= mix(0.62, 1.02, vig);
-  float knee = mix(0.40, 0.54, zone);
+  float knee = mix(0.40, 0.54, zone) + stageMix * stageIntensity * 0.14;
   vec3 over = max(color - knee, 0.0);
-  color = min(color, knee) + over / (1.0 + over / 0.22);
+  color = min(color, knee) + over / (1.0 + over / (0.22 + stageMix * 0.16));
 
   // Subtle dither against dark-blue banding.
   float dither = (hash12(gl_FragCoord.xy) - 0.5) / 255.0;
@@ -834,6 +898,8 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       "wakeSpin", "wakeEnergy", "burstPos", "burstAge", "burstPower",
       "playEnergy", "bloom", "zone", "decay", "miss", "sway", "downbeat", "notePos", "noteWarmth", "noteHue", "swells", "wounds", "healWave",
       "hasWakes", "hasSwells", "hasWounds",
+      "stageMix", "stageIntensity", "stageMotion", "stageRelief", "stageHueSpread",
+      "stageAbyss", "stageVein", "stageCrest", "stageAccent", "momentWave", "momentColor",
       "tex0", "tex1", "tex2", "tex3", "tex4", "tex5", "tex6",
     ];
     const u = Object.fromEntries(names.map((name) => [name, gpu.getUniformLocation(program, name)]));
@@ -899,6 +965,20 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
     const pendingSwells: { due: number; x: number; y: number; strength: number }[] = [];
     const activeSwells: { x: number; y: number; age: number; strength: number }[] = [];
     const swellBuf = new Float32Array(12);
+
+    // Perceptual OKLCH stage & moment state (interpolated smoothly in OKLCH on CPU: zero per-pixel cost).
+    let stageFxEnabled = readStageFxEnabled();
+    let smoothStageMix = 0;
+    let smoothStageIntensity = 0;
+    let smoothMotion = 1;
+    let smoothRelief = 1;
+    let smoothHueSpread = 0.25;
+    let curStageAbyssLch: Oklch = { ...STAGE_LOOKS.idle.abyss };
+    let curStageVeinLch: Oklch = { ...STAGE_LOOKS.idle.veinLow };
+    let curStageCrestLch: Oklch = { ...STAGE_LOOKS.idle.crestLow };
+    let curStageAccentLch: Oklch = { ...STAGE_LOOKS.idle.accentDownbeat };
+    let lastMomentSerial = -1;
+    let momentWave = { age: 10, strength: 0, speed: 0.6, duration: 2.8, rgb: [0.16, 0.88, 0.62] as [number, number, number] };
 
     // Upload all seven pond photographs once to GPU slots 0..6, prioritizing the initial scene's hero.
     const texReady = POND_URLS.map(() => false);
@@ -1021,7 +1101,8 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       const driveActive = Boolean(
         drivePeek &&
           (drivePeek.beatActive ||
-            (drivePeek.playing && now - drivePeek.heardAt < 2500)),
+            (drivePeek.playing && now - drivePeek.heardAt < 2500) ||
+            (drivePeek.stage && drivePeek.stage !== "idle")),
       );
       const interactive =
         driveActive ||
@@ -1033,7 +1114,8 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
         (burst.power > 0.01 && burst.age < 3.5) ||
         beatSway > 0.02 ||
         activeSwells.length > 0 ||
-        healWave.age < 3.6;
+        healWave.age < 3.6 ||
+        momentWave.age < momentWave.duration;
       const targetFps = interactive ? q.activeFps : q.idleFps;
       const targetMs = 1000 / targetFps;
       if (moving && previous && now - previous < targetMs - 2) {
@@ -1208,6 +1290,45 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       const wantWarmth = !moving || !heard ? 0 : Math.exp(-noteAge / 2.6) * (0.35 + 0.65 * bloom);
       smoothNoteWarmth += (wantWarmth - smoothNoteWarmth) * (1 - Math.exp(-dtMs / 420));
 
+      // Smooth perceptual OKLCH stage atmosphere, intensity, and medium-gesture moments.
+      const wantStage = drive?.stage;
+      const stageActive = Boolean(stageFxEnabled && wantStage && wantStage !== "idle");
+      const targetStageMix = stageActive ? 1 : 0;
+      smoothStageMix += (targetStageMix - smoothStageMix) * (1 - Math.exp(-dt / (stageActive ? 1.4 : 1.8)));
+      const rawIntensity = drive?.intensity !== undefined
+        ? Math.max(0, Math.min(1, drive.intensity))
+        : bloom;
+      smoothStageIntensity += (rawIntensity - smoothStageIntensity) * (1 - Math.exp(-dt / (rawIntensity > smoothStageIntensity ? 0.85 : 1.8)));
+      const targetVis = resolveStageVisual(wantStage ?? "idle", smoothStageIntensity, beatDownbeat);
+      const stageColorEase = 1 - Math.exp(-dt / 1.9);
+      curStageAbyssLch = lerpOklch(curStageAbyssLch, targetVis.abyssLch, stageColorEase);
+      curStageVeinLch = lerpOklch(curStageVeinLch, targetVis.veinLch, stageColorEase);
+      curStageCrestLch = lerpOklch(curStageCrestLch, targetVis.crestLch, stageColorEase);
+      curStageAccentLch = lerpOklch(curStageAccentLch, targetVis.accentLch, 1 - Math.exp(-dt / 0.45));
+      const stageAbyssRgb = oklchToSrgb(curStageAbyssLch);
+      const stageVeinRgb = oklchToSrgb(curStageVeinLch);
+      const stageCrestRgb = oklchToSrgb(curStageCrestLch);
+      const stageAccentRgb = oklchToSrgb(curStageAccentLch);
+      smoothMotion += (targetVis.flowSpeed - smoothMotion) * (1 - Math.exp(-dt / 1.2));
+      smoothRelief += (targetVis.reliefDepth - smoothRelief) * (1 - Math.exp(-dt / 1.4));
+      smoothHueSpread += (targetVis.hueSpread - smoothHueSpread) * (1 - Math.exp(-dt / 1.6));
+      curCalm = Math.max(0.06, Math.min(0.82, curCalm + targetVis.calmBias * smoothStageMix * (1 - Math.exp(-dt * 2))));
+
+      if (drive?.moment && drive.moment.serial !== lastMomentSerial) {
+        if (lastMomentSerial >= 0 || drive.moment.serial > 0) {
+          const spec = MOMENT_SPECS[drive.moment.kind];
+          momentWave = {
+            age: 0,
+            strength: (drive.moment.strength ?? 1) * spec.strength,
+            speed: spec.speed,
+            duration: spec.duration,
+            rgb: oklchToSrgb(spec.hueLch),
+          };
+        }
+        lastMomentSerial = drive.moment.serial;
+      }
+      momentWave.age += dt;
+
       swellBuf.fill(0);
       for (let i = 0; i < 3 && i < activeSwells.length; i++) {
         const sw = activeSwells[i];
@@ -1289,6 +1410,17 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       gpu.uniform1f(u.hasWakes, moving && wakeSum > 0.002 ? 1 : 0);
       gpu.uniform1f(u.hasSwells, moving && activeSwells.length > 0 ? 1 : 0);
       gpu.uniform1f(u.hasWounds, wounds.length > 0 ? 1 : 0);
+      gpu.uniform1f(u.stageMix, smoothStageMix);
+      gpu.uniform1f(u.stageIntensity, smoothStageIntensity);
+      gpu.uniform1f(u.stageMotion, moving ? smoothMotion : 1);
+      gpu.uniform1f(u.stageRelief, smoothRelief);
+      gpu.uniform1f(u.stageHueSpread, smoothHueSpread);
+      gpu.uniform3f(u.stageAbyss, stageAbyssRgb[0], stageAbyssRgb[1], stageAbyssRgb[2]);
+      gpu.uniform3f(u.stageVein, stageVeinRgb[0], stageVeinRgb[1], stageVeinRgb[2]);
+      gpu.uniform3f(u.stageCrest, stageCrestRgb[0], stageCrestRgb[1], stageCrestRgb[2]);
+      gpu.uniform3f(u.stageAccent, stageAccentRgb[0], stageAccentRgb[1], stageAccentRgb[2]);
+      gpu.uniform4f(u.momentWave, momentWave.age, moving && stageFxEnabled ? momentWave.strength : 0, momentWave.speed, momentWave.duration);
+      gpu.uniform3f(u.momentColor, momentWave.rgb[0], momentWave.rgb[1], momentWave.rgb[2]);
       gpu.drawArrays(gpu.TRIANGLES, 0, 6);
       painted = true;
 
@@ -1342,8 +1474,16 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       }
       start();
     };
+    const onStageFxPref = () => {
+      const nextFx = readStageFxEnabled();
+      if (nextFx === stageFxEnabled) return;
+      stageFxEnabled = nextFx;
+      painted = false;
+      start();
+    };
     const onStorage = (event: StorageEvent) => {
       if (event.key === "guitar-room-render" || event.key === null) onRenderPref();
+      if (event.key === STAGE_FX_KEY || event.key === null) onStageFxPref();
     };
 
     wakeRef.current = (gentleSurge) => {
@@ -1380,6 +1520,7 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("keydown", onKeyDown, { passive: true });
     window.addEventListener("guitar-room-render-change", onRenderPref);
+    window.addEventListener(STAGE_FX_EVENT, onStageFxPref);
     window.addEventListener("storage", onStorage);
     document.addEventListener("visibilitychange", visibility);
     motion?.addEventListener("change", start);
@@ -1401,6 +1542,7 @@ export function AbyssalWater({ scene, suspended = false }: { scene: WaterScene; 
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("guitar-room-render-change", onRenderPref);
+      window.removeEventListener(STAGE_FX_EVENT, onStageFxPref);
       window.removeEventListener("storage", onStorage);
       document.removeEventListener("visibilitychange", visibility);
       motion?.removeEventListener("change", start);

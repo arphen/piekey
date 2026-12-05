@@ -173,14 +173,21 @@ kept; × or simply playing on leaves it.
   rhythm/rest reference.
 - **Timing.** After each pass in time a strip shows every note against its beat and how scattered
   they were (ms), with raw reference alignment separate from scatter. A pass accommodates constant
-  phase within the smallest of 200 ms, 30% of a beat and 45% of nearby attack spacing; scatter and
-  drift limits still apply. Calibration's play-along supplies effective compensation, including
-  the player's response to the reference; it does not isolate hardware latency.
-  A note is timed where its string was struck (`listen/attacks.ts`: the highs of the pick, read in
-  ~3 ms steps from the newest samples of each frame), not at the frame that later finds its pitch,
-  and the same pitch struck again (triplets, repeated notes) is a new attack even when the level
-  hardly moves. A calibration measured before this (or the 50 ms output guess it absorbed) no
-  longer applies; until the play-along runs again the input lag is a 30 ms guess.
+  phase within the smallest of 200 ms, 30% of a beat and 45% of nearby attack spacing; realistic
+  human scatter limits (~38 ms floor even on fast 16ths, folding any audited pipeline noise floor in
+  quadrature) and drift limits still apply. Calibration's play-along supplies effective compensation,
+  including the player's response to the reference; it does not isolate hardware latency. Calibration
+  also includes a speaker-to-mic timing self-test (`listen/timingAudit.ts`) that measures pipeline
+  jitter separately from constant acoustic delay; until timing is trusted (AudioWorklet active or a
+  tight self-test ≤ 12 ms RMS), sessions steer tempo only on gross timing breakdown and keep fine
+  scatter informational.
+  A note is timed where its string was struck: when supported, an audio-thread `AudioWorkletNode`
+  (`listen/attackWorklet.ts`) stamps every 128-sample pick transient on the input `AudioContext`
+  clock bridged through a smoothed clock anchor (`audio/latency.ts`), falling back transparently to
+  the analyser-block scanner (`listen/attacks.ts`) when worklets are unavailable. The same pitch
+  struck again (triplets, repeated notes) is a new attack even when the level hardly moves. A
+  calibration measured before this (or the 50 ms output guess it absorbed) no longer applies; until
+  the play-along runs again the input lag is a 30 ms guess.
   Tuning/noise calibration belongs to the opened input and sample rate; measured lag also belongs
   to the selected output. Changing that setup makes lag a guess until measured again.
   Assessed BPM comes from the completed pass's actual scheduled tempo, not its final control value.
@@ -230,12 +237,16 @@ kept; × or simply playing on leaves it.
 
 ## The practice room
 
-The session and free play share a decorative water/leaf texture and quiet current lines
-(`PracticeAtmosphere`). Input loudness gives them a small, smoothed movement; sustained active
-playing and the existing flow measure gradually reveal colour. Waiting, listening to a demo,
-or leaving a menu open does not earn warmth. The decoration performs no extra pitch analysis
-and has no effect on scoring or tempo. Reduced motion removes drift and beat ripples while
-keeping the current beat marker and readable state.
+The session and free play share a decorative water/leaf texture, the WebGL `AbyssalWater` surface,
+and quiet current lines (`PracticeAtmosphere`). Input loudness gives them a small, smoothed
+movement; sustained active playing, the existing flow measure, and one-way `RoomStage` /
+`intensity` / `RoomMoment` signals (`src/pool/stage.ts`, toggleable via `guitar-room-stage-fx`)
+steer perceptual OKLCH trajectories (deep shadows with white-hot green crests and beat-accent
+cyan/gold ridges at peak intensity; relaxed oceanic teal with a warm highlight when cleared;
+expanding liquid-medium waves on clean passes, new bests, cleared, and push transitions). Waiting,
+listening to a demo, or leaving a menu open does not earn warmth. The decoration performs no extra
+pitch analysis and has no effect on scoring or tempo. Reduced motion removes drift and beat ripples
+while keeping the current beat marker and readable state.
 
 Tuner and metronome open from the visible instrument controls or the guitar menu without leaving
 the room. The current practice engine holds still; Return restores it. The tuner reuses the

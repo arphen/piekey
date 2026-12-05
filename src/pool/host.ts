@@ -11,7 +11,8 @@ import { markLivingDegraded } from "./mode";
 import { readPower } from "./power";
 import { createGroove } from "./groove";
 import { goldenSpread, GOLDEN_ANGLE, mulberry32, phyllotaxis, spiral, wander } from "./golden";
-import { applyDecay, decayTint, poolParams, tintFor } from "./params";
+import { applyDecay, applyStage, decayTint, poolParams, tintFor } from "./params";
+import { readStageFxEnabled, resolveStageVisual } from "./stage";
 import { publishPoolPace, setLivingPoolActive } from "../components/AbyssalWater";
 import { CALM, GLASS, Renderer, ROCK, TIERS, type FrameState, type Heal, type PoolRect, type Ring, type Stone, type Swirl, type Vec3, type Vortex, type Wound } from "./engine/renderer";
 
@@ -657,10 +658,14 @@ export class PoolHost {
       this.decay = Math.max(propDecay, this.decayImpulse);
     }
     const tone: "drift" | "miss" = this.decayImpulse > 0.05 ? this.decayTone : this.decay >= 0.45 ? "miss" : "drift";
-    const params = applyDecay(poolParams(g), this.decay);
+    const pubProps = this.bus.top()?.props;
+    const stageFx = readStageFxEnabled() && pubProps?.stage && pubProps.stage !== "idle" ? pubProps.stage : undefined;
+    const stageIntensity = pubProps?.intensity ?? g;
+    const params = applyStage(applyDecay(poolParams(g), this.decay), stageFx, stageIntensity);
     const state = this.groove.state;
     // Keep global tint vibrant; decay lives mostly in localized dying wound patches rather than washing the whole pool brown.
-    const tint = decayTint(tintFor(state.tonic, state.mode), this.decay * 0.22, tone);
+    const baseTint = stageFx ? resolveStageVisual(stageFx, stageIntensity).veinRgb : tintFor(state.tonic, state.mode);
+    const tint = decayTint(baseTint, this.decay * 0.22, tone);
     this.time += dt;
     const t = this.time;
     // Slowly fade any lingering wounds if left alone, and advance active healing waves

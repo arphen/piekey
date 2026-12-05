@@ -6,6 +6,7 @@ import { clickBuffer, OneShots } from "../audio/samples";
 import { fitProfile, saveProfile, soundsLike, type Profile, type StringTake } from "../listen/calibration";
 import { createAttacks } from "../listen/attacks";
 import { midiOf } from "../listen/pitch";
+import { loadTimingAudit, startTimingAudit, type TimingAuditHandle, type TimingAuditResult } from "../listen/timingAudit";
 import type { InputApi } from "../listen/useInput";
 import { analysePitch } from "../pitchDetection";
 import { currentInputSetup } from "../audio/setup";
@@ -37,6 +38,10 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
   const [profile, setProfile] = useState<Profile | null>(null);
   const [timing, setTiming] = useState<"wait" | "play" | "done">("wait");
   const [lagMs, setLagMs] = useState<number | null>(null);
+  const [auditRunning, setAuditRunning] = useState(false);
+  const [auditProgress, setAuditProgress] = useState<{ step: number; total: number } | null>(null);
+  const [auditResult, setAuditResult] = useState<TimingAuditResult | null>(() => loadTimingAudit());
+  const auditHandle = useRef<TimingAuditHandle | null>(null);
   const fill = useRef<(HTMLSpanElement | null)[]>([]);
   const done = useRef(onDone);
   done.current = onDone;
@@ -45,6 +50,11 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
   const setup = JSON.stringify(currentInputSetup());
 
   useEffect(() => {
+    auditHandle.current?.cancel();
+    auditHandle.current = null;
+    setAuditRunning(false);
+    setAuditProgress(null);
+    setAuditResult(loadTimingAudit());
     setStep(-1);
     setAgain(false);
     setProfile(null);
@@ -52,8 +62,10 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
     setLagMs(null);
   }, [setup]);
 
+  useEffect(() => () => { auditHandle.current?.cancel(); }, []);
+
   useEffect(() => {
-    if (!listening || profile) return;
+    if (!listening || profile || auditRunning) return;
     let at = -1;
     let began = 0;
     const quiet: number[] = [];
@@ -102,7 +114,7 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
         setProfile(p);
       }
     });
-  }, [listening, subscribe, setup, profile]);
+  }, [listening, subscribe, setup, profile, auditRunning]);
 
   // the strings are in: a moment to read them, then the clicks
   useEffect(() => {
@@ -163,9 +175,34 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
     return () => window.clearTimeout(id);
   }, [timing, profile]);
 
+  const runAudit = () => {
+    if (!listening || auditRunning) return;
+    auditHandle.current?.cancel();
+    setAuditRunning(true);
+    setAuditProgress({ step: 0, total: 14 });
+    auditHandle.current = startTimingAudit(input, {
+      onProgress: (s, total) => setAuditProgress({ step: s, total }),
+      onDone: (res) => {
+        auditHandle.current = null;
+        setAuditRunning(false);
+        setAuditProgress(null);
+        setAuditResult(res);
+      },
+    });
+  };
+
+  const stopAudit = () => {
+    auditHandle.current?.cancel();
+    auditHandle.current = null;
+    setAuditRunning(false);
+    setAuditProgress(null);
+  };
+
   const say = !listening
     ? "I can't hear you yet. Tap the circle."
-    : timing === "play"
+    : auditRunning
+      ? `Testing speakers into mic… ${auditProgress ? `${auditProgress.step} / ${auditProgress.total}` : ""}`
+      : timing === "play"
       ? "A note with each click."
       : timing === "done"
         ? lagMs === null
@@ -209,10 +246,24 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
       <p className="ss-say" key={say} aria-live="polite">
         {say}
       </p>
+      {auditResult ? (
+        <p className="ss-cal-audit-res">
+          {auditResult.verdict === "insufficient"
+            ? `Self-test heard ${auditResult.matched}/${auditResult.sent} clicks (${auditResult.timingSource}) — turn speakers up near mic to measure pipeline noise.`
+            : `Pipeline (${auditResult.timingSource}): ±${auditResult.rmsScatterMs} ms RMS (MAD ${auditResult.madScatterMs} ms, delay ${auditResult.medianOffsetMs} ms, ${auditResult.matched}/${auditResult.sent}) · ${auditResult.verdict}`}
+        </p>
+      ) : null}
       {profile ? null : (
-        <button type="button" className="ss-cal-skip" onClick={() => onDone(null)}>
-          not now
-        </button>
+        <div className="ss-cal-actions">
+          {listening ? (
+            <button type="button" className="ss-cal-skip" onClick={auditRunning ? stopAudit : runAudit}>
+              {auditRunning ? "stop timing test" : "test timing pipeline"}
+            </button>
+          ) : null}
+          <button type="button" className="ss-cal-skip" onClick={() => { stopAudit(); onDone(null); }}>
+            not now
+          </button>
+        </div>
       )}
     </div>
   );

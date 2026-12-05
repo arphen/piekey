@@ -1,5 +1,6 @@
 import type { InputFrame } from "../listen/useInput";
 import type { BeatSignal } from "../song/pulse";
+import type { RoomMoment, RoomStage } from "./stage";
 
 // The room's line to the pool: imperative, no React state per frame. Rooms publish what they
 // already know (whose turn it is, the heard beat); instruments and the session send events.
@@ -13,7 +14,17 @@ export type PoolEvent =
   | { kind: "decay"; strength: number; tone?: "drift" | "miss" } // spawns a localized dying/wilted wound patch
   | { kind: "sweep"; direction: -1 | 1 }; // the card changed
 
-export interface PublisherProps { playing: boolean; warmth: number; flow?: number; beat?: BeatSignal; bpm?: number; decay?: number }
+export interface PublisherProps {
+  playing: boolean;
+  warmth: number;
+  flow?: number;
+  beat?: BeatSignal;
+  bpm?: number;
+  decay?: number;
+  stage?: RoomStage;
+  intensity?: number;
+  moment?: RoomMoment | null;
+}
 export interface Publisher { host: HTMLElement; props: PublisherProps }
 
 export interface PoolSink {

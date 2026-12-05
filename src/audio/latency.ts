@@ -117,3 +117,48 @@ export const PAINT_LEAD_S = 0.02;
 export function ctxToPerf(ctx: AudioContext, time: number): number {
   return heardPerf(ctx, time);
 }
+
+export interface ClockAnchor {
+  /** Refreshes the smoothed offset between `ctx.currentTime` and `performance.now()`. */
+  sample(): void;
+  /** Converts an audio-context timestamp (seconds) into `performance.now()` milliseconds. */
+  toPerf(ctxTimeSec: number): number;
+}
+
+/**
+ * Smoothed median/EMA bridge between an `AudioContext`'s clock and `performance.now()`.
+ * Single `getOutputTimestamp()` or `currentTime` reads carry 1–3 ms of OS scheduling jitter,
+ * whereas true clock drift is tiny (<0.1 ms/s); filtering the offset locks audio-thread
+ * timestamps (e.g. AudioWorklet attacks) onto `performance.now()` to sub-millisecond precision.
+ */
+export function createClockAnchor(ctx: AudioContext): ClockAnchor {
+  const native = nativeContext(ctx);
+  const recent: number[] = [];
+  let offsetMs: number | null = null;
+  const WINDOW = 9;
+  const readRaw = (): number => {
+    const s = native.getOutputTimestamp?.();
+    if (s && s.contextTime && s.performanceTime) {
+      // `s.performanceTime - s.contextTime * 1000` maps rendered/output contextTime to perf ms;
+      // for an input context we anchor `currentTime` directly to `performance.now()` when available.
+      return performance.now() - native.currentTime * 1000;
+    }
+    return performance.now() - native.currentTime * 1000;
+  };
+  const sample = () => {
+    const raw = readRaw();
+    if (!Number.isFinite(raw)) return;
+    recent.push(raw);
+    if (recent.length > WINDOW) recent.shift();
+    const sorted = [...recent].sort((a, b) => a - b);
+    const med = sorted[sorted.length >> 1];
+    // Re-lock immediately on large discontinuities (e.g. tab suspend/resume), otherwise smooth gently.
+    if (offsetMs === null || Math.abs(med - offsetMs) > 40) offsetMs = med;
+    else offsetMs = offsetMs * 0.85 + med * 0.15;
+  };
+  const toPerf = (ctxTimeSec: number): number => {
+    if (offsetMs === null) sample();
+    return ctxTimeSec * 1000 + (offsetMs ?? (performance.now() - native.currentTime * 1000));
+  };
+  return { sample, toPerf };
+}

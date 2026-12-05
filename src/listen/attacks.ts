@@ -26,7 +26,7 @@ const MIN_FULL = 1e-5; // quieter than this (rms ~0.003) is not playing
 const REFRACTORY_MS = 40; // one attack's noise is not a second attack
 const FIRST_MS = 200; // the first frame only warms the history
 
-type Frame = { buf: Float32Array; sampleRate: number; now: number };
+type Frame = { buf: Float32Array; sampleRate: number; now: number; attacks?: readonly Attack[] };
 
 export function createAttacks(): (frame: Frame) => Attack[] {
   let lastNow: number | null = null;
@@ -36,7 +36,15 @@ export function createAttacks(): (frame: Frame) => Attack[] {
   let floor = Infinity;
   const highs: number[] = [];
   const fulls: number[] = [];
-  return ({ buf, sampleRate, now }) => {
+  return ({ buf, sampleRate, now, attacks }) => {
+    // When the audio-thread AudioWorklet already stamped exact 128-sample attacks, forward them
+    // directly so every consumer gets sub-millisecond timing with zero analyser-polling jitter.
+    if (attacks !== undefined) {
+      lastNow = now;
+      unread = 0;
+      if (attacks.length) lastAttack = attacks[attacks.length - 1].at;
+      return attacks.length ? [...attacks] : [];
+    }
     const len = buf.length;
     const blockMs = (BLOCK / sampleRate) * 1000;
     const warming = lastNow === null;

@@ -59,6 +59,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `docs/CURRENT_STATE.md`
 - `docs/LIVING_POOL_PLAN.md`
 - `docs/PRACTICE_SESSION.md`
+- `docs/SESSION_CONTENT_PLAN.md`
 - `docs/SOL_IMPLEMENTATION.md`
 - `docs/SUPPORTED_SETUPS.md`
 - `docs/tutor/01-student-model.md`
@@ -156,6 +157,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/__tests__/platform.test.tsx`
 - `src/__tests__/pool-groove.test.ts`
 - `src/__tests__/pool-mode.test.ts`
+- `src/__tests__/pool-stage.test.ts`
 - `src/__tests__/practice.test.ts`
 - `src/__tests__/reading.test.ts`
 - `src/__tests__/recorder.test.ts`
@@ -189,7 +191,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/demo.ts` — `DEMO_BPM:13`, `DemoPlayback:58`, `playDemo:67`, `demoNow:132`
 - `src/audio/dsp.ts` — `TAU:3`, `midiToHz:5`, `mulberry32:8`, `seedFromKey:18`, `BiquadType:27`, `biquad:30`, `dcBlock:123`, `normalizeChannels:136`
 - `src/audio/exportMidi.ts` — `exportBackingMidi:5`
-- `src/audio/latency.ts` — `loadLatency:39`, `saveLatency:43`, `inputLag:56`, `latencyMeasured:64`, `fitLatency:71`, `nativeContext:89`, `heardTime:98`, `heardPerf:106`, `PAINT_LEAD_S:114`, `ctxToPerf:117`
+- `src/audio/latency.ts` — `loadLatency:39`, `saveLatency:43`, `inputLag:56`, `latencyMeasured:64`, `fitLatency:71`, `nativeContext:89`, `heardTime:98`, `heardPerf:106`, `PAINT_LEAD_S:114`, `ctxToPerf:117`, `ClockAnchor:121`, `createClockAnchor:134`
 - `src/audio/output.ts` — `SYSTEM_OUTPUT:11`, `OutputDevice:13`, `canChooseOutput:34`, `savedOutput:36`, `listOutputs:44`, `setOutput:68`, `restoreOutput:84`, `watchOutputs:102`, `useOutputs:110`
 - `src/audio/pluck.ts` — `renderPluckBuffer:95`, `BufferPluck:155`, `pluckBuffer:207`
 - `src/audio/recorder.ts` — `TakeMeta:9`, `StoredTake:20`, `RecordingSaveStatus:21`, `Recording:22`, `getPendingTakes:29`, `getRecordingSaves:30`, `subscribeRecordingSaves:31`, `toDrop:73`, `saveTake:79`, `finishTake:117`, `retryPendingTakes:128`, `readAllTakes:144`, `readExportableTakes:157`, `storeTransferredTake:164`, `listTakes:176`, `takeAudio:189` (+1 more)
@@ -199,8 +201,8 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/usePlayer.ts` — `usePlayer:57`
 - `src/audio/useTakePlayback.ts` — `useTakePlayback:23`
 - `src/audio/volume.ts` — `AudioCategory:15`, `AudioVolumeState:17`, `VOLUME_STORAGE_KEY:30`, `MIN_MASTER:31`, `MAX_MASTER:32`, `MIN_CATEGORY:33`, `MAX_CATEGORY:34`, `BASE_MAKEUP_DB:35`, `MASTER_PRESETS:36`, `DEFAULT_AUDIO_VOLUME:38`, `parseAudioVolume:52`, `masterGainDb:70`, `categoryOffsetDb:78`, `categoryRoomScale:86`, `speechVolume:93`, `isDefaultAudioVolume:101` (+10 more)
-- `src/components/AbyssalWater.tsx` — `WaterScene:21`, `WaterDrive:33`, `publishPoolPace:59`, `setLivingPoolActive:64`, `publishWaterDrive:74`, `wakeWaterDrive:85`, `hasLiveAbyssalWater:90`, `useLiveAbyssalWater:100`, `AbyssalWater:741`
-- `src/components/Calibrate.tsx` — `Calibrate:34`
+- `src/components/AbyssalWater.tsx` — `WaterScene:34`, `WaterDrive:46`, `setWaterLabOverride:76`, `publishPoolPace:82`, `setLivingPoolActive:87`, `publishWaterDrive:97`, `wakeWaterDrive:108`, `hasLiveAbyssalWater:113`, `useLiveAbyssalWater:123`, `AbyssalWater:805`
+- `src/components/Calibrate.tsx` — `Calibrate:35`
 - `src/components/CampfireView.tsx` — `CampfireView:21`
 - `src/components/ChordBox.tsx` — `ChordBox:15`
 - `src/components/CurriculumView.tsx` — `CurriculumViewProps:51`, `CurriculumView:60`
@@ -225,7 +227,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/LibraryGrid.tsx` — `LibraryGrid:39`
 - `src/components/OverviewView.tsx` — `OverviewView:75`
 - `src/components/PassiveTree.tsx` — `TreeView:9`, `NodeSkinProps:16`, `NodeSkin:25`, `TreeSkins:32`, `stagePoint:39`, `progressClasses:44`, `PassiveTree:49`
-- `src/components/PracticeAtmosphere.tsx` — `PracticeAtmosphere:15`, `BeatPulse:188`
+- `src/components/PracticeAtmosphere.tsx` — `PracticeAtmosphere:16`, `BeatPulse:219`
 - `src/components/PracticeBriefPanel.tsx` — `PracticeBriefPanel:6`
 - `src/components/PracticeHistory.tsx` — `PracticeHistory:59`
 - `src/components/PracticeRoom.tsx` — `RoomLaunch:21`, `sessionLead:28`, `PracticeRoom:41`
@@ -239,7 +241,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/SessionSummary.tsx` — `SessionSummary:87`
 - `src/components/ShapesView.tsx` — `ShapesView:16`
 - `src/components/SkillTree.tsx` — `SkillTree:18`
-- `src/components/SongCoach.tsx` — `RoomSurface:101`, `RoomRequest:103`, `RoomHandle:108`, `openPractice:262`, `SongCoach:332`, `SongCoachRoom:340`
+- `src/components/SongCoach.tsx` — `RoomSurface:102`, `RoomRequest:104`, `RoomHandle:109`, `openPractice:263`, `SongCoach:333`, `SongCoachRoom:341`
 - `src/components/SongMap.tsx` — `SongMap:138`
 - `src/components/SpotifyRepertoirePanel.tsx` — `SpotifyRepertoirePanel:27`
 - `src/components/Transport.tsx` — `Transport:18`
@@ -271,11 +273,13 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/follow/follower.ts` — `FollowState:46`, `initFollow:72`, `stepFollow:233`, `takeFrom:268`
 - `src/follow/useFollower.ts` — `useFollower:7`
 - `src/fonts.css`
+- `src/listen/attackWorklet.ts` — `ATTACK_WORKLET_NAME:11`, `WorkletAttackMessage:13`, `ATTACK_WORKLET_SOURCE:26`, `AttachedAttackWorklet:138`, `attachAttackWorklet:149`
 - `src/listen/attacks.ts` — `Attack:14`, `createAttacks:31`
 - `src/listen/calibration.ts` — `StringTake:17`, `StringReport:22`, `Profile:29`, `soundsLike:72`, `fitProfile:77`, `loadProfile:114`, `applyProfile:124`, `saveProfile:129`, `initCalibration:142`
 - `src/listen/pitch.ts` — `pitchOf:9`, `midiOf:19`
 - `src/listen/spectrum.ts` — `HeardNote:6`, `fft:32`, `spectrumDb:69`, `detectNotes:90`, `strongPitchClasses:133`
-- `src/listen/useInput.ts` — `InputFrame:15`, `InputStatus:22`, `InputApi:24`, `useInput:88`
+- `src/listen/timingAudit.ts` — `TimingSource:17`, `TimingAuditVerdict:18`, `TimingAuditResult:20`, `analyzeTimingAudit:50`, `saveTimingAudit:110`, `loadTimingAudit:119`, `measuredNoiseFloorMs:153`, `isTimingTrusted:165`, `TimingAuditHandle:171`, `startTimingAudit:179`
+- `src/listen/useInput.ts` — `InputFrame:18`, `InputStatus:27`, `InputApi:29`, `useInput:94`
 - `src/looper/LooperRoom.tsx` — `LooperView:35`, `LooperRoom:259`
 - `src/looper/dsp.ts` — `LoopTransient:7`, `CleanTakeOptions:13`, `PocketEstimate:20`, `TightenMarker:27`, `TightenResult:35`, `FreeLoopAlignment:43`, `WaveformBucket:53`, `cleanGuitarTake:76`, `detectLoopTransients:160`, `findFirstAttack:268`, `wrapLoopBuffer:296`, `circularShift:353`, `estimateLoopBpm:370`, `alignFreeLoop:421`, `estimatePocketShift:556`, `tightenLoopGroove:656` (+2 more)
 - `src/looper/engine.ts` — `LayerPlaybackConfig:72`, `TransportPhase:100`, `LooperAudioEngine:113`
@@ -307,17 +311,18 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/platform/platform.css`
 - `src/platform/practiceWindow.ts` — `PRACTICE_LOCK:5`, `PracticeWindowState:8`, `PracticeWindowSnapshot:9`, `PracticeWindowOptions:15`, `getLocalPracticeActive:29`, `subscribeLocalPractice:30`, `keepPracticeWrite:40`, `settlePracticeWrites:45`, `subscribePracticeRecovery:52`, `createPracticeWindow:65`, `practiceMessenger:183`, `whilePracticeIdle:203`
 - `src/pool/PoolRoom.tsx` — `PoolRoom:16`, `usePoolPublisher:52`, `usePoolCalm:66`, `usePoolEmit:72`
-- `src/pool/bus.ts` — `PoolAnchor:8`, `PoolEvent:9`, `PublisherProps:16`, `Publisher:17`, `PoolSink:19`, `PoolBus:24`
+- `src/pool/bus.ts` — `PoolAnchor:9`, `PoolEvent:10`, `PublisherProps:17`, `Publisher:28`, `PoolSink:30`, `PoolBus:35`
 - `src/pool/engine/gl.ts` — `Program:3`, `Target:5`, `Pair:12`, `Format:14`, `formats:16`, `compile:28`, `target:67`, `pair:85`, `complete:91`, `release:96`, `releasePair:102`, `image:109`
 - `src/pool/engine/renderer.ts` — `Tier:9`, `TIERS:10`, `Vec2:17`, `Vec3:18`, `Stone:19`, `Flash:20`, `Vortex:21`, `Swirl:22`, `Emitter:23`, `Ring:24`, `Wound:25`, `Heal:26`, `PoolRect:27`, `ROCK:28`, `CALM:29`, `GLASS:30` (+3 more)
 - `src/pool/engine/shaders.ts` — `VERTEX:14`, `CURL:58`, `FORCES:71`, `DIVERGENCE:131`, `PRESSURE:144`, `GRADIENT:160`, `ADVECT:176`, `HEAT:189`, `MARBLE:214`, `WAVES:228`, `DYE:255`, `PARTICLES:279`, `FLOATER_VERTEX:302`, `FLOATER_FRAGMENT:332`, `BRIGHT:623`, `BLUR:631` (+2 more)
 - `src/pool/golden.ts` — `PHI:3`, `GOLDEN_ANGLE:4`, `FIBONACCI:5`, `PHRASE_WRAP:6`, `phyllotaxis:11`, `spiral:19`, `goldenSpread:26`, `wander:29`, `mulberry32:36`
 - `src/pool/groove.ts` — `GrooveFrame:11`, `GrooveContext:12`, `GrooveOnset:17`, `GrooveState:19`, `createGroove:62`
-- `src/pool/host.ts` — `createHost:52`, `PoolHost:56`
+- `src/pool/host.ts` — `createHost:53`, `PoolHost:57`
 - `src/pool/mode.ts` — `RoomMode:6`, `RoomEffective:7`, `ROOM_MODES:8`, `parseRoomMode:27`, `nextRoomMode:32`, `setRoomMode:46`, `cycleRoomMode:52`, `probeLiving:55`, `markLivingDegraded:70`, `RoomInputs:81`, `RoomResolution:82`, `resolveRoom:84`, `useRoomRender:106`, `resetRoomForTests:117`
-- `src/pool/params.ts` — `GROOVE_ANCHORS:5`, `ANCHORS:7`, `PoolParams:26`, `at:32`, `poolParams:38`, `tintFor:52`, `decayTint:62`, `applyDecay:79`
+- `src/pool/params.ts` — `GROOVE_ANCHORS:6`, `ANCHORS:8`, `PoolParams:27`, `at:33`, `poolParams:39`, `tintFor:53`, `decayTint:63`, `applyDecay:80`, `applyStage:99`
 - `src/pool/pool.css`
 - `src/pool/power.ts` — `PowerSource:5`, `readPower:32`, `subscribePower:34`, `usePowerSource:40`, `resetPowerForTests:45`
+- `src/pool/stage.ts` — `RoomStage:7`, `RoomMomentKind:16`, `RoomMoment:23`, `ROOM_STAGES:29`, `Oklch:39`, `Rgb3:45`, `StageLook:47`, `STAGE_LOOKS:79`, `lerpOklch:190`, `oklchToSrgb:210`, `ResolvedStageVisual:226`, `resolveStageVisual:246`, `MomentSpec:270`, `MOMENT_SPECS:277`, `STAGE_FX_KEY:289`, `STAGE_FX_EVENT:290` (+3 more)
 - `src/practice.css`
 - `src/pwa.ts` — `OfflineState:4`, `OfflineSnapshot:5`, `getOfflineSnapshot:14`, `subscribeOffline:15`, `registerOfflineShell:46`, `checkForOfflineUpdate:59`
 - `src/reading/generate.ts` — `keySpecFor:54`, `generateReading:69`, `readingToPattern:283`
@@ -380,7 +385,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/useGoals.ts` — `useGoals:4`
 - `src/song/useHeardPass.ts` — `useHeardPass:16`
 - `src/song/usePracticeHistory.ts` — `usePracticeHistory:11`
-- `src/song/useSession.ts` — `Phase:53`, `PassEntry:98`, `Outcome:106`, `SessionOptions:141`, `useSession:152`, `SessionApi:1803`
+- `src/song/useSession.ts` — `Phase:54`, `PassEntry:99`, `Outcome:107`, `SessionOptions:142`, `useSession:153`, `SessionApi:1807`
 - `src/song/useThemePicker.ts` — `useThemePicker:14`
 - `src/song/voicings.ts` — `VoicingNote:10`, `Voicing:17`, `voiceChords:75`
 - `src/storage.ts` — `StorageIssue:4`, `pendingStorageWrites:14`, `getStoredItem:15`, `storedKeys:18`, `retryStorageWrites:32`, `getStorageIssues:38`, `subscribeStorageIssues:39`, `reportStorageError:44`, `clearStorageError:53`, `setStoredItem:59`, `removeStoredItem:74`
@@ -424,7 +429,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/tunes/order.ts` — `Slot:8`, `Target:17`, `Voice:30`, `Timeline:36`, `playOrder:48`, `buildTimeline:128`, `slotOfBar:172`, `firstTargetAt:177`, `printedResults:186`
 - `src/tunes/passage.ts` — `PassageRange:5`, `validPassage:7`, `passageOccurrences:13`, `passageLabel:23`, `passageId:33`, `parsePassageId:37`, `passageTimeline:46`
 - `src/tunes/repertoire.ts` — `REPERTOIRE_KEY:5`, `MAX_WISHLIST:6`, `MAX_TUNE_TAGS:7`, `MAX_TAGS_PER_TUNE:8`, `MAX_TUNE_LINKS:9`, `MAX_PLAYLISTS_PER_TRACK:10`, `RepertoireTrack:12`, `RepertoireStore:24`, `EMPTY_REPERTOIRE:31`, `ParsedTrack:38`, `ParsedPlaylist:49`, `PlaylistSuggestion:56`, `ImportResult:61`, `validRepertoireStore:97`, `loadRepertoire:203`, `saveRepertoire:207` (+20 more)
-- `src/tunes/scoring.ts` — `matchesPitch:4`, `PitchSample:7`, `PitchWindow:13`, `judgePitch:29`, `TimingFit:51`, `fitTiming:60`, `timingTolerance:76`, `timingPhaseLimit:78`, `assessTiming:85`, `timingReady:99`
+- `src/tunes/scoring.ts` — `matchesPitch:4`, `PitchSample:7`, `PitchWindow:13`, `judgePitch:29`, `TimingFit:51`, `fitTiming:60`, `timingTolerance:82`, `timingPhaseLimit:90`, `ScatterBand:92`, `TimingAssessOptions:94`, `TimingAssessment:101`, `assessTiming:125`, `timingReady:178`, `TimingPatternKind:182`, `TimingPattern:184`, `TimedNoteContext:190` (+1 more)
 - `src/tunes/starter.ts` — `STARTER_ENTRY:23`
 - `src/tunes/tunes.css`
 - `src/tunes/unzip.ts` — `unzip:4`

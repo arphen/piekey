@@ -1,6 +1,7 @@
 // How the pool looks at a given groove. Pure. At rest the harbor is deep, dark and nearly still,
 // with algae hovering at the far edge; early playing wakes a distant calling, and only genuine
 // locked-in mastery opens the full luminous bioluminescent embrace.
+import { resolveStageVisual, type RoomStage } from "./stage";
 
 export const GROOVE_ANCHORS = [0, 0.25, 0.5, 0.75, 1] as const;
 
@@ -87,5 +88,27 @@ export function applyDecay(params: PoolParams, decay: number): PoolParams {
     emission: params.emission * (1 - d * 0.10),
     bloom: params.bloom * (1 - d * 0.12),
     lava: params.lava * (1 - d * 0.10),
+  };
+}
+
+/**
+ * Modulates fluid motion and contrast harmoniously with the practice room's stage & intensity.
+ * Pure, monotonic, and strictly decorative: keeps shadows deep at peak, calms motion on `cleared`,
+ * and energizes eddies during `push` or high-intensity climbs.
+ */
+export function applyStage(params: PoolParams, stage?: RoomStage, intensity = 0): PoolParams {
+  if (!stage || stage === "idle") return { ...params };
+  const vis = resolveStageVisual(stage, intensity);
+  const k = unit(intensity);
+  const calm = stage === "cleared" ? 0.72 : stage === "long-fight" ? 0.68 : stage === "settling" ? 0.84 : 1;
+  return {
+    ...params,
+    drift: params.drift * vis.flowSpeed,
+    vorticity: params.vorticity * (0.78 + 0.35 * vis.reliefDepth) * calm,
+    orbit: params.orbit * vis.flowSpeed,
+    contrast: params.contrast + (stage === "push" ? 0.14 : stage === "climbing" ? 0.08 * k : 0),
+    brightness: stage === "cleared" ? params.brightness * 1.04 : params.brightness * (1 - 0.04 * k),
+    bloom: stage === "cleared" ? params.bloom * 0.78 : params.bloom,
+    lava: stage === "push" ? Math.min(0.82, params.lava * 1.2 + 0.1) : params.lava * calm,
   };
 }

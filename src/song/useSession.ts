@@ -10,6 +10,7 @@ import type { Timeline } from "../tunes/order";
 import { usePlayback } from "../tunes/usePlayback";
 import { assessTiming } from "../tunes/scoring";
 import { latencyMeasured } from "../audio/latency";
+import { isTimingTrusted, measuredNoiseFloorMs } from "../listen/timingAudit";
 import { mod } from "../musicTheory";
 import type { Card, Deck } from "./deck";
 import { bassHint, chime, glint, hintNote, hush, lift, padChord, say } from "./cues";
@@ -1140,8 +1141,11 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     const targets = card.tl.targets.slice(card.first, card.last + 1);
     const beatMs = 60000 / assessedBpm.current;
     const spacing = targets.slice(1).reduce((shortest, t, i) => Math.min(shortest, (t.t - targets[i].t) * beatMs || shortest), beatMs);
-    const timing = assessTiming(p.at.slice(card.first, card.last + 1), assessedBpm.current, spacing);
-    const onTime = (card.view === "chords" && card.kind !== "comping") || card.kind === "improv" || timing.ready;
+    const timing = assessTiming(p.at.slice(card.first, card.last + 1), assessedBpm.current, spacing, {
+      noiseFloorMs: measuredNoiseFloorMs(),
+      trusted: isTimingTrusted(input.timingSource),
+    });
+    const onTime = (card.view === "chords" && card.kind !== "comping") || card.kind === "improv" || timing.steeringPass;
     if (ending) {
       if (bankedRef.current) {
         const b = score >= card.pass && onTime && assessedBpm.current >= bankedRef.current.bpm

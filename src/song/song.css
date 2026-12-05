@@ -2171,6 +2171,23 @@
   color: var(--ink);
 }
 
+.ss-cal-actions {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 6px;
+}
+
+.ss-cal-audit-res {
+  margin: 4px 0 0;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+  text-align: center;
+  max-width: 520px;
+}
+
 /* ---------- lines are read: the staff in the middle, the neck as an aside ---------- */
 
 /* the staff is what is read: it takes the width and most of the height (Score's zoom engraves it large) */

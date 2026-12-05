@@ -65,4 +65,12 @@ describe("attacks", () => {
     }
     expect(heard).toEqual([{ midi: 55, at: 1003 }, { midi: 55, at: 1170 }, { midi: 55, at: 1336 }, { midi: 57, at: 1497 }]);
   });
+
+  it("forwards audio-thread worklet attacks directly when present on the frame", () => {
+    const detect = createAttacks();
+    const silent = new Float32Array(WINDOW);
+    const stamped: Attack[] = [{ at: 1234.5, strength: 42, rise: 3.1 }];
+    expect(detect({ buf: silent, sampleRate: SR, now: 1250, attacks: stamped })).toEqual(stamped);
+    expect(detect({ buf: silent, sampleRate: SR, now: 1275, attacks: [] })).toEqual([]);
+  });
 });

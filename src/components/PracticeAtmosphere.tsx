@@ -5,6 +5,7 @@ import { createOnsets } from "../song/freeplay";
 import type { BeatSignal } from "../song/pulse";
 import { useRoomRender } from "../pool/mode";
 import { usePoolPublisher } from "../pool/PoolRoom";
+import type { RoomMoment, RoomStage } from "../pool/stage";
 import { publishWaterDrive, useLiveAbyssalWater, wakeWaterDrive, type WaterDrive } from "./AbyssalWater";
 import { RenderedWater } from "./RenderedWater";
 import "../song/atmosphere.css";
@@ -12,7 +13,33 @@ import "../song/atmosphere.css";
 const unit = (n: number) => Math.max(0, Math.min(1, n));
 
 /** A quiet harbor room that opens with the player. Loudness, live pitch and landed notes awaken its poison-green algae; mistakes scar localized spots that clean playing heals back into bloom. */
-export function PracticeAtmosphere({ input, warmth, flow, playing, hitSerial = 0, beat, bpm, decay = 0, missSerial = 0 }: { input: InputApi; warmth: number; flow?: number; playing: boolean; hitSerial?: number; beat?: BeatSignal; bpm?: number; decay?: number; missSerial?: number }) {
+export function PracticeAtmosphere({
+  input,
+  warmth,
+  flow,
+  playing,
+  hitSerial = 0,
+  beat,
+  bpm,
+  decay = 0,
+  missSerial = 0,
+  stage,
+  intensity,
+  moment,
+}: {
+  input: InputApi;
+  warmth: number;
+  flow?: number;
+  playing: boolean;
+  hitSerial?: number;
+  beat?: BeatSignal;
+  bpm?: number;
+  decay?: number;
+  missSerial?: number;
+  stage?: RoomStage;
+  intensity?: number;
+  moment?: RoomMoment | null;
+}) {
   const room = useRef<HTMLDivElement>(null);
   const state = useRef({ warmth, flow, playing, hitSerial, decay, missSerial });
   state.current = { warmth, flow, playing, hitSerial, decay, missSerial };
@@ -25,7 +52,7 @@ export function PracticeAtmosphere({ input, warmth, flow, playing, hitSerial = 0
   const drive = useRef<WaterDrive>({
     playing: playing && render.mode !== "still", level: 0, heardAt: -Infinity, flow, hitSerial, onsetSerial: 0, noteX: 0, noteY: 0, noteHue: 0.5, noteAt: -Infinity,
     beatSerial: beat?.serial ?? -1, beatIndex: beat?.index ?? -1, beatActive: Boolean(beat?.active), beatCounting: Boolean(beat?.counting),
-    decay, missSerial,
+    decay, missSerial, stage, intensity, moment,
   });
   drive.current.playing = playing && render.mode !== "still";
   drive.current.flow = flow;
@@ -36,11 +63,15 @@ export function PracticeAtmosphere({ input, warmth, flow, playing, hitSerial = 0
   drive.current.beatCounting = Boolean(beat?.counting);
   drive.current.decay = decay;
   drive.current.missSerial = missSerial;
+  drive.current.stage = stage;
+  drive.current.intensity = intensity;
+  drive.current.moment = moment;
   useEffect(() => publishWaterDrive(drive), []);
   useEffect(() => { if (beat?.active) wakeWaterDrive(); }, [beat?.active, beat?.serial]);
   useEffect(() => { if (decay > 0) wakeWaterDrive(); }, [decay]);
+  useEffect(() => { if (stage || moment) wakeWaterDrive(); }, [stage, intensity, moment?.serial]);
   // Inside a pool room this atmosphere publishes to the shared pool, and its canvas moves in here.
-  const pooled = usePoolPublisher(room, { playing, warmth, flow, beat, bpm, decay });
+  const pooled = usePoolPublisher(room, { playing, warmth, flow, beat, bpm, decay, stage, intensity, moment });
 
   useEffect(() => {
     if (hitSerial !== energy.current.lastHit) {

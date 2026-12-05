@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createClockAnchor } from "../audio/latency";
 import { rootMeanSquare } from "../pitchDetection";
 import { setInputSetup } from "../audio/setup";
+import type { Attack } from "./attacks";
+import { attachAttackWorklet, type AttachedAttackWorklet } from "./attackWorklet";
 import { applyProfile, loadProfile } from "./calibration";
 
 // Audio input shared by every listening feature. Remembers the chosen device and prefers an
@@ -17,6 +20,8 @@ export interface InputFrame {
   sampleRate: number;
   now: number; // performance.now()
   rms: number;
+  attacks?: readonly Attack[]; // audio-thread stamped attacks since the previous frame (when AudioWorklet is active)
+  timingSource?: "worklet" | "analyser";
 }
 
 export type InputStatus = "idle" | "starting" | "listening" | "error";
@@ -34,6 +39,7 @@ export interface InputApi {
   paused: boolean; // the browser holds audio until the next click or key press
   autoStart(): void; // start only if the browser already allows the input (no permission prompt)
   stream?(): MediaStream | null; // the open input, for recording a take
+  timingSource?: "worklet" | "analyser";
 }
 
 const DEVICE_STORAGE = "guitar-input";
@@ -91,6 +97,7 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
   const [devices, setDevices] = useState<{ id: string; label: string }[]>([]);
   const [deviceId, setDeviceState] = useState<string | null>(savedDevice);
   const [paused, setPaused] = useState(false);
+  const [timingSource, setTimingSource] = useState<"worklet" | "analyser">("analyser");
 
   const listeners = useRef(new Set<(frame: InputFrame) => void>());
   const level = useRef(0);
@@ -101,6 +108,8 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
   const statusRef = useRef<InputStatus>("idle");
   statusRef.current = status;
   const nodesRef = useRef<AudioNode[]>([]);
+  const workletRef = useRef<AttachedAttackWorklet | null>(null);
+  const timingSourceRef = useRef<"worklet" | "analyser">("analyser");
   const lost = useRef(false); // the device went away while listening: come back when one is there
   const openRef = useRef<(wanted: string | null, reuse?: boolean) => Promise<void>>(async () => undefined);
   const generation = useRef(0);
@@ -124,6 +133,10 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
       t.stop();
     });
     streamRef.current = null;
+    workletRef.current?.dispose();
+    workletRef.current = null;
+    timingSourceRef.current = "analyser";
+    setTimingSource("analyser");
     nodesRef.current.forEach((n) => n.disconnect());
     nodesRef.current = [];
     if (!keepContext) {
@@ -218,6 +231,24 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
         nodesRef.current = [src, hp, split, ...analysers];
         streamRef.current = stream;
 
+        // Attach audio-thread AudioWorklet attack detector in parallel (falls back silently to analyser).
+        const anchor = createClockAnchor(ctx);
+        const pendingAttacks: Attack[] = [];
+        void attachAttackWorklet(ctx, hp, (msg) => {
+          if (generation.current !== token || ctxRef.current !== ctx) return;
+          pendingAttacks.push({ at: anchor.toPerf(msg.ctxTime), strength: msg.strength, rise: msg.rise });
+          if (pendingAttacks.length > 32) pendingAttacks.shift();
+        }).then((attached) => {
+          if (!attached) return;
+          if (generation.current !== token || ctxRef.current !== ctx) {
+            attached.dispose();
+            return;
+          }
+          workletRef.current = attached;
+          timingSourceRef.current = "worklet";
+          setTimingSource("worklet");
+        });
+
         // Still suspended (no click to ride on)? Resume on the next click or key press.
         const wake = () => {
           if (ctxRef.current === ctx && generation.current === token) void ctx.resume().catch(() => undefined);
@@ -246,8 +277,10 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
         timerRef.current = window.setInterval(() => {
           if (ctx.state !== "running") {
             level.current = 0;
+            pendingAttacks.length = 0;
             return;
           }
+          anchor.sample();
           let pick = 0;
           const rms = analysers.map((a, i) => {
             a.getFloatTimeDomainData(bufs[i]);
@@ -257,7 +290,16 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
           });
           if (avg[1] > avg[0] * 1.5) pick = 1;
           level.current = Math.min(1, Math.sqrt(rms[pick]) * 2.2);
-          const frame = { buf: bufs[pick], sampleRate: ctx.sampleRate, now: performance.now(), rms: rms[pick] };
+          const srcMode = timingSourceRef.current;
+          const drained = srcMode === "worklet" ? pendingAttacks.splice(0, pendingAttacks.length) : undefined;
+          const frame: InputFrame = {
+            buf: bufs[pick],
+            sampleRate: ctx.sampleRate,
+            now: performance.now(),
+            rms: rms[pick],
+            attacks: drained,
+            timingSource: srcMode,
+          };
           listeners.current.forEach((fn) => fn(frame));
         }, opts.intervalMs);
         lost.current = false;
@@ -344,7 +386,7 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
   const stream = useCallback(() => streamRef.current, []);
 
   return useMemo(
-    () => ({ status, error, devices, deviceId, setDeviceId, start, stop, level, subscribe, paused, autoStart, stream }),
-    [status, error, devices, deviceId, setDeviceId, start, stop, subscribe, paused, autoStart],
+    () => ({ status, error, devices, deviceId, setDeviceId, start, stop, level, subscribe, paused, autoStart, stream, timingSource }),
+    [status, error, devices, deviceId, setDeviceId, start, stop, subscribe, paused, autoStart, timingSource],
   );
 }

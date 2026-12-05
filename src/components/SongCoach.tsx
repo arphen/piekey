@@ -59,6 +59,7 @@ import { LooperRoom } from "../looper/LooperRoom";
 import { TuneCheck, isTuned } from "../tools/TuneCheck";
 import { PoolRoom, usePoolCalm, usePoolEmit } from "../pool/PoolRoom";
 import { ROOM_MODES, useRoomRender, type RoomMode } from "../pool/mode";
+import { computeRoomIntensity, type RoomMoment, type RoomStage } from "../pool/stage";
 import { MAX_NAV_SILENCE_S, MIN_NAV_SILENCE_S, useNavSilence } from "../nav/silence";
 import { Glyph } from "./Glyph";
 import { VolumePanel } from "./VolumeControl";
@@ -1139,6 +1140,44 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
 
   const fam = session.card?.family;
   const between = !menu && !calib && !choosingTune && !tools; // the screens between exercises listen for their own keys
+
+  // One-way decorative visual stage, intensity, and medium-gesture moments for AbyssalWater & PoolHost.
+  const roomStage: RoomStage =
+    !inExercise || session.phase === "intro" || session.phase === "listen"
+      ? "idle"
+      : session.freeRide
+        ? "cleared"
+        : session.settling || session.phase === "pace"
+          ? "settling"
+          : session.slowed || session.backed || session.decay >= 0.35
+            ? "struggling"
+            : "climbing";
+  const roomIntensity = inExercise
+    ? computeRoomIntensity({ bpm: session.bpm, bestBpm: session.priorBest, targetBpm: session.target, flow: session.flow, stage: roomStage })
+    : 0;
+  const momentRef = useRef<{ serial: number; freeRide: boolean; passLen: number; cardKey: string | null; current: RoomMoment | null }>({
+    serial: 0, freeRide: false, passLen: 0, cardKey: null, current: null,
+  });
+  const passLog = session.passLog ?? [];
+  const cardKey = session.card ? `${session.card.tuneId}:${session.card.id}` : null;
+  if (momentRef.current.cardKey !== cardKey) {
+    momentRef.current = { serial: momentRef.current.serial, freeRide: Boolean(session.freeRide), passLen: passLog.length, cardKey, current: null };
+  } else {
+    if (session.freeRide && !momentRef.current.freeRide) {
+      momentRef.current.serial++;
+      momentRef.current.current = { kind: "cleared", serial: momentRef.current.serial };
+    } else if (passLog.length > momentRef.current.passLen) {
+      const latest = passLog[passLog.length - 1];
+      if (latest?.clean) {
+        momentRef.current.serial++;
+        const isBest = session.priorBest !== null && session.priorBest !== undefined && latest.bpm !== undefined && latest.bpm > session.priorBest;
+        momentRef.current.current = { kind: isBest ? "new-best" : "clean-pass", serial: momentRef.current.serial };
+      }
+    }
+    momentRef.current.freeRide = Boolean(session.freeRide);
+    momentRef.current.passLen = passLog.length;
+  }
+
   return (
     <div
       className={`ss ${idle ? "is-idle" : ""} ${fam ? `fam-${fam}` : ""} ${pad !== null && inExercise ? "has-pad" : ""} ${inExercise ? "is-exercise" : ""} ${parked ? "is-parked" : ""}`}
@@ -1146,7 +1185,22 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
       role="dialog"
       aria-label="practice session"
     >
-      {!parked && !free && !choosingTune && !tools ? <PracticeAtmosphere input={input} warmth={Math.min(1, session.elapsed() / 45000)} flow={inExercise ? session.flow : 0} decay={inExercise ? session.decay : 0} missSerial={inExercise ? session.missSerial : 0} hitSerial={hitSerial} playing={inExercise && (session.phase === "pace" || session.phase === "time") && !session.paused && !session.away && !session.listeningOff && pad === null && !menu && !calib} beat={inExercise && !session.paused && pad === null && !menu && !calib ? session.beat : undefined} bpm={session.bpm} /> : null}
+      {!parked && !free && !choosingTune && !tools ? (
+        <PracticeAtmosphere
+          input={input}
+          warmth={Math.min(1, session.elapsed() / 45000)}
+          flow={inExercise ? session.flow : 0}
+          decay={inExercise ? session.decay : 0}
+          missSerial={inExercise ? session.missSerial : 0}
+          hitSerial={hitSerial}
+          playing={inExercise && (session.phase === "pace" || session.phase === "time") && !session.paused && !session.away && !session.listeningOff && pad === null && !menu && !calib}
+          beat={inExercise && !session.paused && pad === null && !menu && !calib ? session.beat : undefined}
+          bpm={session.bpm}
+          stage={roomStage}
+          intensity={roomIntensity}
+          moment={momentRef.current.current}
+        />
+      ) : null}
       <div style={{ display: choosingTune || tools ? "none" : "contents" }} aria-hidden={choosingTune || Boolean(tools) || undefined}>
       {free ? (
         <FreePlay input={input} deck={deck} onClose={closeFree} onPractise={practise} active={!choosingTune && !tools} onChooseTune={onTune ? openTunePicker : undefined} onToolsChange={setFreeInstruments} />
