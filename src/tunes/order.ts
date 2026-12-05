@@ -21,6 +21,9 @@ export interface Target {
   slot: number;
   t: number; // beats from the top
   dur: number;
+  /** Optional 1-based guitar string & fret from the score for string-aware playback warmth. */
+  string?: number;
+  fret?: number;
   // a chord to play instead of a single note (practice exercises): scored by the pitch classes heard
   chord?: { required: number[]; clash: number[]; voicing: number[]; strike?: boolean }; // strike: it must be struck again here, not left ringing
   any?: number[]; // improvising: any of these pitch classes lands here (midi is only where it is shown)
@@ -156,7 +159,15 @@ export function buildTimeline(sheet: Pick<LeadSheet, "bars" | "comp">): Timeline
       if (tied && prev && prev.midi === n.midi && Math.abs(prev.t + prev.dur - at) < 1e-6) {
         prev.notes.push(noteIdx[slot.bar][ni]);
         prev.dur += n.durationBeats;
-      } else targets.push({ midi: n.midi, notes: [noteIdx[slot.bar][ni]], bar: slot.bar, slot: si, t: at, dur: n.durationBeats });
+      } else targets.push({
+        midi: n.midi,
+        notes: [noteIdx[slot.bar][ni]],
+        bar: slot.bar,
+        slot: si,
+        t: at,
+        dur: n.durationBeats,
+        ...(n.string > 0 ? { string: n.string, fret: n.fret } : {}),
+      });
       tied = Boolean(n.tieToNext);
     });
   });

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { beatAccent, guitarFilterHz, melodyVelocity, roundRobinDetune, strumChord } from "../audio/humanize";
 import { renderPluckBuffer } from "../audio/pluck";
 import { roomIrBuffer } from "../audio/room";
+import { sliceSpriteClip } from "../audio/sampleBank";
 import {
   renderBassBuffer,
   renderClickBuffer,
@@ -10,6 +12,8 @@ import {
   renderKickBuffer,
   renderPianoBuffer,
   renderRideBuffer,
+  renderRimBuffer,
+  renderShakerBuffer,
 } from "../audio/samples";
 import { detectPitchFromBuffer, frequencyToDetectedPitch } from "../pitchDetection";
 
@@ -176,6 +180,8 @@ describe("audio synthesis buffers", () => {
     assertCleanBuffer(renderRideBuffer(ctx), 2);
     assertCleanBuffer(renderHatBuffer(ctx), 2);
     assertCleanBuffer(renderKickBuffer(ctx), 1);
+    assertCleanBuffer(renderRimBuffer(ctx), 2);
+    assertCleanBuffer(renderShakerBuffer(ctx), 2);
     assertCleanBuffer(renderClickBuffer(ctx, true), 1);
     assertCleanBuffer(renderClickBuffer(ctx, false), 1);
 
@@ -204,5 +210,53 @@ describe("audio synthesis buffers", () => {
     const irR = ir.getChannelData(1);
     expect(rms(irL, 0, Math.floor(sr * 0.2))).toBeGreaterThan(rms(irL, Math.floor(sr * 0.9), irL.length) * 3);
     expect(irL[Math.floor(sr * 0.05)]).not.toBe(irR[Math.floor(sr * 0.05)]);
+  });
+
+  it("slices sprite clips with accurate leading-silence trim for MP3 priming delay", () => {
+    const ctx = makeContext(sr);
+    const sprite = ctx.createBuffer(2, sr, sr);
+    const l = sprite.getChannelData(0);
+    const r = sprite.getChannelData(1);
+    // Simulate a clip starting at 0.2s with 26ms of MP3 priming silence before an abrupt onset
+    const clipStart = Math.floor(0.2 * sr);
+    const onset = clipStart + Math.floor(0.026 * sr);
+    for (let i = onset; i < clipStart + Math.floor(0.3 * sr); i++) {
+      const s = Math.sin((2 * Math.PI * 440 * (i - onset)) / sr) * 0.8;
+      l[i] = s;
+      r[i] = s;
+    }
+    const sliced = sliceSpriteClip(ctx, sprite, 0.2, 0.3);
+    assertCleanBuffer(sliced, 2);
+    // Leading 26ms silence should be trimmed down to ~1.5ms pre-transient guard
+    expect(sliced.duration).toBeLessThan(0.282);
+    const headPeak = Math.max(...Array.from(sliced.getChannelData(0).subarray(0, Math.floor(0.005 * sr)), Math.abs));
+    expect(headPeak).toBeGreaterThan(0.25);
+  });
+
+  it("shapes musical expression: strums, beat hierarchy, round-robin, and string/fret warmth", () => {
+    const down = strumChord([45, 52, 57, 61, 64], { direction: "down" });
+    const up = strumChord([45, 52, 57, 61, 64], { direction: "up" });
+    expect(down.map((n) => n.midi)).toEqual([45, 52, 57, 61, 64]);
+    expect(up.map((n) => n.midi)).toEqual([64, 61, 57, 52, 45]);
+    expect(down[0].offsetS).toBe(0);
+    expect(down[4].offsetS).toBeGreaterThan(down[2].offsetS);
+    expect(down[0].pan).toBeLessThan(0);
+    expect(down[4].pan).toBeGreaterThan(0);
+
+    // Beat 1 carries gentle downbeat weight vs off-beat subdivisions
+    expect(beatAccent(0, 4)).toBeGreaterThan(beatAccent(0.5, 4));
+    expect(melodyVelocity(0.9, 0, 4, 1, 0)).toBeGreaterThan(melodyVelocity(0.9, 0.5, 4, 0.25, 0));
+
+    // Round-robin micro-detune stays subtle (±3 cents) and deterministic
+    const detunes = Array.from({ length: 8 }, (_, i) => roundRobinDetune(i));
+    expect(Math.max(...detunes.map(Math.abs))).toBeLessThan(3);
+    expect(new Set(detunes).size).toBeGreaterThan(4);
+
+    // Guitar tone & fret/string warmth: jazz is warmer than steel, high frets on wound strings roll off highs
+    const steelOpen = guitarFilterHz(64, 0.85, "steel", { string: 1, fret: 0 });
+    const steelHighFret = guitarFilterHz(64, 0.85, "steel", { string: 5, fret: 12 });
+    const jazz = guitarFilterHz(64, 0.85, "jazz", { string: 1, fret: 0 });
+    expect(steelHighFret.filterHz).toBeLessThan(steelOpen.filterHz);
+    expect(jazz.filterHz).toBeLessThan(steelOpen.filterHz);
   });
 });

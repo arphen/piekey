@@ -400,6 +400,24 @@
   color: var(--ink-faint);
 }
 
+.vol-tone-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vol-tone-status {
+  font-size: 10.5px;
+  color: var(--algae-cyan);
+  letter-spacing: 0.02em;
+}
+
+.vol-panel .vol-tone-btn {
+  font-family: inherit;
+  font-weight: 500;
+}
+
 .vol-balances {
   display: grid;
   gap: 6px;

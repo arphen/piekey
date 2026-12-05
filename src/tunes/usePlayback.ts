@@ -2,8 +2,10 @@ import { ctxToPerf, heardTime, inputLag, PAINT_LEAD_S } from "../audio/latency";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
+import { beatAccent, melodyVelocity } from "../audio/humanize";
 import { pluckBuffer } from "../audio/pluck";
-import { bassBuffer, clickBuffer, hatBuffer, keysBuffer, kickBuffer, OneShots, type PlayOptions } from "../audio/samples";
+import { clickBuffer, keysBuffer, OneShots, type PlayOptions } from "../audio/samples";
+import { playBass, playDrum, playGuitar, playGuitarStrum } from "../audio/voices";
 import { categoryRoomScale, createBus, type AudioCategory, type ManagedBus } from "../audio/volume";
 import type { NoteResult } from "../core/contract";
 import { midiOf } from "../listen/pitch";
@@ -71,6 +73,8 @@ const ROOM_KEYS = { room: 0.26 };
 const ROOM_BASS = { room: 0.06 };
 const ROOM_KICK = { room: 0.05 };
 const ROOM_HAT = { pan: -0.18, room: 0.14 };
+const ROOM_RIM = { pan: 0.12, room: 0.18 };
+const ROOM_SHAKER = { pan: -0.22, room: 0.13 };
 const ROOM_CLICK = { room: 0.05 };
 const withRoom = (opts: PlayOptions, cat: AudioCategory): PlayOptions => {
   if (!opts.room) return opts;
@@ -281,7 +285,7 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
           const sub = beatT + part / grid;
           if (!inRange(sub, lo, hi) || quiet(sub)) continue;
           const isHalf = grid !== 3 && part * 2 === grid;
-          shots.play(hatBuffer(), bandOut, timeAt(sub), isHalf ? half : grid === 3 ? half * 0.78 : half * 0.55, undefined, 0.05, withRoom(ROOM_HAT, "band"));
+          playDrum(shots, isHalf ? "shaker" : "hatSoft", bandOut, timeAt(sub), isHalf ? half : grid === 3 ? half * 0.78 : half * 0.55, 0.05, withRoom(isHalf ? ROOM_SHAKER : ROOM_HAT, "band"));
         }
       };
       /** Whether the slow fill already sounds this fraction of a beat. */
@@ -316,8 +320,8 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
       for (let k = 0; k < countBeats; k++) {
         const beatTime = t0 - (countBeats - k) * spb0;
         if (mixRef.current.pulse) {
-          shots.play(hatBuffer(), bandOut, beatTime, k === 0 ? 0.65 : 0.45, undefined, 0.05, withRoom(ROOM_HAT, "band"));
-          if (k === 0) shots.play(kickBuffer(), bandOut, beatTime, 0.42, undefined, 0.05, withRoom(ROOM_KICK, "band"));
+          playDrum(shots, "hat", bandOut, beatTime, k === 0 ? 0.62 : 0.44, 0.05, withRoom(ROOM_HAT, "band"));
+          if (k === 0) playDrum(shots, "kick", bandOut, beatTime, 0.44, 0.05, withRoom(ROOM_KICK, "band"));
         }
         // When the phrase enters after an 8th/16th/triplet rest, subdivide the lead-in beats of the
         // count-in so the player feels the exact grid right into beat 1 (e.g. 1, 2, 3-&, 4-e-&-a).
@@ -332,7 +336,7 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
           if (part === 0) {
             shots.play(clickBuffer(k === 0), clickOut, when, mixRef.current.pulse ? 0.44 : 0.6, undefined, 0.04, withRoom(ROOM_CLICK, "click"));
           } else {
-            if (mixRef.current.pulse) shots.play(hatBuffer(), bandOut, when, beatDiv === 4 && part % 2 === 1 ? 0.24 : 0.34, undefined, 0.05, withRoom(ROOM_HAT, "band"));
+            if (mixRef.current.pulse) playDrum(shots, "shaker", bandOut, when, beatDiv === 4 && part % 2 === 1 ? 0.24 : 0.34, 0.05, withRoom(ROOM_SHAKER, "band"));
             shots.play(clickBuffer(false), clickOut, when, beatDiv === 4 && part % 2 === 1 ? 0.16 : 0.22, undefined, 0.04, withRoom(ROOM_CLICK, "click"));
           }
         }
@@ -436,12 +440,16 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
         if (span.breath > 0 && hi > end + 1e-9) {
           const tLo = Math.max(lo, end);
           if (m.chords && turnaroundComp && inRange(end, tLo, hi)) {
-            turnaroundComp.midis.forEach((midi, idx) => shots.play(keysBuffer(midi), bandOut, at(end) + idx * 0.014, 0.15, span.breath * spb * 0.92, 0.2, withRoom(ROOM_KEYS, "band")));
+            const mid = (turnaroundComp.midis.length - 1) / 2;
+            turnaroundComp.midis.forEach((midi, idx) => {
+              const pan = turnaroundComp.midis.length > 1 ? ((idx - mid) / Math.max(1, mid)) * 0.2 : 0;
+              shots.play(keysBuffer(midi), bandOut, at(end) + idx * 0.015, 0.15, span.breath * spb * 0.92, 0.22, withRoom({ ...ROOM_KEYS, pan }, "band"));
+            });
           }
           if (m.bass !== false && turnaroundBass) {
             for (let k = 0; k < span.breath; k += 2) {
               const when = end + k;
-              if (inRange(when, tLo, hi)) shots.play(bassBuffer(turnaroundBass.midi), bandOut, at(when), k === 0 ? 0.56 : 0.42, Math.min(2, span.breath - k) * spb * 0.85, 0.12, withRoom(ROOM_BASS, "band"));
+              if (inRange(when, tLo, hi)) playBass(shots, turnaroundBass.midi, bandOut, at(when), k === 0 ? 0.56 : 0.42, Math.min(2, span.breath - k) * spb * 0.85, 0.14, withRoom(ROOM_BASS, "band"));
             }
           }
           const division = m.clickSubdivision ?? 1;
@@ -450,8 +458,13 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
             const when = end + k;
             if (inRange(when, tLo, hi)) {
               if (m.pulse) {
-                shots.play(kickBuffer(), bandOut, at(when), k === 0 ? 0.48 : 0.28, undefined, 0.05, withRoom(ROOM_KICK, "band"));
-                shots.play(hatBuffer(), bandOut, at(when), k === 0 ? 0.72 : 0.54, undefined, 0.05, withRoom(ROOM_HAT, "band"));
+                const isBackbeat = span.breath >= 4 ? (k === 1 || k === 3) : k === 1;
+                if (k === 0 || (span.breath >= 4 && k === 2)) {
+                  playDrum(shots, "kick", bandOut, at(when), k === 0 ? 0.48 : 0.26, 0.05, withRoom(ROOM_KICK, "band"));
+                } else if (isBackbeat) {
+                  playDrum(shots, "rim", bandOut, at(when), 0.22, 0.05, withRoom(ROOM_RIM, "band"));
+                }
+                playDrum(shots, k === 0 ? "hat" : "hatSoft", bandOut, at(when), k === 0 ? 0.66 : 0.48, 0.05, withRoom(ROOM_HAT, "band"));
               }
               if (m.click || k >= pickupFrom) {
                 shots.play(clickBuffer(k === 0 && m.click), clickOut, at(when), k >= pickupFrom ? 0.42 : 0.26, undefined, 0.04, withRoom(ROOM_CLICK, "click"));
@@ -467,11 +480,11 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
               for (let part = 1; part < leadDiv; part++) {
                 const sub = when + part / leadDiv;
                 if (!inRange(sub, tLo, hi)) continue;
-                if (m.pulse && (entrySub > 1 || (leadDiv === 2 && spb >= SLOW_SPB))) shots.play(hatBuffer(), bandOut, at(sub), leadDiv === 4 && part % 2 === 1 ? 0.22 : 0.3, undefined, 0.05, withRoom(ROOM_HAT, "band"));
+                if (m.pulse && (entrySub > 1 || (leadDiv === 2 && spb >= SLOW_SPB))) playDrum(shots, "shaker", bandOut, at(sub), leadDiv === 4 && part % 2 === 1 ? 0.22 : 0.3, 0.05, withRoom(ROOM_SHAKER, "band"));
                 if (m.click || k >= pickupFrom) shots.play(clickBuffer(false), clickOut, at(sub), leadDiv === 4 && part % 2 === 1 ? 0.14 : 0.18, undefined, 0.04, withRoom(ROOM_CLICK, "click"));
               }
             } else if (m.pulse && spb >= SLOW_SPB && inRange(off, tLo, hi)) {
-              shots.play(hatBuffer(), bandOut, at(off), 0.28, undefined, 0.05, withRoom(ROOM_HAT, "band"));
+              playDrum(shots, "shaker", bandOut, at(off), 0.28, 0.05, withRoom(ROOM_SHAKER, "band"));
             }
           }
         }
@@ -487,23 +500,54 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
           if (!inRange(n.t, lo, hi)) return;
           const time = at(n.t);
           const vol = quiet(n.t) ? 0 : m.melody ? 1 : m.shadow ? m.shadow.gain(i) : 0;
-          if (vol > 0 && n.chord)
-            [...n.chord.voicing].sort((x, y) => x - y).forEach((midi, k) => shots.play(pluckBuffer(midi), melodyOut, time + k * 0.028, 0.55 * vol, n.dur * spb * 0.95, 0.14, withRoom(ROOM_PLUCK, "melody")));
-          else if (vol > 0) shots.play(pluckBuffer(n.midi), melodyOut, time, 0.9 * vol, n.dur * spb * 0.95 + 0.04, 0.1, withRoom(ROOM_PLUCK, "melody"));
+          const slotInfo = t.slots[n.slot];
+          const beatInBar = slotInfo ? n.t - slotInfo.start : n.t % s.barBeats;
+          const slotBeats = slotInfo?.beats ?? s.barBeats;
+          if (vol > 0 && n.chord) {
+            const isOffbeat = Math.abs(beatInBar - Math.round(beatInBar)) > 0.15;
+            const accent = beatAccent(beatInBar, slotBeats);
+            playGuitarStrum(shots, n.chord.voicing, melodyOut, time, 0.56 * vol * accent, n.dur * spb * 0.95, 0.18, {
+              ...withRoom(ROOM_PLUCK, "melody"),
+              direction: isOffbeat ? "up" : "down",
+            });
+          } else if (vol > 0) {
+            const dynVel = melodyVelocity(0.9 * vol, beatInBar, slotBeats, n.dur, i + pass * 7);
+            playGuitar(shots, n.midi, melodyOut, time, dynVel, n.dur * spb * 0.96 + 0.05, 0.12, {
+              ...withRoom(ROOM_PLUCK, "melody"),
+              string: n.string,
+              fret: n.fret,
+            });
+          }
           const before = i === s.first ? (s.loop ? t.targets[s.last] : null) : t.targets[i - 1];
           const previousStart = before ? perfOf(timeOf(iterStart + before.t - s.from - (i === s.first ? prevPeriod : 0))) : null;
           const after = i === s.last ? (s.loop ? t.targets[s.first] : null) : t.targets[i + 1];
           const nextStart = after ? perfOf(timeOf(iterStart + after.t - s.from + (i === s.last ? curPeriod : 0))) : null;
           s.pending.push({ target: i, start: perfOf(time), end: perfOf(time + n.dur * spb), iter: pass, previousStart, nextStart });
         });
-        if (m.chords) for (const c of t.comp) if (inRange(c.t, lo, hi) && !quiet(c.t)) c.midis.forEach((midi, idx) => shots.play(keysBuffer(midi), bandOut, at(c.t) + idx * 0.012, 0.21, c.dur * spb, 0.18, withRoom(ROOM_KEYS, "band")));
-        // the pulse: felt on every beat, and between them when they are far apart; in a gap only the hat stays.
-        // Even when the click is on (scales/drills), keep a supportive felt kick + hat groove and slow 8th-note
-        // subdivision underneath so the player always feels beat 1 and the pocket rather than a dry bare tick.
+        if (m.chords) {
+          for (const c of t.comp) {
+            if (!inRange(c.t, lo, hi) || quiet(c.t)) continue;
+            const mid = (c.midis.length - 1) / 2;
+            const accent = beatAccent(c.t - s.from, s.barBeats);
+            c.midis.forEach((midi, idx) => {
+              const pan = c.midis.length > 1 ? ((idx - mid) / Math.max(1, mid)) * 0.22 : 0;
+              shots.play(keysBuffer(midi), bandOut, at(c.t) + idx * 0.013, 0.21 * accent, c.dur * spb, 0.2, withRoom({ ...ROOM_KEYS, pan }, "band"));
+            });
+          }
+        }
+        // Studio acoustic groove: tight kick on 1 (soft support on 3), warm wooden cross-stick rim
+        // on backbeats (2 & 4 in 4/4), round-robin closed hats, and soft shaker subdivisions when slow.
+        // In a gap only a gentle foot-hat stays.
         const pulse = (c: (typeof clicks)[number], underClick = false) => {
-          if (quiet(c.t)) return shots.play(hatBuffer(), bandOut, at(c.t), c.accent ? 0.45 : 0.28, undefined, 0.05, withRoom(ROOM_HAT, "band"));
-          shots.play(kickBuffer(), bandOut, at(c.t), underClick ? (c.accent ? 0.56 : 0.24) : (c.accent ? 0.6 : 0.4), undefined, 0.05, withRoom(ROOM_KICK, "band"));
-          shots.play(hatBuffer(), bandOut, at(c.t), underClick ? (c.accent ? 0.52 : 0.36) : (c.accent ? 0.9 : 0.65), undefined, 0.05, withRoom(ROOM_HAT, "band"));
+          if (quiet(c.t)) return playDrum(shots, "hatSoft", bandOut, at(c.t), c.accent ? 0.44 : 0.28, 0.05, withRoom(ROOM_HAT, "band"));
+          const isBackbeat = c.beats >= 4 ? (c.index === 1 || c.index === 3) : c.beats === 3 ? c.index === 1 : c.index === 1;
+          const isMidKick = c.beats >= 4 && c.index === 2;
+          if (c.accent || isMidKick) {
+            playDrum(shots, "kick", bandOut, at(c.t), underClick ? (c.accent ? 0.56 : 0.24) : (c.accent ? 0.62 : 0.34), 0.05, withRoom(ROOM_KICK, "band"));
+          } else if (isBackbeat) {
+            playDrum(shots, "rim", bandOut, at(c.t), underClick ? 0.22 : 0.32, 0.05, withRoom(ROOM_RIM, "band"));
+          }
+          playDrum(shots, c.accent ? "hat" : "hatSoft", bandOut, at(c.t), underClick ? (c.accent ? 0.5 : 0.34) : (c.accent ? 0.82 : 0.58), 0.05, withRoom(ROOM_HAT, "band"));
         };
         const tailPickupFrom = s.loop && span.breath === 0 && s.length - tailStart >= 1.25 ? s.from + Math.max(tailStart, s.length - 2) : Infinity;
         if (m.click) {
@@ -525,13 +569,19 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
               pulse(c);
               if (c.t >= tailPickupFrom - 1e-9 && !quiet(c.t)) shots.play(clickBuffer(false), clickOut, at(c.t), 0.38, undefined, 0.04, withRoom(ROOM_CLICK, "click"));
             }
-            if (spb >= SLOW_SPB) slowFill(c.t, lo, hi, 0.35, quiet);
+            if (spb >= SLOW_SPB) slowFill(c.t, lo, hi, 0.34, quiet);
           }
         } else if (m.fill) {
           for (const c of clicks)
             if (inRange(c.t, lo, hi) && !quiet(c.t) && ![...t.comp, ...(t.bass ?? [])].some((x) => x.t <= c.t + 1e-9 && c.t < x.t + x.dur - 1e-9)) shots.play(clickBuffer(c.accent), clickOut, at(c.t), c.accent ? 0.4 : 0.26, undefined, 0.04, withRoom(ROOM_CLICK, "click"));
         }
-        if (m.bass !== false) for (const v of t.bass ?? []) if (inRange(v.t, lo, hi) && !quiet(v.t)) shots.play(bassBuffer(v.midi), bandOut, at(v.t), 0.75, v.dur * spb * 0.9, 0.1, withRoom(ROOM_BASS, "band"));
+        if (m.bass !== false) {
+          for (const v of t.bass ?? []) {
+            if (!inRange(v.t, lo, hi) || quiet(v.t)) continue;
+            const bassVel = 0.74 * beatAccent(v.t - s.from, s.barBeats);
+            playBass(shots, v.midi, bandOut, at(v.t), bassVel, v.dur * spb * 0.9, 0.12, withRoom(ROOM_BASS, "band"));
+          }
+        }
         // For off-beat phrase entries (e.g. 8th or 16th rest on beat 1), tick the matching
         // subdivision gently across the opening rest and on the final beat before a continuous loop wrap.
         if (entrySub > 1 && (m.pulse || m.click)) {
@@ -543,14 +593,20 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
               if (sub >= limit - 1e-6 || !inRange(sub, lo, hi) || quiet(sub)) continue;
               if (baseDiv >= entrySub && Math.abs(part * baseDiv / entrySub - Math.round(part * baseDiv / entrySub)) < 1e-6) continue;
               const isHalf = Math.abs(part / entrySub - 0.5) < 1e-6;
-              if (m.pulse && !(hasSlowOff && filled(part / entrySub))) shots.play(hatBuffer(), bandOut, at(sub), isHalf ? 0.34 : 0.24, undefined, 0.05, withRoom(ROOM_HAT, "band"));
+              if (m.pulse && !(hasSlowOff && filled(part / entrySub))) playDrum(shots, "shaker", bandOut, at(sub), isHalf ? 0.34 : 0.24, 0.05, withRoom(ROOM_SHAKER, "band"));
               if (m.click || !isHalf) shots.play(clickBuffer(false), clickOut, at(sub), isHalf ? 0.2 : 0.16, undefined, 0.04, withRoom(ROOM_CLICK, "click"));
             }
           };
           for (let b = 0; b < Math.ceil(entryOffset); b++) tickEntrySub(s.from + b, s.from + entryOffset);
           if (s.loop && span.breath === 0 && s.length >= 1) tickEntrySub(end - 1, end);
         }
-        if (m.guide !== false) for (const g of t.guide ?? []) if (inRange(g.t, lo, hi) && !quiet(g.t)) shots.play(pluckBuffer(g.midi), melodyOut, at(g.t), 0.7, g.dur * spb * 0.95 + 0.04, 0.1, withRoom(ROOM_PLUCK, "melody"));
+        if (m.guide !== false) {
+          (t.guide ?? []).forEach((g, gi) => {
+            if (!inRange(g.t, lo, hi) || quiet(g.t)) return;
+            const gVel = melodyVelocity(0.7, g.t - s.from, s.barBeats, g.dur, gi);
+            playGuitar(shots, g.midi, melodyOut, at(g.t), gVel, g.dur * spb * 0.95 + 0.04, 0.12, withRoom(ROOM_PLUCK, "melody"));
+          });
+        }
       };
 
       const show = () => {

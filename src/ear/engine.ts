@@ -1,7 +1,10 @@
 import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
 import { pluckBuffer } from "../audio/pluck";
+import { ensureSampleBank } from "../audio/sampleBank";
 import { bassBuffer, keysBuffer, OneShots, pianoBuffer } from "../audio/samples";
+import { readGuitarTone } from "../audio/tone";
+import { playBass, playGuitar, playGuitarStrum, playPiano } from "../audio/voices";
 import { categoryRoomScale, createBus } from "../audio/volume";
 import type { PlayedDir } from "./intervals";
 import { voiceProgression, type Voicing } from "./theory";
@@ -147,12 +150,13 @@ class Voices {
     }
   }
 
-  strum(notes: number[], time: number, spread: number, vel: number, dur: number) {
-    const mid = (notes.length - 1) / 2;
+  strum(notes: number[], time: number, spread: number, vel: number, dur: number, direction: "down" | "up" = "down") {
     const room = 0.32 * categoryRoomScale("band");
-    notes.forEach((m, i) => {
-      const pan = notes.length > 1 ? ((i - mid) / Math.max(1, mid)) * 0.18 : 0;
-      this.shots.play(pluckBuffer(m), this.out, time + i * spread, vel, dur, 0.36, room > 1e-4 ? { pan, room } : { pan });
+    playGuitarStrum(this.shots, notes, this.out, time, vel, dur, 0.36, {
+      ...(room > 1e-4 ? { room } : {}),
+      direction,
+      spanS: Math.max(0.02, (notes.length - 1) * spread),
+      panSpread: 0.18,
     });
   }
 
@@ -180,6 +184,7 @@ export class EarEngine {
   private async ready(): Promise<Voices> {
     ensureAudio();
     await Tone.start();
+    if (this.instrument === "piano" && readGuitarTone() !== "synth") void ensureSampleBank("piano");
     if (!this.v) this.v = new Voices();
     return this.v;
   }
@@ -266,7 +271,7 @@ export class EarEngine {
       if (this.instrument === "piano") {
         const vel = (dyad ? 0.62 : 0.78) * baseVel;
         const room = 0.38 * scale;
-        v.shots.play(pianoBuffer(m), v.out, time + microRoll, vel, e.dur, 0.52, room > 1e-4 ? { pan, room } : { pan });
+        playPiano(v.shots, m, v.out, time + microRoll, vel, e.dur, 0.52, room > 1e-4 ? { pan, room } : { pan });
       } else if (this.instrument === "keys") {
         const vel = (dyad ? 0.5 : 0.64) * baseVel;
         const room = 0.36 * scale;
@@ -274,7 +279,7 @@ export class EarEngine {
       } else {
         const vel = (dyad ? 0.68 : 0.86) * baseVel;
         const room = 0.34 * scale;
-        v.shots.play(pluckBuffer(m), v.out, time + microRoll * 2, vel, e.dur + 0.15, 0.42, room > 1e-4 ? { pan, room } : { pan });
+        playGuitar(v.shots, m, v.out, time + microRoll * 2, vel, e.dur + 0.15, 0.42, room > 1e-4 ? { pan, room } : { pan });
       }
     });
   }
@@ -283,34 +288,37 @@ export class EarEngine {
     const hold = Math.max(0.28, e.dur - 0.02);
     const scale = categoryRoomScale("band");
     if (e.bassOnly) {
-      const buf = this.instrument === "piano" ? pianoBuffer(e.voicing.bass) : bassBuffer(e.voicing.bass);
       const room = 0.2 * scale;
-      v.shots.play(buf, v.out, time, 0.78, hold, 0.3, room > 1e-4 ? { pan: -0.06, room } : { pan: -0.06 });
+      if (this.instrument === "piano") {
+        playPiano(v.shots, e.voicing.bass, v.out, time, 0.78, hold, 0.3, room > 1e-4 ? { pan: -0.06, room } : { pan: -0.06 });
+      } else {
+        playBass(v.shots, e.voicing.bass, v.out, time, 0.78, hold, 0.3, room > 1e-4 ? { pan: -0.06, room } : { pan: -0.06 });
+      }
       return;
     }
     if (this.instrument === "piano") {
-      // Rich acoustic grand: warm left-hand bass + gently rolled right-hand upper voicing
+      // Rich acoustic piano: warm left-hand bass + gently rolled right-hand upper voicing
       const room = 0.34 * scale;
-      v.shots.play(pianoBuffer(e.voicing.bass), v.out, time, 0.58, hold + 0.08, 0.46, room > 1e-4 ? { pan: benchPan(e.voicing.bass, 0.24), room } : { pan: benchPan(e.voicing.bass, 0.24) });
+      playPiano(v.shots, e.voicing.bass, v.out, time, 0.58, hold + 0.08, 0.46, room > 1e-4 ? { pan: benchPan(e.voicing.bass, 0.24), room } : { pan: benchPan(e.voicing.bass, 0.24) });
       // Subtle upright warmth underneath for clear root tracking on small speakers
-      v.shots.play(bassBuffer(e.voicing.bass), v.out, time + 0.004, 0.26, hold, 0.24, scale > 1e-4 ? { room: 0.08 * scale } : undefined);
+      playBass(v.shots, e.voicing.bass, v.out, time + 0.004, 0.24, hold, 0.24, scale > 1e-4 ? { room: 0.08 * scale } : undefined);
       e.voicing.upper.forEach((m, k) => {
         const pan = benchPan(m, 0.24);
-        v.shots.play(pianoBuffer(m), v.out, time + 0.008 + k * 0.013, 0.38, hold + 0.06, 0.46, room > 1e-4 ? { pan, room } : { pan });
+        playPiano(v.shots, m, v.out, time + 0.008 + k * 0.013, 0.4, hold + 0.06, 0.46, room > 1e-4 ? { pan, room } : { pan });
       });
     } else if (this.instrument === "keys") {
-      v.shots.play(bassBuffer(e.voicing.bass), v.out, time, 0.7, hold, 0.22, scale > 1e-4 ? { room: 0.1 * scale } : undefined);
+      playBass(v.shots, e.voicing.bass, v.out, time, 0.7, hold, 0.22, scale > 1e-4 ? { room: 0.1 * scale } : undefined);
       const mid = (e.voicing.upper.length - 1) / 2;
       e.voicing.upper.forEach((m, k) => {
         const pan = e.voicing.upper.length > 1 ? ((k - mid) / Math.max(1, mid)) * 0.2 : 0;
         v.shots.play(keysBuffer(m), v.out, time + k * 0.015, 0.36, hold + 0.04, 0.38, scale > 1e-4 ? { pan, room: 0.32 * scale } : { pan });
       });
     } else {
-      v.shots.play(bassBuffer(e.voicing.bass), v.out, time, 0.62, hold, 0.2, scale > 1e-4 ? { room: 0.08 * scale } : undefined);
+      playBass(v.shots, e.voicing.bass, v.out, time, 0.62, hold, 0.2, scale > 1e-4 ? { room: 0.08 * scale } : undefined);
       // down-strum on the chord, a lighter up-strum halfway through longer chords
       const strings = [e.voicing.bass + 12, ...e.voicing.upper];
-      v.strum(strings, time, 0.022, 0.64, hold + 0.12);
-      if (e.dur >= 1) v.strum([...e.voicing.upper].reverse(), time + e.dur / 2, 0.014, 0.38, hold * 0.55);
+      v.strum(strings, time, 0.022, 0.64, hold + 0.12, "down");
+      if (e.dur >= 1) v.strum(e.voicing.upper, time + e.dur / 2, 0.014, 0.4, hold * 0.55, "up");
     }
   }
 

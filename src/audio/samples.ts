@@ -613,11 +613,92 @@ export function renderHarmonicBuffer(ctx: BaseAudioContext, midi: number): Audio
 
 export const harmonicBuffer = (midi: number) => renderHarmonicBuffer(rawContext(), midi);
 
+/**
+ * Warm wooden drum cross-stick / rim click (stereo):
+ * Organic acoustic backbeat for beats 2 & 4 when the CC0 drum sprite is loading or in Synth mode.
+ */
+export function renderRimBuffer(ctx: BaseAudioContext): AudioBuffer {
+  return cachedStereo(
+    ctx,
+    "rim",
+    0.16,
+    0.72,
+    (sr, left, right) => {
+      const nL = new Float32Array(left.length);
+      const nR = new Float32Array(right.length);
+      fillNoise(nL, 0x73b21901);
+      fillNoise(nR, 0x24e91c4b);
+      biquad(nL, "bandpass", 1750, 2.2, sr);
+      biquad(nR, "bandpass", 1840, 2.2, sr);
+
+      for (let i = 0; i < left.length; i++) {
+        const t = i / sr;
+        const atk = Math.min(1, t / 0.0007);
+        const body = Math.sin(TAU * 425 * t) * Math.exp(-t / 0.022) * 0.42;
+        const wood = Math.sin(TAU * 1380 * t + 0.3) * Math.exp(-t / 0.011) * 0.48;
+        const snap = Math.exp(-t / 0.0085) * 0.65;
+        left[i] = Math.tanh(atk * (body + wood + nL[i] * snap) * 1.15);
+        right[i] = Math.tanh(atk * (body * 0.96 + wood * 1.04 + nR[i] * snap) * 1.15);
+      }
+      biquad(left, "highpass", 190, 0.707, sr);
+      biquad(right, "highpass", 190, 0.707, sr);
+      biquad(left, "lowpass", 6200, 0.72, sr);
+      biquad(right, "lowpass", 6200, 0.72, sr);
+    },
+    0.4,
+    18,
+  );
+}
+
+export const rimBuffer = () => renderRimBuffer(rawContext());
+
+/**
+ * Soft acoustic cabasa / shaker subdivision brush (stereo):
+ * Gentle rhythmic air for slow 8th/16th subdivisions without harsh metallic fatigue.
+ */
+export function renderShakerBuffer(ctx: BaseAudioContext): AudioBuffer {
+  return cachedStereo(
+    ctx,
+    "shaker",
+    0.14,
+    0.34,
+    (sr, left, right) => {
+      const nL = new Float32Array(left.length);
+      const nR = new Float32Array(right.length);
+      fillNoise(nL, 0x9912ab34);
+      fillNoise(nR, 0x1094ef87);
+      biquad(nL, "bandpass", 6200, 0.95, sr);
+      biquad(nR, "bandpass", 6500, 0.95, sr);
+      for (let i = 0; i < left.length; i++) {
+        const t = i / sr;
+        // Soft sand-bead swell peaking around 14 ms then settling gently
+        const env = Math.min(1, t / 0.014) * Math.exp(-t / 0.032);
+        left[i] = nL[i] * env;
+        right[i] = nR[i] * env;
+      }
+      biquad(left, "highpass", 2200, 0.707, sr);
+      biquad(right, "highpass", 2200, 0.707, sr);
+    },
+    1.5,
+    22,
+  );
+}
+
+export const shakerBuffer = () => renderShakerBuffer(rawContext());
+
 export interface PlayOptions {
   /** Stereo pan (-1 left .. +1 right). */
   pan?: number;
   /** Shared studio room reverb send amount (0..1). */
   room?: number;
+  /** Pitch-shift playbackRate multiplier for multi-sampled voices (default 1). */
+  rate?: number;
+  /** Micro-detune in cents for organic round-robin phrasing (default 0). */
+  detune?: number;
+  /** Optional dynamic low-pass filter cutoff (Hz) for velocity/tone/fret warmth. */
+  filterHz?: number;
+  /** Optional filter resonance Q (default 0.7). */
+  filterQ?: number;
 }
 
 interface Voice {
@@ -642,12 +723,31 @@ export class OneShots {
     const ctx = rawContext();
     const src = ctx.createBufferSource();
     src.buffer = buffer;
+    if (opts?.rate && Math.abs(opts.rate - 1) > 1e-5 && src.playbackRate) {
+      src.playbackRate.value = opts.rate;
+    }
+    if (opts?.detune && Math.abs(opts.detune) > 1e-4 && src.detune) {
+      src.detune.value = opts.detune;
+    }
+
     const g = ctx.createGain();
     g.gain.value = velocity;
-    src.connect(g);
 
     const nodes: AudioNode[] = [g];
-    let tail: AudioNode = g;
+    let tail: AudioNode = src;
+
+    if (opts?.filterHz && opts.filterHz > 80 && opts.filterHz < 19000 && typeof ctx.createBiquadFilter === "function") {
+      const filt = ctx.createBiquadFilter();
+      filt.type = "lowpass";
+      filt.frequency.value = opts.filterHz;
+      if (opts.filterQ !== undefined) filt.Q.value = opts.filterQ;
+      tail.connect(filt);
+      tail = filt;
+      nodes.push(filt);
+    }
+
+    tail.connect(g);
+    tail = g;
 
     if (opts?.pan && Math.abs(opts.pan) > 1e-4 && typeof ctx.createStereoPanner === "function") {
       const panner = ctx.createStereoPanner();
@@ -683,7 +783,8 @@ export class OneShots {
       this.active.delete(v);
     };
     src.start(time);
-    if (dur !== undefined && dur < buffer.duration) {
+    const effectiveDur = opts?.rate && opts.rate > 0 ? buffer.duration / opts.rate : buffer.duration;
+    if (dur !== undefined && dur < effectiveDur) {
       g.gain.setTargetAtTime(0, time + dur, release / 4);
       src.stop(time + dur + release * 2);
     }

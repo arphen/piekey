@@ -5,6 +5,7 @@ import { compVoicing } from "./backing";
 import { ensureAudio } from "./context";
 import { attachRoomBus } from "./room";
 import { bassBuffer, keysBuffer, OneShots, rideBuffer } from "./samples";
+import { playBass, playDrum } from "./voices";
 import { createBus, type ManagedBus } from "./volume";
 
 // One-shot "warm horn over a studio trio" for legend demos. Runs on raw context time, not the
@@ -92,11 +93,11 @@ export async function playDemo(demo: LegendDemo, key: KeyInfo): Promise<DemoPlay
     const bassPcs = [chord.rootPc, chord.chordTones[2] ?? chord.rootPc, chord.guideTones[0], chord.rootPc];
     bassPcs.forEach((pc, k) => {
       const m = 36 + ((pc - 36) % 12 + 12) % 12;
-      e.shots.play(bassBuffer(m), e.bandBus.node, at(base + k), k === 0 ? 0.62 : 0.48, spb * 0.88, 0.14);
+      playBass(e.shots, m, e.bandBus.node, at(base + k), k === 0 ? 0.62 : 0.48, spb * 0.88, 0.14);
     });
     for (let k = 0; k < 4; k++) {
-      e.shots.play(rideBuffer(), e.bandBus.node, at(base + k), k % 2 ? 0.34 : 0.26, undefined, 0.08, { pan: 0.2 });
-      if (k % 2) e.shots.play(rideBuffer(), e.bandBus.node, at(base + k + 0.5), 0.18, undefined, 0.08, { pan: 0.22 });
+      playDrum(e.shots, "ride", e.bandBus.node, at(base + k), k % 2 ? 0.34 : 0.26, 0.08, { pan: 0.2 });
+      if (k % 2) playDrum(e.shots, "ride", e.bandBus.node, at(base + k + 0.5), 0.18, 0.08, { pan: 0.22 });
     }
   });
 

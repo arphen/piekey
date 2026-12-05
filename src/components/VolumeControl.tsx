@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useOutputs } from "../audio/output";
+import { useToneBankStatus } from "../audio/sampleBank";
+import { useGuitarTone, type GuitarTone } from "../audio/tone";
 import {
   MASTER_PRESETS,
   MAX_CATEGORY,
@@ -31,9 +33,11 @@ interface VolumePanelProps {
   showDevice?: boolean;
 }
 
-/** Master output level (0–200% with peak-limited boost), mute, mix balance, test chime and device picker. */
+/** Master output level (0–200% with peak-limited boost), mute, mix balance, guitar tone, test chime and device picker. */
 export function VolumePanel({ compact = false, outputs, showDevice = false }: VolumePanelProps) {
   const vol = useAudioVolume();
+  const { tone, setTone, options: toneOptions } = useGuitarTone();
+  const bankStatus = useToneBankStatus(tone);
   const [testing, setTesting] = useState(false);
   const testTimer = useRef<number | null>(null);
 
@@ -45,16 +49,25 @@ export function VolumePanel({ compact = false, outputs, showDevice = false }: Vo
   const shownMaster = effectiveMuted ? 0 : vol.master;
   const boosted = !effectiveMuted && vol.master > 100;
   const masterPct = (shownMaster / MAX_MASTER) * 100;
+  const activeToneOption = toneOptions.find((o) => o.id === tone) ?? toneOptions[0];
 
-  const runPreview = useCallback(() => {
+  const runPreview = useCallback((overrideTone?: GuitarTone) => {
     if (testTimer.current !== null) window.clearTimeout(testTimer.current);
     setTesting(true);
-    void previewSound();
+    void previewSound(overrideTone);
     testTimer.current = window.setTimeout(() => {
       testTimer.current = null;
       setTesting(false);
-    }, 650);
+    }, 750);
   }, []);
+
+  const chooseTone = useCallback(
+    (next: GuitarTone) => {
+      setTone(next);
+      if (!effectiveMuted) runPreview(next);
+    },
+    [setTone, effectiveMuted, runPreview],
+  );
 
   return (
     <div className={`vol-panel ${compact ? "is-compact" : ""} ${boosted ? "is-boost" : ""} ${effectiveMuted ? "is-muted" : ""}`}>
@@ -64,7 +77,7 @@ export function VolumePanel({ compact = false, outputs, showDevice = false }: Vo
           <button
             type="button"
             className={`vol-chip ${testing ? "is-testing" : ""}`}
-            onClick={runPreview}
+            onClick={() => runPreview()}
             disabled={effectiveMuted}
             title={effectiveMuted ? "Unmute to hear a test chord" : "Play a short guitar chord at the current volume"}
           >
@@ -166,6 +179,32 @@ export function VolumePanel({ compact = false, outputs, showDevice = false }: Vo
             );
           })}
         </div>
+      </div>
+
+      <div className="vol-section">
+        <div className="vol-tone-head">
+          <span className="vol-subhead">Guitar tone</span>
+          {bankStatus === "loading" ? <span className="vol-tone-status">Loading samples…</span> : null}
+          {bankStatus === "error" && tone !== "synth" ? <span className="vol-tone-status">Using built-in synth</span> : null}
+        </div>
+        <div className="vol-presets" role="group" aria-label="Guitar tone">
+          {toneOptions.map((opt) => {
+            const active = tone === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                className={`vol-preset vol-tone-btn ${active ? "is-on" : ""}`}
+                aria-pressed={active}
+                title={opt.hint}
+                onClick={() => chooseTone(opt.id)}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="vol-caption">{activeToneOption.hint}</p>
       </div>
 
       {showDevice && outputs?.supported ? (

@@ -38,7 +38,7 @@ vi.mock("tone", () => ({
 }));
 vi.mock("../audio/context", () => ({ ensureAudio() {} }));
 vi.mock("../audio/pluck", () => ({ pluckBuffer: () => "pluck" }));
-vi.mock("../audio/samples", () => ({ clickBuffer: (accent: boolean) => accent ? "accent" : "click", hatBuffer: () => "hat", kickBuffer: () => "kick", OneShots: class {
+vi.mock("../audio/samples", () => ({ clickBuffer: (accent: boolean) => accent ? "accent" : "click", hatBuffer: () => "hat", kickBuffer: () => "kick", rimBuffer: () => "rim", shakerBuffer: () => "shaker", OneShots: class {
   play(buffer: unknown, _out: unknown, at: number, gain: number) { scheduledClicks.push({ at, gain, buffer }); }
   stopAll() {}
 } }));
@@ -280,8 +280,9 @@ describe("input lifecycle", () => {
     expect(playback.beatAt()).toBeCloseTo(0.14, 2); // heard 14.2 s and a paint ahead: 0.14 beats into the pass
     const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
     const breath = scheduledClicks.filter((c) => c.at > 12.15 - 1e-6 && c.at < 14.15 - 1e-6);
-    // Musical turnaround: groove (kick + hat) stays alive on all 4 beats, with subtle pickup clicks on the final 2 beats
-    expect(breath.filter((c) => c.buffer === "kick").map((c) => c.at)).toEqual([12.15, 12.65, 13.15, 13.65]);
+    // Musical turnaround: studio groove (kick on 1 & 3, rim on 2 & 4, hat on all 4 beats), with subtle pickup clicks on the final 2 beats
+    expect(breath.filter((c) => c.buffer === "kick").map((c) => c.at)).toEqual([12.15, 13.15]);
+    expect(breath.filter((c) => c.buffer === "rim").map((c) => c.at)).toEqual([12.65, 13.65]);
     expect(breath.filter((c) => c.buffer === "hat").map((c) => c.at)).toEqual([12.15, 12.65, 13.15, 13.65]);
     expect(breath.filter((c) => c.buffer === "click").map((c) => c.at)).toEqual([13.15, 13.65]);
     expect(scheduledClicks.filter((c) => c.buffer === "kick" && near(c.at, 14.15))).toHaveLength(1); // the next pass starts on its beat

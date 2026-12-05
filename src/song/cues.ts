@@ -1,7 +1,9 @@
 import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
-import { pluckBuffer } from "../audio/pluck";
-import { bassBuffer, clickBuffer, harmonicBuffer, OneShots, padBuffer, type PlayOptions } from "../audio/samples";
+import { awaitGuitarToneReady } from "../audio/sampleBank";
+import { clickBuffer, harmonicBuffer, OneShots, padBuffer, type PlayOptions } from "../audio/samples";
+import type { GuitarTone } from "../audio/tone";
+import { playBass, playGuitar, playGuitarStrum } from "../audio/voices";
 import { categoryRoomScale, createBus, speechVolume, type ManagedBus } from "../audio/volume";
 import { mod } from "../musicTheory";
 
@@ -33,20 +35,24 @@ function ready(): { shots: OneShots; pads: OneShots; out: Tone.Volume; now: numb
   }
 }
 
-/** A warm plucked chord preview so the player can dial in output volume before starting a session. */
-export async function previewSound(): Promise<void> {
+/** A warm strummed guitar chord preview so the player can dial in volume or hear a guitar tone. */
+export async function previewSound(tone?: GuitarTone): Promise<void> {
   try {
     ensureAudio();
     await Tone.start();
+    await awaitGuitarToneReady(tone, 1200);
     shots ??= new OneShots();
     previewBus ??= createBus("melody", -2);
     const now = Tone.now() + 0.03;
     const scale = categoryRoomScale("melody");
-    const notes = [52, 57, 61, 64, 69]; // warm open A-major chord voicing
-    const mid = (notes.length - 1) / 2;
-    notes.forEach((m, i) => {
-      const pan = ((i - mid) / Math.max(1, mid)) * 0.2;
-      shots!.play(pluckBuffer(m), previewBus!.node, now + i * 0.028, 0.56, 1.5, 0.4, scale > 1e-4 ? { pan, room: 0.24 * scale } : { pan });
+    // Lush open Aadd9 guitar voicing: A2–E3–B3–C#4–E4
+    const notes = [45, 52, 59, 61, 64];
+    playGuitarStrum(shots, notes, previewBus.node, now, 0.62, 1.9, 0.48, {
+      tone,
+      direction: "down",
+      spanS: 0.088,
+      panSpread: 0.22,
+      ...(scale > 1e-4 ? { room: 0.26 * scale } : {}),
     });
   } catch {
     /* audio unavailable */
@@ -68,13 +74,13 @@ export function padChord(midis: number[]) {
 
 export function bassHint(midi: number) {
   const a = ready();
-  if (a) a.shots.play(bassBuffer(midi), a.out, a.now, 0.62, 1.7, 0.22, cueOpts({ room: 0.1 }));
+  if (a) playBass(a.shots, midi, a.out, a.now, 0.62, 1.7, 0.22, cueOpts({ room: 0.1 }));
 }
 
 /** The note that is waited for, quietly: for a player who has stopped. */
 export function hintNote(midi: number) {
   const a = ready();
-  if (a) a.shots.play(pluckBuffer(midi), a.out, a.now, 0.5, 1.6, 0.35, cueOpts({ room: 0.28 }));
+  if (a) playGuitar(a.shots, midi, a.out, a.now, 0.54, 1.6, 0.35, cueOpts({ room: 0.28 }));
 }
 
 /** A soft click to be heard `ms` from now (the output's own delay is taken off). False when that is too soon. */
@@ -127,7 +133,7 @@ export function interlude(tonic: number, minor: boolean): number {
     const mid = (ivs.length - 1) / 2;
     ivs.forEach((iv, i) => {
       const pan = ((i - mid) / Math.max(1, mid)) * 0.18;
-      a.shots.play(pluckBuffer(root + iv), a.out, t + i * step, gain, 3.0, 0.9, cueOpts({ pan, room: 0.34 }));
+      playGuitar(a.shots, root + iv, a.out, t + i * step, gain, 3.0, 0.9, cueOpts({ pan, room: 0.34 }));
     });
     a.shots.play(padBuffer(root + ivs[0]), a.out, t, 0.16, 2.8, 0.85, cueOpts({ room: 0.36 }));
     t += ivs.length * step + 0.35;

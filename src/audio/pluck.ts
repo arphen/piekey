@@ -1,6 +1,9 @@
 import * as Tone from "tone";
 import { biquad, dcBlock, midiToHz, mulberry32, normalizeChannels, TAU } from "./dsp";
+import { guitarFilterHz, roundRobinDetune } from "./humanize";
 import { roomSend } from "./room";
+import { resolveGuitarSample } from "./sampleBank";
+import { readGuitarTone } from "./tone";
 
 // Warm acoustic / archtop guitar string: extended Karplus-Strong physical model rendered once per
 // pitch into a stereo buffer and replayed with a buffer source.
@@ -153,7 +156,8 @@ function bufferFor(ctx: BaseAudioContext, midi: number): AudioBuffer {
 }
 
 export class BufferPluck {
-  private last: { src: AudioBufferSourceNode; g: GainNode; send?: GainNode } | null = null;
+  private last: { src: AudioBufferSourceNode; g: GainNode; nodes: AudioNode[] } | null = null;
+  private seq = 0;
 
   /**
    * mono: a new note damps the previous one, like fretting the next note on one string.
@@ -176,30 +180,60 @@ export class BufferPluck {
       this.last.g.gain.setTargetAtTime(0, time, 0.014);
       this.last.src.stop(time + 0.12);
     }
+    const sample = resolveGuitarSample(midi, velocity);
     const src = ctx.createBufferSource();
-    src.buffer = bufferFor(ctx, midi);
+    src.buffer = sample ? sample.buffer : bufferFor(ctx, midi);
+    if (sample && Math.abs(sample.rate - 1) > 1e-5 && src.playbackRate) {
+      src.playbackRate.value = sample.rate;
+    }
+    const detune = sample ? sample.detune : roundRobinDetune(this.seq++, 0.9);
+    if (Math.abs(detune) > 1e-4 && src.detune) {
+      src.detune.value = detune;
+    }
+
     const g = ctx.createGain();
-    g.gain.value = velocity;
-    src.connect(g);
+    g.gain.value = sample ? velocity * sample.gainScale : velocity;
+
+    const nodes: AudioNode[] = [g];
+    let tail: AudioNode = src;
+    const toneFilter = sample
+      ? { filterHz: sample.filterHz, filterQ: sample.filterQ }
+      : guitarFilterHz(midi, velocity, readGuitarTone());
+    if (toneFilter.filterHz && typeof ctx.createBiquadFilter === "function") {
+      const filt = ctx.createBiquadFilter();
+      filt.type = "lowpass";
+      filt.frequency.value = toneFilter.filterHz;
+      if (toneFilter.filterQ !== undefined) filt.Q.value = toneFilter.filterQ;
+      tail.connect(filt);
+      tail = filt;
+      nodes.push(filt);
+    }
+
+    tail.connect(g);
     Tone.connect(g, this.out);
 
-    let send: GainNode | undefined;
     if (this.room > 0) {
       const dest = roomSend(ctx);
       if (dest) {
-        send = ctx.createGain();
+        const send = ctx.createGain();
         send.gain.value = this.room;
         g.connect(send);
         send.connect(dest);
+        nodes.push(send);
       }
     }
 
     src.onended = () => {
-      g.disconnect();
-      send?.disconnect();
+      for (const n of nodes) {
+        try {
+          n.disconnect();
+        } catch {
+          /* ignore */
+        }
+      }
     };
     src.start(time);
-    this.last = { src, g, send };
+    this.last = { src, g, nodes };
   }
 }
 

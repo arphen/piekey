@@ -5,7 +5,8 @@ import { generateBacking } from "./backing";
 import { ensureAudio } from "./context";
 import { BufferPluck } from "./pluck";
 import { attachRoomBus } from "./room";
-import { bassBuffer, clickBuffer, hatBuffer, keysBuffer, kickBuffer, OneShots, rideBuffer } from "./samples";
+import { bassBuffer, clickBuffer, keysBuffer, OneShots } from "./samples";
+import { playBass, playDrum } from "./voices";
 
 const clampBpm = (n: number) => Math.max(40, Math.min(200, Math.round(n)));
 const db = (g: number, offset = 0) => (g <= 0.001 ? -Infinity : 20 * Math.log10(g) + offset);
@@ -143,19 +144,24 @@ export function usePlayer(tune: Tune): PlayerApi {
         const dur = ev.durBeats * (60 / tr.bpm.value);
         switch (ev.kind) {
           case "bass":
-            e.shots.play(bassBuffer(ev.midis[0]), e.vol.bass, tt, ev.vel, dur, 0.15);
+            playBass(e.shots, ev.midis[0], e.vol.bass, tt, ev.vel, dur, 0.15);
             break;
-          case "comp":
-            ev.midis.forEach((m, idx) => e.shots.play(keysBuffer(m), e.vol.comp, tt + idx * 0.012, ev.vel, dur * 0.85, 0.3));
+          case "comp": {
+            const mid = (ev.midis.length - 1) / 2;
+            ev.midis.forEach((m, idx) => {
+              const pan = ev.midis.length > 1 ? ((idx - mid) / Math.max(1, mid)) * 0.2 : 0;
+              e.shots.play(keysBuffer(m), e.vol.comp, tt + idx * 0.013, ev.vel, dur * 0.85, 0.3, { pan });
+            });
             break;
+          }
           case "ride":
-            e.shots.play(rideBuffer(), e.vol.drums, tt, ev.vel * 0.55, undefined, 0.08, { pan: 0.2 });
+            playDrum(e.shots, "ride", e.vol.drums, tt, ev.vel * 0.55, 0.08, { pan: 0.2 });
             break;
           case "hat":
-            e.shots.play(hatBuffer(), e.vol.drums, tt, ev.vel, undefined, 0.05, { pan: -0.2 });
+            playDrum(e.shots, "hat", e.vol.drums, tt, ev.vel, 0.05, { pan: -0.2 });
             break;
           case "kick":
-            e.shots.play(kickBuffer(), e.vol.drums, tt, ev.vel);
+            playDrum(e.shots, "kick", e.vol.drums, tt, ev.vel, 0.05);
             break;
         }
       }, at);

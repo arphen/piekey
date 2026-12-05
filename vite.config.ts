@@ -73,6 +73,7 @@ function offlineShell(): Plugin {
 const PREFIX = "fretboard-shell:" + ROOT.pathname + ":";
 const CACHE = PREFIX + "${revision}";
 const ASSETS = ${JSON.stringify(assets.sort())}.map(path => new URL(path, ROOT).href);
+const AUDIO_PREFIX = new URL("audio/", ROOT).href;
 const SHELL = new URL("index.html", ROOT).href;
 
 self.addEventListener("install", event => {
@@ -94,6 +95,12 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET" || url.origin !== ROOT.origin || !url.pathname.startsWith(ROOT.pathname)) return;
   if (ASSETS.includes(url.href)) {
     event.respondWith(caches.open(CACHE).then(cache => cache.match(request)).then(cached => cached || fetch(request)));
+  } else if (url.href.startsWith(AUDIO_PREFIX)) {
+    // Lazy-loaded CC0 instrument sprites: cache on first fetch so playback works offline afterwards.
+    event.respondWith(caches.open(CACHE).then(cache => cache.match(request).then(cached => cached || fetch(request).then(resp => {
+      if (resp && resp.ok) cache.put(request, resp.clone());
+      return resp;
+    }))));
   } else if (request.mode === "navigate") {
     event.respondWith(caches.open(CACHE).then(cache => cache.match(SHELL)).then(cached => cached || fetch(request)));
   }

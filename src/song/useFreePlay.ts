@@ -4,7 +4,8 @@ import { getStoredItem, setStoredItem } from "../storage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
-import { bassBuffer, clickBuffer, hatBuffer, keysBuffer, kickBuffer, OneShots } from "../audio/samples";
+import { clickBuffer, keysBuffer, OneShots } from "../audio/samples";
+import { playBass, playDrum } from "../audio/voices";
 import { categoryRoomScale, createBus } from "../audio/volume";
 import { midiOf } from "../listen/pitch";
 import { detectNotes, strongPitchClasses } from "../listen/spectrum";
@@ -407,11 +408,18 @@ export function useFreePlay(input: InputApi, active: boolean) {
             const bandScale = categoryRoomScale("band");
             const chord = s.vamp[Math.floor(s.n / 4) % s.vamp.length];
             if (inBar === 0) {
-              chord.pad.forEach((m, idx) => shots.play(keysBuffer(m), bandBus.node, t + idx * 0.016, 0.16, spb * 3.8, 0.28, bandScale > 1e-4 ? { room: 0.28 * bandScale } : undefined));
-              shots.play(kickBuffer(), bandBus.node, t, 0.34, undefined, 0.05, bandScale > 1e-4 ? { room: 0.05 * bandScale } : undefined);
+              const mid = (chord.pad.length - 1) / 2;
+              chord.pad.forEach((m, idx) => {
+                const pan = chord.pad.length > 1 ? ((idx - mid) / Math.max(1, mid)) * 0.2 : 0;
+                shots.play(keysBuffer(m), bandBus.node, t + idx * 0.016, 0.16, spb * 3.8, 0.28, bandScale > 1e-4 ? { pan, room: 0.28 * bandScale } : { pan });
+              });
+              playDrum(shots, "kick", bandBus.node, t, 0.36, 0.05, bandScale > 1e-4 ? { room: 0.05 * bandScale } : undefined);
             }
-            if (inBar === 0 || inBar === 2) shots.play(bassBuffer(inBar === 0 ? chord.bass : chord.fifth), bandBus.node, t, 0.62, spb * 1.8, 0.12, bandScale > 1e-4 ? { room: 0.06 * bandScale } : undefined);
-            else shots.play(hatBuffer(), bandBus.node, t, 0.24, undefined, 0.05, bandScale > 1e-4 ? { pan: -0.18, room: 0.14 * bandScale } : { pan: -0.18 });
+            if (inBar === 0 || inBar === 2) playBass(shots, inBar === 0 ? chord.bass : chord.fifth, bandBus.node, t, 0.62, spb * 1.8, 0.12, bandScale > 1e-4 ? { room: 0.06 * bandScale } : undefined);
+            else {
+              playDrum(shots, "rim", bandBus.node, t, 0.2, 0.05, bandScale > 1e-4 ? { pan: 0.12, room: 0.16 * bandScale } : { pan: 0.12 });
+              playDrum(shots, "hatSoft", bandBus.node, t, 0.24, 0.05, bandScale > 1e-4 ? { pan: -0.18, room: 0.14 * bandScale } : { pan: -0.18 });
+            }
           }
           s.beats.push({ n: s.n, perf: perfOf(t), heard: heardPerf(ctx, t) - PAINT_LEAD_S * 1000, ms: spb * 1000 });
           if (s.beats.length > 48) s.beats.shift();

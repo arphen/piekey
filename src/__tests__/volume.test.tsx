@@ -37,6 +37,7 @@ vi.mock("tone", () => ({
 vi.mock("../song/cues", () => ({ previewSound: previewSpy }));
 
 import * as Tone from "tone";
+import { GUITAR_TONE_KEY, readGuitarTone, resetGuitarToneForTests } from "../audio/tone";
 import {
   attachMasterVolume,
   BASE_MAKEUP_DB,
@@ -73,6 +74,7 @@ beforeEach(() => {
   });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   resetAudioVolumeForTests();
+  resetGuitarToneForTests();
 });
 
 afterEach(() => {
@@ -81,6 +83,7 @@ afterEach(() => {
   root = undefined;
   host = undefined;
   resetAudioVolumeForTests();
+  resetGuitarToneForTests();
   vi.unstubAllGlobals();
 });
 
@@ -190,6 +193,15 @@ describe("VolumeControl popover", () => {
     act(() => { resetBtn.click(); });
     expect(readAudioVolume()).toEqual(DEFAULT_AUDIO_VOLUME);
     expect(trigger.textContent).toContain("100%");
+
+    // Switching guitar tone persists device-locally and plays a preview chord when unmuted
+    expect(syncableStorageKey(GUITAR_TONE_KEY)).toBe(false);
+    expect(readGuitarTone()).toBe("steel");
+    const nylonBtn = [...host.querySelectorAll<HTMLButtonElement>(".vol-tone-btn")].find((b) => b.textContent === "Nylon")!;
+    act(() => { nylonBtn.click(); });
+    expect(readGuitarTone()).toBe("nylon");
+    expect(saved.get(GUITAR_TONE_KEY)).toBe("nylon");
+    expect(previewSpy).toHaveBeenCalledWith("nylon");
 
     // Escape closes popover without letting a later capture listener (e.g. GuitarTools) close its room
     const outerEscape = vi.fn();

@@ -2,7 +2,8 @@ import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
 import { inputLag, nativeContext, heardTime } from "../audio/latency";
 import { roomSend } from "../audio/room";
-import { clickBuffer, hatBuffer, kickBuffer, OneShots, rideBuffer } from "../audio/samples";
+import { clickBuffer, OneShots } from "../audio/samples";
+import { playDrum } from "../audio/voices";
 import { categoryRoomScale, createBus, type ManagedBus } from "../audio/volume";
 import { encodeWavStereo } from "./dsp";
 import { TONE_PRESETS, type GrooveStyle, type LayerTone } from "./presets";
@@ -869,25 +870,28 @@ export class LooperAudioEngine {
         } else if (this.grooveStyle === "drums") {
           if (!isOffbeat) {
             if (beatInBar === 0 || (this.beatsPerBar >= 4 && beatInBar === 2)) {
-              this.shots.play(kickBuffer(), grooveOut, t, (beatInBar === 0 ? 0.78 : 0.56) * g, undefined, 0.06, grooveRoom(0.05));
+              playDrum(this.shots, "kick", grooveOut, t, (beatInBar === 0 ? 0.78 : 0.54) * g, 0.06, grooveRoom(0.05));
             }
-            const hatAccent = beatInBar === 1 || beatInBar === 3;
-            this.shots.play(hatBuffer(), grooveOut, t, (hatAccent ? 0.44 : 0.28) * g, undefined, 0.04, grooveRoom(0.14, -0.16));
+            const backbeat = beatInBar === 1 || beatInBar === 3;
+            if (backbeat) {
+              playDrum(this.shots, "rim", grooveOut, t, 0.38 * g, 0.05, grooveRoom(0.16, 0.12));
+            }
+            playDrum(this.shots, backbeat ? "hat" : "hatSoft", grooveOut, t, (backbeat ? 0.44 : 0.28) * g, 0.04, grooveRoom(0.14, -0.16));
           } else {
-            this.shots.play(hatBuffer(), grooveOut, t, 0.2 * g, undefined, 0.03, grooveRoom(0.14, -0.16));
+            playDrum(this.shots, "shaker", grooveOut, t, 0.22 * g, 0.03, grooveRoom(0.14, -0.18));
           }
         } else if (this.grooveStyle === "swing") {
           if (!isOffbeat) {
-            this.shots.play(rideBuffer(), grooveOut, t, (beatInBar === 0 ? 0.52 : 0.36) * g, undefined, 0.08, grooveRoom(0.18, 0.18));
+            playDrum(this.shots, "ride", grooveOut, t, (beatInBar === 0 ? 0.52 : 0.36) * g, 0.08, grooveRoom(0.18, 0.18));
             if (beatInBar === 0) {
-              this.shots.play(kickBuffer(), grooveOut, t, 0.5 * g, undefined, 0.06, grooveRoom(0.05));
+              playDrum(this.shots, "kick", grooveOut, t, 0.5 * g, 0.06, grooveRoom(0.05));
             }
             if (beatInBar === 1 || beatInBar === 3) {
-              this.shots.play(hatBuffer(), grooveOut, t, 0.36 * g, undefined, 0.04, grooveRoom(0.12, -0.2));
+              playDrum(this.shots, "hat", grooveOut, t, 0.36 * g, 0.04, grooveRoom(0.12, -0.2));
             }
           } else if (beatInBar === 1 || beatInBar === 3) {
             // Classic jazz skip note on the "a" of 2 and 4.
-            this.shots.play(rideBuffer(), grooveOut, t, 0.26 * g, undefined, 0.06, grooveRoom(0.18, 0.18));
+            playDrum(this.shots, "ride", grooveOut, t, 0.26 * g, 0.06, grooveRoom(0.18, 0.18));
           }
         }
       }

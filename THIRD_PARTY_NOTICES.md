@@ -79,6 +79,16 @@ OFL font data remains under the SIL Open Font License 1.1, including its Reserve
 | Inter | OFL-1.1 | [inter-OFL.txt](notices/fonts/google/inter-OFL.txt) | [source](https://raw.githubusercontent.com/google/fonts/75706cfdd7c49a2be20f66c1e24c26f4f39a33b8/ofl/inter/OFL.txt) |
 | JetBrains Mono | OFL-1.1 | [jetbrainsmono-OFL.txt](notices/fonts/google/jetbrainsmono-OFL.txt) | [source](https://raw.githubusercontent.com/google/fonts/75706cfdd7c49a2be20f66c1e24c26f4f39a33b8/ofl/jetbrainsmono/OFL.txt) |
 
+## Locally bundled CC0 instrument audio samples
+
+`public/audio/*.mp3` ships compact, lazy-loaded multi-sampled instrument sprites compiled from public-domain (CC0 1.0 Universal) acoustic recordings and indexed by `src/audio/spriteManifest.ts`. They are cached on demand by the offline shell and never require external runtime requests.
+
+| Sample bank | Files | Terms | Full text | Pinned upstream source |
+| --- | --- | --- | --- | --- |
+| Meta Open Sound (`meta-steel-guitar`, `meta-nylon-guitar`, `meta-piano`) | `public/audio/guitar-steel.mp3`, `guitar-nylon.mp3`, `piano.mp3` | CC0-1.0 | [CC0-1.0.txt](notices/samples/CC0-1.0.txt) | [source](https://github.com/facebookincubator/Meta-open-sound/tree/514c926efecdb3c7812bf00eedf8e5c8d61dd681/systems/instruments) |
+| FreePats Electric Bass Guitar YR (Andrea Biasior) | `public/audio/bass.mp3` | CC0-1.0 | [CC0-1.0.txt](notices/samples/CC0-1.0.txt) | [source](https://github.com/freepats/electric-bass-YR/tree/8dcb7ea9116f417273ef8c030d15e7b3aa654301) |
+| Versilian Community Sample Library (VCSL) | `public/audio/drums.mp3` | CC0-1.0 | [CC0-1.0.txt](notices/samples/CC0-1.0.txt) | [source](https://github.com/sgossner/VCSL/tree/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e) |
+
 ## Project assets
 
 Project-owned photographs, icons and their licensing are documented in [ASSETS.md](ASSETS.md). User-imported scores and recordings retain their respective owners’ rights and are not licensed by this third-party inventory.
