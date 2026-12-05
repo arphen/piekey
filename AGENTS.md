@@ -30,7 +30,7 @@ exact phrases in `SongCoach`; do not restore an inline Learn flow. Ear (`src/ear
 ## Critical entry points
 
 1. `src/main.tsx` — mounts React and loads global styles.
-2. `src/App.tsx` — thin shell: three primary tabs (Home, Library, Progress) and **Play**, set apart, the practice room every launch leads to (`components/PracticeRoom.tsx` hosting `SongCoach`, under the header, no automatic fullscreen); Changes, Scales, Reading, Ear and Triads are reached from Home. It holds the one shared mic input and `GuitarNav`. Its `{ tab, song, depth }` route is mirrored into `history` so the topbar Back, browser Back and the G5 guitar key walk it. The room is parked, not unmounted, behind other tabs (no input frames, its session paused by a pause it owns, the pool retired) and a new launch replaces it only after `RoomHandle.leave()` has finished and saved. Arriving in Play is a view transition where supported. It also holds the key for the Scales shape explorer. Feature state belongs in the feature's hook, not here.
+2. `src/App.tsx` — thin shell: four primary tabs (Home, Curriculum, Library, Progress) and **Play**, set apart, the practice room every launch leads to (`components/PracticeRoom.tsx` hosting `SongCoach`, under the header, no automatic fullscreen); Changes, Scales, Reading, Ear and Triads are reached from Home. It holds the one shared mic input and `GuitarNav`. Its `{ tab, song, depth }` route is mirrored into `history` so the topbar Back, browser Back and the G5 guitar key walk it. The room is parked, not unmounted, behind other tabs (no input frames, its session paused by a pause it owns, the pool retired) and a new launch replaces it only after `RoomHandle.leave()` has finished and saved. Arriving in Play is a view transition where supported. It also holds the key for the Scales shape explorer. Feature state belongs in the feature's hook, not here.
 3. `src/core/contract.ts` — the typed boundary between logic (`core`, `audio`) and UI (`App`, `components`). Change only by agreement, then update every consumer.
 4. `src/core/index.ts` — public music-domain API (`getKey`, `getTune`, `buildPattern`, `fretboardNotes`, ...).
 5. `src/audio/usePlayer.ts` — transport/playback API (`play`, `stop`, `setLoop`, `setPattern`, mix). `src/audio/backing.ts` generates the band.
@@ -83,7 +83,8 @@ exact phrases in `SongCoach`; do not restore an inline Learn flow. Ear (`src/ear
 ## Repository map and project docs (read this second)
 
 Read `docs/CURRENT_STATE.md` for verified feature status and known gaps, then
-`docs/ARCHITECTURE.md` for layers, data flow and extension recipes. `docs/BACKLOG.md` is the
+`docs/ARCHITECTURE.md` for layers, data flow and extension recipes. `docs/CHANGELOG.md` holds the
+dated delivery notes; read an entry only when you need the history of an area. `docs/BACKLOG.md` is the
 triage of the root `todo` (`T1`–`T22`); check an item's status there before starting work on it.
 `docs/PRACTICE_SESSION.md` is authoritative for the guitar-driven session behavior.
 
@@ -91,7 +92,8 @@ Read `docs/REPO_MAP.md` before searching code. It is a bounded path/symbol index
 bodies: grouped by top-level directory, with exported symbol names and line hints.
 
 - Regenerate after adding, removing, renaming, or moving modules: `make map-update`.
-- Verify freshness: `make map-check` (exits 1 when stale).
+- Verify freshness: `make map-check` (exits 1 when stale, or when a `src/` folder has no line in
+  `NAVIGATION` in `scripts/generate-repo-map.mjs`; add one when you create a folder).
 - Never hand-edit `docs/REPO_MAP.md`; change `scripts/generate-repo-map.mjs` instead.
 - The map indexes git-tracked plus untracked non-ignored files, so in-progress modules appear
   without staging. It omits dependency/build/cache output, lockfiles, tests' bodies, and secrets.
@@ -121,7 +123,8 @@ Run from the repository root. Prefer quiet forms and redirect long output.
 | Publish | `make publish [MSG="..."]`: commits any changes, prints the delta and unmerged branches, runs `make check` + build, pushes `HEAD` to `main` (deploys Pages). `SKIP=1` skips the build; `make report` is the read-only report |
 
 `npm run build` runs `tsc` then Vite; `npm run typecheck` is the fast feedback loop. Unit and
-component tests run under jsdom. No CI configuration is committed; `make check` is the local gate.
+component tests run under jsdom. CI (`.github/workflows/pages.yml`) runs `make check` and the build on
+every push to `main`, then deploys Pages; `make check` is the same gate locally.
 
 ## Working loop
 
@@ -250,9 +253,10 @@ explicitly redistributable, with provenance.
   change adds, removes, renames, or moves files, regenerate the map and commit
   `docs/REPO_MAP.md` with the code change.
 - When adding a feature module, export its public API from the folder's `index.ts` where one exists
-  (`audio`, `reading`, `tutor`), and add focused tests under `src/__tests__/`.
+  (`core`, `reading`), and add focused tests under `src/__tests__/`.
 - Update `README.md` and this file when the view list, commands, or architecture rules change.
-- Update `docs/CURRENT_STATE.md` when a feature's verified status changes, `docs/ARCHITECTURE.md`
+- Update `docs/CURRENT_STATE.md` when a feature's verified status changes (and add a dated entry,
+  newest first, to `docs/CHANGELOG.md` for delivered work), `docs/ARCHITECTURE.md`
   when a layer, model or data flow changes, and `docs/BACKLOG.md` when a `T*` item is completed,
   split or re-scoped. Keep these three docs consistent with the code; stale status docs are worse
   than none.

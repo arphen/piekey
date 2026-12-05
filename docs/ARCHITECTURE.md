@@ -795,8 +795,8 @@ remain unverified until tested on devices.
 
 ## Contracts and types
 
-- `src/core/contract.ts` is the old typed boundary between `core`/`audio`/`tutor` and UI. It is
-  still the contract for Practice, Reading, Fretboard, `usePlayer`, and the legacy path. Change it
+- `src/core/contract.ts` is the old typed boundary between `core`/`audio` and UI. It is still the
+  contract for reading notes, `Fretboard`, `usePlayer` and the legacy `Tune` path. Change it
   only with every consumer updated.
 - Modern types are closer to their modules: `LeadSheet` (`tunes/musicxml.ts`), `Timeline`
   (`tunes/order.ts`), `Card`/`Deck` (`song/deck.ts`), `Store`/`Settings` (`song/leitner.ts`),
@@ -886,13 +886,14 @@ Do not create a new AudioContext, a new click scheduler, or a new tick-based tim
    green; do not rewrite them wholesale.
 5. **No router/URL state.** Tab and exercise state are in memory/localStorage. Deep links are not
    supported. Adding them is a product decision, not a quick refactor.
-6. **No CI.** `make check` is the local gate. There is no Playwright, so browser/audio/mic behavior
-   is unverified by automation.
+6. **No browser automation.** CI runs `make check` and the build on every push to `main`, but there
+   is no Playwright, so browser/audio/mic behavior is unverified by automation.
 7. **Dead/unused code.** `audio/exportMidi.ts` (no UI) and the legacy-only bits listed under
    "Cleanup candidates" in CURRENT_STATE. Either wire or remove with approval.
-8. **Strict TypeScript + no Node types.** Tests that read files must either add `@types/node` and a
-   tsconfig path or avoid Node APIs. Keep local conversion and parser experiments outside the
-   published source and the normal test suite.
+8. **Node types are global.** `@types/node` is a dev dependency and `tsconfig.json` sets no
+   `types` list, so Node globals typecheck everywhere under `src/`. Keep Node APIs out of app code
+   (nothing uses them today), and keep local conversion and parser experiments outside the published
+   source and the normal test suite.
 
 ## Tests: what to add and where
 
@@ -902,7 +903,7 @@ permutations.
 | Area | File | Add when |
 | --- | --- | --- |
 | Keys/scales/patterns/landings | `core.test.ts` | Changing `core` music math. |
-| Legacy path/session/progress | `tutor.test.ts` | Changing `tutor` behavior. |
+| Evidence, profile, goals, planner, run-throughs, recorded takes | `tutor.test.ts` | Changing evidence/profile records, goals, `planner.ts` arcs, improvising/comping/neck cards or take recording. (The `tutor/` folder it was named after is gone.) |
 | Reading generation/notation | `reading.test.ts` | Changing levels, spelling, seeds, pattern conversion. |
 | MusicXML/harmony/deck/box | `song.test.ts` | Changing parsing, `buildDeck`, `applyResult`, notation. |
 | Session/kin/free play/tree | `session.test.ts` | Changing tempo rules, clean takes, kinship, free-play policy, tree. |
@@ -913,6 +914,9 @@ permutations.
 | Ear theory/session | `ear.test.ts` | Changing vocabulary, voice leading, mastery, famous songs. |
 | Score rendering | `score.test.tsx` | Changing VexFlow layout/accidentals. |
 | Smoke | `smoke.test.tsx` | Adding a view that should render without crashing. |
+
+The table lists the main suites, not all of them; `make test-related FILE=<module>` finds the
+suites that exercise a module.
 
 Use `make test` for the quiet summary and `npx vitest run <file>` while iterating. Run
 `npm run typecheck` before handing off. If you add a file that reads fixtures, prefer a small

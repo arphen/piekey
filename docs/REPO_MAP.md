@@ -65,6 +65,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 
 - `docs/ARCHITECTURE.md`
 - `docs/BACKLOG.md`
+- `docs/CHANGELOG.md`
 - `docs/CREATE_A_SCORE.md`
 - `docs/CURRENT_STATE.md`
 - `docs/LIVING_POOL_PLAN.md`
