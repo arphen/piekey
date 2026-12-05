@@ -25,6 +25,7 @@ import { openPractice, type RoomHandle, type RoomRequest, type RoomSurface } fro
 import { PracticeRoom, type RoomLaunch } from "./components/PracticeRoom";
 import type { GlyphName, TutorTargetTab } from "./overview/modes";
 import { useInput } from "./listen/useInput";
+import { useVirtualGuitar } from "./listen/virtualGuitar";
 import { saveCurrentTuneId } from "./tunes/library";
 import { getStoredItem, setStoredItem } from "./storage";
 import { GuitarTools } from "./tools/GuitarTools";
@@ -286,7 +287,8 @@ export default function App() {
   }, []);
 
   // one guitar input for the whole shell: the menus, the tune views and every session share it
-  const input = useInput({ fftSize: 4096, intervalMs: 25 });
+  // On the dev server, ?virtual-guitar swaps in a scriptable guitar (listen/virtualGuitar.ts).
+  const input = useVirtualGuitar(useInput({ fftSize: 4096, intervalMs: 25 }));
   const { autoStart } = input;
   useEffect(() => { autoStart(); }, [autoStart]);
 

@@ -295,3 +295,9 @@ tree, runs `make check` and a build, and pushes to `main`.
 - Acknowledge new user messages immediately, before continuing long-running work.
 - Report exact commands and results. If something is unverified (audio output, mic input, browser
   UI), say so instead of implying it was tested.
+- To exercise the app without a guitar, run `make run` and open it with `?virtual-guitar`, then play
+  from the console or browser automation: `__virtualGuitar.play(64)`, `.play([52, 56, 59], 1200)`,
+  `.sequence([[64, 400], [null, 200], [67, 400]])`, `.hold(64)`/`.release()`. Say that a check used
+  the virtual guitar: it exercises the pipeline, not a real instrument, mic or room.
+- In tests, take the input doubles from `src/__tests__/kit/input.ts` (`fakeInput`, `mockPitch`,
+  `noteFrame`) rather than building an `InputApi` inline.

@@ -413,6 +413,13 @@ subscribers:
   └─ GuitarPad         held-note and tone-key gestures
 ```
 
+On the dev server, `?virtual-guitar` swaps the shared input for `listen/virtualGuitar.ts`: it emits
+plucked-string frames of the same size and rate (with stamped attacks), driven by
+`window.__virtualGuitar` (`play`, `hold`, `release`, `sequence`). Everything downstream, pitch
+detection included, runs unchanged. Production builds never enable it. Tests use the doubles in
+`src/__tests__/kit/input.ts` (`fakeInput`, `mockPitch`, `noteFrame`) instead of building an
+`InputApi` inline.
+
 The mic is mono/dual-channel, not per-string. `listen/spectrum.ts` and `pitchDetection.ts` provide
 FFT, pitch, note and chord primitives. `listen/calibration.ts` fits per-string profiles and is
 applied by the detector. String attribution is inferred by `song/fingering.ts`, not heard.

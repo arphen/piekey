@@ -587,6 +587,13 @@ migrate only after the new score storage and index have both saved successfully.
 
 ## Audio and input
 
+- **Virtual guitar (dev server only).** `make run`, then open the app with `?virtual-guitar`:
+  `listen/virtualGuitar.ts` replaces the shared input with synthesized plucked-string frames that
+  the real detector hears (`virtual-guitar.test.ts` checks low E to E5 and attack stamping). Drive
+  it with `__virtualGuitar.play(64)`, `.play([52, 56, 59], 1200)`, `.sequence([[64, 400], [null, 200]])`,
+  `.hold()`/`.release()`. Runtime-unverified in a browser as of 2026-12-06; it is not evidence about
+  a real guitar, microphone or room.
+
 - **One shared context.** `audio/context.ts` creates a Tone context lazily (`ensureAudio`), adds a
   compressor + limiter, and starts output-device watching. `play()`/session entry must be called
   from a user gesture.

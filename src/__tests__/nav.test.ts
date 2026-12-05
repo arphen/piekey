@@ -5,8 +5,7 @@ import { createRoot } from "react-dom/client";
 import { GuitarNav } from "../components/GuitarNav";
 import { GuitarPad, useSummon } from "../components/GuitarPad";
 import { SUMMON_NOTE } from "../song/notekeys";
-import * as pitch from "../listen/pitch";
-import type { InputApi, InputFrame } from "../listen/useInput";
+import { fakeInput, mockPitch } from "./kit/input";
 import { NAV_KEYS, NAV_LEAD, press, pressables, step } from "../nav/useGuitarNav";
 import { ARM_MS, createLeadKeys } from "../nav/leadKeys";
 import {
@@ -130,18 +129,11 @@ describe("guitar navigation", () => {
 
   it("shows waiting state in GuitarNav until silence elapses and lets the user adjust the delay", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    const read = vi.spyOn(pitch, "midiOf").mockImplementation((frame) => (frame.buf[0] < 0 ? null : frame.buf[0]));
-    const listeners = new Set<(frame: InputFrame) => void>();
-    const input: InputApi = {
-      status: "listening", error: null, devices: [], deviceId: null, paused: false,
-      level: { current: 0 }, setDeviceId() {}, async start() {}, stop() {}, autoStart() {},
-      subscribe(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
-    };
+    const read = mockPitch();
+    const { input, emit } = fakeInput();
     const onHome = vi.fn();
     const onTab = vi.fn();
     const root = createRoot(document.body.appendChild(document.createElement("div")));
-    const emit = (midi: number | null, now: number) =>
-      listeners.forEach((hear) => hear({ buf: Float32Array.of(midi ?? -1), sampleRate: 48000, rms: midi === null ? 0 : 0.1, now }));
     try {
       await act(async () => root.render(createElement(GuitarNav, { input, onHome, onTab })));
       const bar = document.querySelector(".gnav")!;
@@ -226,13 +218,8 @@ describe("guitar navigation", () => {
 
   it("requires a menu-note hold, quiet release and fresh hold before music can become menu controls", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    const read = vi.spyOn(pitch, "midiOf").mockImplementation((frame) => frame.buf[0] < 0 ? null : frame.buf[0]);
-    const listeners = new Set<(frame: InputFrame) => void>();
-    const input: InputApi = {
-      status: "listening", error: null, devices: [], deviceId: null, paused: false,
-      level: { current: 0 }, setDeviceId() {}, async start() {}, stop() {}, autoStart() {},
-      subscribe(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
-    };
+    const read = mockPitch();
+    const { input, emit } = fakeInput();
     const fire = vi.fn();
     function Menu() {
       const [open, setOpen] = useState(false);
@@ -240,7 +227,6 @@ describe("guitar navigation", () => {
       return open ? createElement(GuitarPad, { input, title: "Menu", rows: Array.from({ length: 6 }, (_, i) => ({ label: String(i) })), onFire: fire }) : null;
     }
     const root = createRoot(document.body.appendChild(document.createElement("div")));
-    const emit = (midi: number | null, now: number) => listeners.forEach((hear) => hear({ buf: Float32Array.of(midi ?? -1), sampleRate: 48000, rms: midi === null ? 0 : 0.1, now }));
     try {
       await act(async () => root.render(createElement(Menu)));
       await act(async () => { emit(SUMMON_NOTE, 0); emit(SUMMON_NOTE, 1300); });
@@ -272,20 +258,14 @@ describe("guitar navigation", () => {
 
   it("opens the menu on three quick strikes of the menu note, not on two or on a stray note between", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    const read = vi.spyOn(pitch, "midiOf").mockImplementation((frame) => frame.buf[0] < 0 ? null : frame.buf[0]);
-    const listeners = new Set<(frame: InputFrame) => void>();
-    const input: InputApi = {
-      status: "listening", error: null, devices: [], deviceId: null, paused: false,
-      level: { current: 0 }, setDeviceId() {}, async start() {}, stop() {}, autoStart() {},
-      subscribe(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
-    };
+    const read = mockPitch();
+    const { input, emit } = fakeInput();
     const onSummon = vi.fn();
     function Menu() {
       useSummon(input, true, onSummon);
       return null;
     }
     const root = createRoot(document.body.appendChild(document.createElement("div")));
-    const emit = (midi: number | null, now: number) => listeners.forEach((hear) => hear({ buf: Float32Array.of(midi ?? -1), sampleRate: 48000, rms: midi === null ? 0 : 0.1, now }));
     const strike = (at: number) => { emit(SUMMON_NOTE, at); emit(SUMMON_NOTE, at + 90); emit(null, at + 150); emit(null, at + 200); };
     try {
       await act(async () => root.render(createElement(Menu)));

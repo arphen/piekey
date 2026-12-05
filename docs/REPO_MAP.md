@@ -151,7 +151,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 
 ## src
 
-- `src/App.tsx` — `App:142`
+- `src/App.tsx` — `App:143`
 - `src/__tests__/attacks.test.ts`
 - `src/__tests__/audio-scoring.test.ts`
 - `src/__tests__/audio-synth.test.ts`
@@ -168,6 +168,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/__tests__/flow.test.ts`
 - `src/__tests__/guitarpro.test.ts`
 - `src/__tests__/input-lifecycle.test.tsx`
+- `src/__tests__/kit/input.ts`
 - `src/__tests__/looper.test.tsx`
 - `src/__tests__/musicxml.test.ts`
 - `src/__tests__/nav.test.ts`
@@ -203,6 +204,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/__tests__/triads-view.test.tsx`
 - `src/__tests__/triads.test.ts`
 - `src/__tests__/tutor.test.ts`
+- `src/__tests__/virtual-guitar.test.ts`
 - `src/__tests__/visit.test.ts`
 - `src/__tests__/volume.test.tsx`
 - `src/agent/brief.ts` — `BriefMaterial:5`, `BriefDays:11`, `BriefScope:12`, `PracticeBriefInput:14`, `PracticeBrief:72`, `buildPracticeBrief:202`
@@ -310,6 +312,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/listen/spectrum.ts` — `HeardNote:6`, `fft:32`, `spectrumDb:69`, `detectNotes:90`, `strongPitchClasses:133`
 - `src/listen/timingAudit.ts` — `TimingSource:17`, `TimingAuditVerdict:18`, `TimingAuditResult:20`, `analyzeTimingAudit:50`, `saveTimingAudit:110`, `loadTimingAudit:119`, `measuredNoiseFloorMs:153`, `isTimingTrusted:165`, `TimingAuditHandle:171`, `startTimingAudit:179`
 - `src/listen/useInput.ts` — `InputFrame:18`, `InputStatus:27`, `InputApi:29`, `useInput:94`
+- `src/listen/virtualGuitar.ts` — `VirtualVoice:22`, `VirtualGuitarControl:24`, `virtualGuitarRequested:35`, `renderFrame:47`, `createVirtualGuitar:66`, `useVirtualGuitar:149`
 - `src/looper/LooperRoom.tsx` — `LooperView:35`, `LooperRoom:259`
 - `src/looper/dsp.ts` — `LoopTransient:7`, `CleanTakeOptions:13`, `PocketEstimate:20`, `TightenMarker:27`, `TightenResult:35`, `FreeLoopAlignment:43`, `WaveformBucket:53`, `cleanGuitarTake:76`, `detectLoopTransients:160`, `findFirstAttack:268`, `wrapLoopBuffer:296`, `circularShift:353`, `estimateLoopBpm:370`, `alignFreeLoop:421`, `estimatePocketShift:556`, `tightenLoopGroove:656` (+2 more)
 - `src/looper/engine.ts` — `LayerPlaybackConfig:73`, `TransportPhase:101`, `LooperAudioEngine:114`
