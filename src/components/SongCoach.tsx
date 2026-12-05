@@ -655,6 +655,33 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     return planBlocks(deck, store, day, { minutes: scope === "technique" ? LENGTH_MINUTES.normal : LENGTH_MINUTES[length], tuneId: sheet.id, profile, arc: loadArc(), goal: activeGoal });
   }, [chosenCard, deck, store, length, sheet.id, activeGoal, unavailablePassage, focus, scope, curriculum.scaleIds, skipSongs]);
   const plan = shaped.ids;
+  const nextRound = useMemo<SessionPlan | null>(() => {
+    if (!finished || (session.remaining ?? 0) > 0) return null;
+    const day = today();
+    const profile = buildProfile(allAttempts(allStores()), day, latencyMeasured());
+    const playedIds = new Set((session.log ?? []).filter((o) => o.result !== "skip").map((o) => o.id));
+    const lastId = session.queue?.[session.pos];
+    if (lastId) playedIds.add(lastId);
+    if (focus === "all") {
+      const opts = { tuneId: sheet.id, short: length === "short", profile, arc: loadArc(), goal: activeGoal, scaleIds: curriculum.scaleIds, skipSongs };
+      const fresh = planCurriculum(deck, store, day, { ...opts, avoid: playedIds });
+      return fresh.ids.length ? fresh : planCurriculum(deck, store, day, opts);
+    }
+    const minutes = scope === "technique" ? LENGTH_MINUTES.normal : LENGTH_MINUTES[length];
+    const fresh = planBlocks(deck, store, day, { minutes, tuneId: sheet.id, profile, arc: loadArc(), goal: activeGoal, exclude: playedIds });
+    return fresh.ids.length ? fresh : planBlocks(deck, store, day, { minutes, tuneId: sheet.id, profile, arc: loadArc(), goal: activeGoal });
+  }, [finished, session.remaining, session.log, session.queue, session.pos, focus, deck, store, length, scope, sheet.id, activeGoal, curriculum.scaleIds, skipSongs]);
+  const carryOnSession = () => {
+    if ((session.remaining ?? 0) > 0) return Boolean(session.resume?.());
+    if (nextRound?.ids.length) {
+      saveArc(nextRound.arc);
+      const onTime = nextRound.arc && ["rushing", "dragging", "unsteady"].includes(nextRound.arc.cls);
+      setGapIds(new Set(onTime ? nextRound.blocks.find((b) => b.role === "focus")?.cards ?? [] : []));
+      setSessionBlocks(nextRound.blocks);
+      return session.keepGoing(nextRound.ids);
+    }
+    return session.keepGoing();
+  };
   // the session's scope: everything selected → short on time → just technique; a focused mode keeps its minutes
   const scoped = launchFocus === "all";
   const cycleLength = () => {
@@ -1037,7 +1064,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
   ];
 
   // keys: all optional. Space pauses, arrows (or a page-turner pedal) skip and go again, −/+ tempo, S settings
-  const act = { session, menu, pad, calib, free, freeInstruments, choosingTune, tools, endCalib, close, beginNow, resumePartial, partial, persistPartial, openMenu, closeMenu, openPad, closePad, openFree, closeFree, openTools, closeTools, inExercise, barAlone, flowing, scoreZoom, parked, running, finished };
+  const act = { session, menu, pad, calib, free, freeInstruments, choosingTune, tools, endCalib, close, beginNow, resumePartial, carryOnSession, partial, persistPartial, openMenu, closeMenu, openPad, closePad, openFree, closeFree, openTools, closeTools, inExercise, barAlone, flowing, scoreZoom, parked, running, finished };
   const actRef = useRef(act);
   actRef.current = act;
 
@@ -1147,8 +1174,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
         } else return;
       } else if (s.finished) {
         if (k === " " || k === "Enter") {
-          if ((s.remaining ?? 0) > 0) s.resume?.();
-          else s.keepGoing();
+          a.carryOnSession();
         } else return;
       } else if (s.phase === "result" && (k === " " || k === "Enter")) s.next();
       else if (k === " ") s.togglePause();
@@ -1292,6 +1318,8 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
           onSettings={openMenu}
           enabled={between}
           ear={<Ear input={input} size="small" />}
+          nextPlan={nextRound}
+          onCarryOn={carryOnSession}
         />
       ) : (
         <Running

@@ -568,6 +568,7 @@ export interface CurriculumPlanOptions {
   goal?: Goal | null;
   scaleIds?: readonly string[]; // standalone scales selected in the curriculum
   skipSongs?: ReadonlySet<string>; // unconfirmed thin parts: kept out of learning until confirmed in Library
+  avoid?: ReadonlySet<string>; // already played in this sitting: prefer fresh material for a next round
 }
 
 export function planCurriculum(deck: Deck, store: Store, day: string, opts: CurriculumPlanOptions): SessionPlan {
@@ -581,11 +582,12 @@ export function planCurriculum(deck: Deck, store: Store, day: string, opts: Curr
   const spent = (ids: readonly string[]) => ids.reduce((a, id) => a + cost(id), 0);
   const used = new Set<string>();
   const skip = opts.skipSongs;
+  const avoid = opts.avoid;
   const skippedSong = (c: Card) => Boolean(skip?.has(c.tuneId) && !isShared(c.id));
   const excluded = (id: string) => isExcluded(store.cards[id]);
   const playable = (id: string) => {
     const c = byId.get(id);
-    return Boolean(c && !c.once && !excluded(id) && !skippedSong(c) && unlocked(c, store));
+    return Boolean(c && !c.once && !excluded(id) && !skippedSong(c) && !avoid?.has(id) && unlocked(c, store));
   };
   const take = (out: string[], id: string | undefined) => {
     if (!id || used.has(id) || !playable(id)) return false;
@@ -647,7 +649,7 @@ export function planCurriculum(deck: Deck, store: Store, day: string, opts: Curr
       // still being learnt: retrieve last time's phrase, then the next unit
       if (!opts.short && lastUnit && lastUnit !== frontier.id && box(lastUnit) <= 3) take(out, lastUnit);
       take(out, frontier.id);
-      if (!opts.short) take(out, due.find((c) => c.step && ["join", "section", "memory"].includes(c.step.kind))?.id);
+      if (!opts.short) take(out, due.find((c) => !avoid?.has(c.id) && c.step && ["join", "section", "memory"].includes(c.step.kind))?.id);
     } else {
       // learnt: a due section, memory work, or the whole tune at tempo
       for (const c of due) if (out.length < (opts.short ? 1 : 2)) take(out, c.id);
@@ -660,7 +662,7 @@ export function planCurriculum(deck: Deck, store: Store, day: string, opts: Curr
       if (!out.length) take(out, frontier?.id);
     }
     // nothing due and nothing new: the weakest passage, so the song is still played
-    if (!out.length) take(out, melody.filter((c) => store.cards[c.id]).sort((a, b) => box(a.id) - box(b.id))[0]?.id);
+    if (!out.length) take(out, melody.filter((c) => store.cards[c.id] && !avoid?.has(c.id)).sort((a, b) => box(a.id) - box(b.id))[0]?.id);
     return out;
   };
   const songBlocks = songs.map((tune) => ({ tune, ids: songBlock(tune) })).filter((b) => b.ids.length);

@@ -90,6 +90,15 @@ describe("a session of the whole curriculum", () => {
     expect(leadSkipped.ids.some((id) => byId.get(id)!.tuneId === first.id && byId.get(id)!.family === "melody")).toBe(true);
     expect(leadSkipped.ids.some((id) => byId.get(id)!.family === "technique")).toBe(true);
   });
+
+  it("plans a structured next round avoiding just-played cards instead of repeating them", () => {
+    const store = returning();
+    const round1 = planCurriculum(mixed, store, DAY, { tuneId: blue.id });
+    const round2 = planCurriculum(mixed, store, DAY, { tuneId: blue.id, avoid: new Set(round1.ids) });
+    expect(round2.ids.length).toBeGreaterThan(0);
+    expect(round2.ids.some((id) => round1.ids.includes(id))).toBe(false);
+    expect(round2.blocks.length).toBeGreaterThan(0);
+  });
 });
 
 describe("part density check", () => {

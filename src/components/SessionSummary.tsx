@@ -4,7 +4,8 @@ import { hush, interlude } from "../song/cues";
 import { FAMILY_LABEL, type Deck, type Family } from "../song/deck";
 import { loadFreePlay } from "../song/freeplay";
 import { isShared } from "../song/ids";
-import { allStores, boxCounts, BOXES, chronologicalAttempts, type CardState, type Result } from "../song/leitner";
+import { allStores, BOXES, chronologicalAttempts, type CardState, type Result } from "../song/leitner";
+import { ROLE_LABEL, type SessionPlan } from "../song/planner";
 import { familyOf, meanShare, sessionTrend, totals } from "../song/stats";
 import { buildTree } from "../song/tree";
 import type { SessionApi } from "../song/useSession";
@@ -94,6 +95,8 @@ export function SessionSummary({
   onSettings,
   enabled,
   ear,
+  nextPlan,
+  onCarryOn,
 }: {
   deck: Deck;
   session: SessionApi;
@@ -104,6 +107,8 @@ export function SessionSummary({
   onSettings(): void;
   enabled: boolean; // false while a menu is open over it
   ear: ReactNode;
+  nextPlan?: SessionPlan | null;
+  onCarryOn?(): boolean;
 }) {
   const byId = useMemo(() => new Map(deck.cards.map((c) => [c.id, c])), [deck]);
   const [armed, setArmed] = useState(false);
@@ -141,7 +146,6 @@ export function SessionSummary({
   const before = any && sessions.length >= 2 ? sessions[sessions.length - 2] : null;
   const landedDelta = landed !== null && before?.share !== undefined ? Math.round((landed - before.share) * 100) : null;
   const all = totals(s.store);
-  const counts = boxCounts(deck, s.store);
 
   // ---------- the exercises, from the box they were in to the one they are in now ----------
 
@@ -213,8 +217,12 @@ export function SessionSummary({
       s.resume?.();
       return;
     }
-    if (!s.keepGoing()) setMore(false);
+    const ok = onCarryOn ? onCarryOn() : s.keepGoing();
+    if (!ok) setMore(false);
   };
+  const nextBlocksTitle = nextPlan?.blocks.length
+    ? nextPlan.blocks.map((b) => `${ROLE_LABEL[b.role]} (${b.cards.length})`).join(" → ")
+    : undefined;
   const shuffle = () => s.updateSettings({ shuffle: !s.settings.shuffle });
   const fire = [carryOn, onFree, onSettings, () => onChooseTune?.(), shuffle];
   const held = useNoteKeys(input, enabled && armed, [canCarry ? KEYS.more : null, KEYS.free, KEYS.settings, onChooseTune ? KEYS.tune : null, KEYS.shuffle], (k) => fire[k](), true, SUMMARY_HOLD_MS);
@@ -335,15 +343,15 @@ export function SessionSummary({
         {ear}
         <ul className={`ss-acts ${armed && enabled ? "is-armed" : ""}`} aria-label="played on the guitar">
           <li className="is-main">
-            <button type="button" onClick={carryOn} disabled={!canCarry}>
+            <button type="button" onClick={carryOn} disabled={!canCarry} title={nextBlocksTitle}>
               <NoteTag midi={KEYS.more} held={held === 0} octave={false} />
               <span>
                 {remaining > 0
                   ? `resume session · ${remaining} left`
                   : more
-                    ? counts.due
-                      ? `carry on · ${counts.due} due`
-                      : "a few more"
+                    ? nextPlan?.ids.length
+                      ? `next round · ${nextPlan.ids.length} ${nextPlan.ids.length === 1 ? "exercise" : "exercises"} · ~${nextPlan.minutes} min`
+                      : "another round"
                     : "nothing more for today"}
               </span>
             </button>

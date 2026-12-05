@@ -628,31 +628,36 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     return true;
   }, [running, finished, remaining, resumePos, selfGuided, input]);
 
-  const keepGoing = useCallback(() => {
+  const keepGoing = useCallback((planned?: readonly string[]) => {
     ensureAudio();
     void Tone.start().catch(() => undefined);
-    const done = new Set(logRef.current.filter((o) => o.result !== "skip").map((o) => o.id));
-    const lastId = queue[pos];
-    if (lastId) done.add(lastId);
     const curStore = storeRef.current;
-    const count = Math.max(2, curStore.settings.newPerSession);
-    const seen = new Set(done);
     let more: string[] = [];
-    const take = (ids: string[]) => {
-      for (const id of ids) {
-        if (more.length >= 4 || seen.has(id)) continue;
-        seen.add(id);
-        more.push(id);
-      }
-    };
-    take(planSession(deck, curStore, today(), seen, count));
-    // If the tune's opening isn't Box 2 yet, ignore `after` gating so the player can keep going with scales/harmony/reading
-    if (more.length < 2) take(planSession(deck, curStore, today(), seen, count, true));
-    if (more.length < 2) take(planExtra(deck, curStore, 4));
-    if (more.length < 2) take(deck.intro.filter((id) => !seen.has(id) && !isExcluded(curStore.cards[id]) && !byId.get(id)?.once));
-    // Last resort on a tiny deck where every card was just played: replay lowest-box active cards instead of dead-ending
-    if (!more.length) more = planExtra(deck, curStore, 4);
-    if (!more.length) more = deck.intro.filter((id) => !isExcluded(curStore.cards[id]) && !byId.get(id)?.once).slice(0, 4);
+    if (planned?.length) {
+      more = planned.filter((id) => byId.has(id) && !isExcluded(curStore.cards[id]));
+    }
+    if (!more.length) {
+      const done = new Set(logRef.current.filter((o) => o.result !== "skip").map((o) => o.id));
+      const lastId = queue[pos];
+      if (lastId) done.add(lastId);
+      const count = Math.max(2, curStore.settings.newPerSession);
+      const seen = new Set(done);
+      const take = (ids: string[]) => {
+        for (const id of ids) {
+          if (more.length >= 4 || seen.has(id)) continue;
+          seen.add(id);
+          more.push(id);
+        }
+      };
+      take(planSession(deck, curStore, today(), seen, count));
+      // If the tune's opening isn't Box 2 yet, ignore `after` gating so the player can keep going with scales/harmony/reading
+      if (more.length < 2) take(planSession(deck, curStore, today(), seen, count, true));
+      if (more.length < 2) take(planExtra(deck, curStore, 4));
+      if (more.length < 2) take(deck.intro.filter((id) => !seen.has(id) && !isExcluded(curStore.cards[id]) && !byId.get(id)?.once));
+      // Last resort on a tiny deck where every card was just played: replay lowest-box active cards instead of dead-ending
+      if (!more.length) more = planExtra(deck, curStore, 4);
+      if (!more.length) more = deck.intro.filter((id) => !isExcluded(curStore.cards[id]) && !byId.get(id)?.once).slice(0, 4);
+    }
     if (!more.length) return false;
     const now = performance.now();
     clock.current = { ...clock.current, heard: now, event: now };

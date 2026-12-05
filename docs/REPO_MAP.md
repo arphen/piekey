@@ -242,7 +242,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/ScalesView.tsx` — `ScalesView:12`
 - `src/components/Score.tsx` — `drawChord:100`, `barBeams:145`, `Score:252`
 - `src/components/ScoreFlow.tsx` — `ScoreFlow:344`
-- `src/components/SessionSummary.tsx` — `SessionSummary:87`
+- `src/components/SessionSummary.tsx` — `SessionSummary:88`
 - `src/components/ShapesView.tsx` — `ShapesView:16`
 - `src/components/SkillTree.tsx` — `SkillTree:18`
 - `src/components/SongCoach.tsx` — `RoomSurface:106`, `RoomRequest:108`, `RoomHandle:113`, `openPractice:267`, `SongCoach:337`, `SongCoachRoom:345`
@@ -395,7 +395,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/useGoals.ts` — `useGoals:4`
 - `src/song/useHeardPass.ts` — `useHeardPass:16`
 - `src/song/usePracticeHistory.ts` — `usePracticeHistory:11`
-- `src/song/useSession.ts` — `Phase:64`, `PassEntry:121`, `ActKind:131`, `Outcome:133`, `SessionOptions:168`, `useSession:179`, `SessionApi:2123`
+- `src/song/useSession.ts` — `Phase:64`, `PassEntry:121`, `ActKind:131`, `Outcome:133`, `SessionOptions:168`, `useSession:179`, `SessionApi:2128`
 - `src/song/useThemePicker.ts` — `useThemePicker:14`
 - `src/song/visit.ts` — `PassQuality:15`, `GAP_CLEAN:17`, `GAP_MINOR:18`, `ABOVE_STEP:19`, `MAX_STEP:20`, `MAX_STEP_SHARE:21`, `DOWN_SHARE:22`, `ORIENTATION:23`, `AFTER_PAUSE:24`, `STALL_PASSES:25`, `STALL_MS:26`, `PUSH_SHARE:27`, `PUSH_MS:28`, `ENOUGH_SHARE:29`, `ENOUGH_SLOW_BPM:30`, `ENOUGH_PASSES:31` (+15 more)
 - `src/song/voicings.ts` — `VoicingNote:10`, `Voicing:17`, `voiceChords:75`

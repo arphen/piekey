@@ -665,5 +665,20 @@ describe("coach entry", () => {
     expect(mainBtn.textContent).toContain("resume session · 2 left");
     await act(async () => mainBtn.click());
     expect(resume).toHaveBeenCalledTimes(1);
+
+    // Completed summary (remaining === 0) offers a structured next round without legacy "due" wording
+    const keepGoing = vi.fn((_planned?: readonly string[]) => true);
+    Object.assign(mocked.session, {
+      running: true, finished: true, remaining: 0,
+      log: [{ id: cards[0].id, at: 0, result: "clean", from: 0, to: 1, bpm: 80, share: 1, secs: 25, also: [], spots: 0 }],
+      keepGoing,
+    } satisfies Partial<SessionApi>);
+    await act(async () => root.render(<SongCoach key="summary-done" sheet={sheet} tl={tl} input={inputAt("listening", "guitar")} onClose={() => undefined} />));
+    const nextBtn = host.querySelector<HTMLButtonElement>(".sm-foot .is-main button")!;
+    expect(nextBtn.textContent).toMatch(/next round · \d+ exercise/);
+    expect(nextBtn.textContent).not.toMatch(/due/i);
+    await act(async () => nextBtn.click());
+    expect(keepGoing).toHaveBeenCalledTimes(1);
+    expect(Array.isArray(keepGoing.mock.calls[0]?.[0])).toBe(true);
   });
 });
