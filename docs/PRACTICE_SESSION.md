@@ -1,6 +1,6 @@
 # The practice session
 
-How the session in the Play tab (`src/song/`, `src/components/SongCoach.tsx`, hosted by `PracticeRoom`) is
+How the session in the Play tab (`src/song/`, `src/components/SongCoach.tsx` and its parts in `src/components/coach/`, hosted by `PracticeRoom`) is
 meant to behave, and why. The rule behind all of it: the app reacts to what the player does; it
 does not tell them what to do.
 

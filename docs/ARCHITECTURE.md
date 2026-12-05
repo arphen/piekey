@@ -436,7 +436,8 @@ applied by the detector. String attribution is inferred by `song/fingering.ts`, 
 
 | Path | Role |
 | --- | --- |
-| `src/components/SongCoach.tsx` | Session UI (in the Play tab, under the header; parked behind other tabs), ready screen, running screen, done screen wiring, settings drawer, six-string pad, calibration, free-play switch. Large; treat as orchestration, not domain logic. |
+| `src/components/SongCoach.tsx` | The practice room (`SongCoachRoom`, in the Play tab under the header; parked behind other tabs): session wiring, done-screen wiring, six-string pad, calibration, free-play switch. Treat as orchestration, not domain logic. |
+| `src/components/coach/` | The room's parts, split out of `SongCoach.tsx`: `Ready` (start screen), `Running` (running screen), `stages` (one stage per card view), `marks` (score shadows, glints, result mark, beat rail), `Drawer` (settings), `shared` (note naming, board notes, segments, small hooks). None owns session state. |
 | `src/components/SessionSummary.tsx` | Done screen: tiles, movement, trend, tree, guitar actions, interlude. |
 | `src/components/PracticeAtmosphere.tsx` | Shared decorative RMS/flow atmosphere and heard-beat `BeatPulse`; publishes to the room's pool; no practice decisions. |
 | `src/pool/mode.ts`, `src/pool/power.ts` | Device-local room mode (Still/Water/Living/Living on power), legacy migration, GPU probe, charger state. |
@@ -834,7 +835,7 @@ remain unverified until tested on devices.
 1. Add to `Family`/`Kind` in `song/deck.ts`, `FAMILY_LABEL`/`KIND_LABEL`.
 2. Build the card in `buildDeck` with a stable id, `family`, `kind`, `needs`, `tl`, `from`/`to`,
    `first`/`last`, `steps`/`context`, `view`, `bpm`/`goalBpm`, `pass`.
-3. Teach the renderer: `LineStage`, `MelodyStage`, or `ChordStage` in `SongCoach.tsx`; add a
+3. Teach the renderer: `LineStage`, `MelodyStage`, or `ChordStage` in `components/coach/stages.tsx`; add a
    `view` if none fits.
 4. Update `familyOf` in `song/stats.ts`, summary grouping, tree/stats if relevant, and tests.
 5. Decide whether it is shared (`scale:` id) or per-tune. Shared cards need a migration story for
@@ -882,9 +883,11 @@ Do not create a new AudioContext, a new click scheduler, or a new tick-based tim
    `song/deck.ts` (`noteName`), `tunes/chordName.ts`, `Score.tsx` (`prettyChord`) and `ChordSymbol`
    all have spelling/formatting logic. Reuse the domain functions where possible; the
    presentation formatters can stay local.
-4. **Large orchestration files.** `SongCoach.tsx` (~1,650 lines), `useSession.ts` (~990),
-   `deck.ts` (~760). Split only along clear seams (stage components, pure helpers) and keep tests
-   green; do not rewrite them wholesale.
+4. **Large orchestration files.** `useSession.ts` (~2,130 lines: 26 effects, 48 `useState`, 48 refs),
+   `deck.ts` (~1,500) and `SongCoachRoom` (~1,040 of `SongCoach.tsx`'s ~1,200; its stages, Ready,
+   Running, marks and drawer moved to `components/coach/` on 2026-12-06). Split only along clear
+   seams (stage components, pure helpers, pure state transitions like `song/visit.ts`) and keep
+   tests green; do not rewrite them wholesale.
 5. **No router/URL state.** Tab and exercise state are in memory/localStorage. Deep links are not
    supported. Adding them is a product decision, not a quick refactor.
 6. **No browser automation.** CI runs `make check` and the build on every push to `main`, but there
