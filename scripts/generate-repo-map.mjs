@@ -11,7 +11,7 @@
  * timestamps, or dependency/build output.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, renameSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, statSync } from "node:fs";
 import { dirname, extname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -76,6 +76,8 @@ function candidateFiles() {
     .map(toPosix)
     .filter((path) => !path.split("/").some((part) => EXCLUDED_DIRS.has(part)))
     .filter((path) => path !== OUTPUT_REL)
+    // A tracked file deleted in the working tree but not yet staged is gone; index what exists.
+    .filter((path) => existsSync(join(ROOT, path)))
     .filter((path) => {
       const name = path.split("/").pop() ?? path;
       if (name.startsWith(".env") || name === ".DS_Store") return false;
