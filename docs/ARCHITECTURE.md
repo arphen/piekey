@@ -444,8 +444,13 @@ applied by the detector. String attribution is inferred by `song/fingering.ts`, 
 | `src/pool/PoolRoom.tsx`, `src/pool/bus.ts` | One pool per room: publisher stack, events, calm tokens, shared-input forwarding; hooks `usePoolPublisher`, `usePoolCalm`, `usePoolEmit`. |
 | `src/pool/groove.ts`, `src/pool/params.ts`, `src/pool/golden.ts` | Pure mood estimator, groove → look mapping and golden-ratio placements. |
 | `src/pool/host.ts`, `src/pool/engine/*` | Lazily loaded renderer lifecycle (rAF, tiers, visibility, context loss, anchors) and the DOM-free WebGL2 engine. |
-| `src/song/useSession.ts` | Session engine: queue, phases, takes, tempo, silence, input loss, spots, outcomes, persistence. |
-| `src/song/deck.ts` | Builds exercise cards from a lead sheet: scales, harmony (incl. improvise), chords (voicings, comping), melody (incl. run-through), reading, ear, fretboard. |
+| `src/song/useSession.ts` | Session engine: queue (with mid-session growth), phases, takes, tempo, silence, input loss, spots/breakdowns, outcomes, persistence. |
+| `src/song/visit.ts` | Pure timed-visit state rules: gap-rule tempo steps, orientation grace, learning "enough" check, long-fight stall suggestion, 30 s +10% push & return. |
+| `src/song/bars.ts` | Pure per-bar mastery (`Store.bars`), passage ceiling from weakest bar, and short-unit single-bar breakdown detector. |
+| `src/song/carry.ts` | Portable missed-item carry-over queue (`guitar-carry-v1`) using absolute exercise IDs across sessions and devices. |
+| `src/song/echoStats.ts` | Portable adaptive echo stats (`guitar-echo-v1`): 8-level difficulty ladder, first-note and per-interval accuracy, weak-interval targeting. |
+| `src/song/neckStats.ts` | Portable notes-on-a-string stats (`guitar-neck-v1`): per-fret find times/wrong tries and slow-fret weighting. |
+| `src/song/deck.ts` | Builds exercise cards from a lead sheet: scales, harmony (incl. improvise), chords (voicings, comping), melody (incl. run-through), reading (songs first, then `KNOWN` + classical `MOTIFS`), ear, fretboard, selected foundations. |
 | `src/song/leitner.ts` | Card box, session planning, result application, kinship carry-over, storage. |
 | `src/song/judge.ts` | Clean-take leniency. |
 | `src/song/estimator.ts` | Smoothed "how it is going" number. |
@@ -460,7 +465,7 @@ applied by the detector. String attribution is inferred by `song/fingering.ts`, 
 | `src/song/stats.ts` | Derived trends/totals. |
 | `src/song/evidence.ts` | Per-attempt evidence: first-try notes, wrong pitches, misses after leaps/crossings/shifts, onset timing, restarts, hears, a run-through's weak bars. |
 | `src/song/profile.ts` | The player across every box: skill axes (level, trend), recurring mistake classes, tempo ceilings. Derived, not stored. |
-| `src/song/planner.ts` | Shaped sessions: warm-up, focus (profile arc, run-through bars, neglected skill), review (`planSession`), music; minutes from the player's own times; new cards by recent success. |
+| `src/song/planner.ts` | `planCurriculum` (full selected curriculum, carry-over first, 30–50% side work, spider family rotation, `skipSongs` for unconfirmed thin parts) and `planBlocks` (focused-mode budgeted sessions). |
 | `src/song/progression.ts` | Strummed chords in free play: naming, folding repeats, finding a 2–4 chord loop, matching a voicings card. |
 | `src/song/fretboard.ts` | Seeded prompts for fretboard cards: notes on a string, thirds by shape, chord tones. |
 | `src/audio/latency.ts` | Measured input lag (calibration play-along) and audio-clock → performance-clock mapping. |
@@ -485,7 +490,7 @@ applied by the detector. String attribution is inferred by `song/fingering.ts`, 
 | `src/tunes/flow.ts` | `flowOf`: a card's slots as forward bars, target ↔ flow-note mapping, printed or found sections. |
 | `src/tunes/usePlayback.ts` | Audio-clock playback and in-time scoring. |
 | `src/tunes/useCoach.ts` | Learn-mode plan progression and persisted state. |
-| `src/tunes/learn.ts` | `buildPlan` (sections from rehearsal marks, else the parts `flowOf` finds), chord landings, melody-over-chords reduction. |
+| `src/tunes/learn.ts` | `buildPlan` (2-bar units with thin-unit merging, sections from rehearsal marks or `flowOf`), `partDensity` (thin-part flagging), chord landings, melody-over-chords reduction. |
 | `src/tunes/unzip.ts` | `.mxl` unzip. |
 | `src/tunes/chordName.ts` | Names chords from voicings when the file has no symbols. |
 
@@ -495,6 +500,7 @@ applied by the detector. String attribution is inferred by `song/fingering.ts`, 
 | --- | --- |
 | `src/reading/generate.ts` | Older deterministic reading melodies (only `Score`'s test uses it). |
 | `src/follow/follower.ts` | Wait-for-me matcher: index, results, misses, retakes, wrong note. |
+| `src/follow/search.ts`, `src/follow/useSearch.ts` | Search-based pitch follower for Echo by ear and Notes on a string: directional/distance hints without advancing on wrong notes, low E/A +12 tolerance with 3 stable frames and overtone guard. |
 | `src/ear/*` | Ear-training theory, library, engine, session hook. |
 | `src/triads/*` | Triad by-heart drill: pure spelling, inversions, six layers and choices (`triads.ts`, spelled by `song/harmony.ts` `makeScale`), stored shape and sync validator (`model.ts`), seeded card box and the ring-by-ring opening wave across layers (`box.ts` `openMap`), drill hook with tap/key/strum answers and play-from-memory for box 4+ at the guitar (`useTriads.ts`). |
 
@@ -505,15 +511,15 @@ applied by the detector. String attribution is inferred by `song/fingering.ts`, 
 ```
 running=false
   start()/begin(plan)
-    queue = planBlocks(...).ids   (SongCoach; planSession is the review block's engine)
+    queue = planCurriculum(...).ids (full curriculum) or planBlocks(...).ids (focused modes)
     pos = 0, phase = "intro", running = true
-      intro → (listen?) → pace → time → result
+      intro → (listen?) → time (or pace fallback / search for echo & strings) → result
         listen: app plays the card; any note or timeout advances
-        pace: cursor waits for each note; clean takes counted
-        time: loop with band/click; passes scored; tempo moves
-        result: show outcome, then next card or finish
+        pace: cursor waits for each note; clean takes counted (fallback when lost in time)
+        time: loop with band/click; passes evaluated by song/visit.ts (orientation, gap-rule tempo on loop wrap, breakdown, push)
+        result: show outcome, grow queue with next frontier unit if cleared, then next card or finish
       next card → intro …
-      finish → finished = true, SessionSummary
+      finish → save unplayed items to guitar-carry-v1, finished = true, SessionSummary
       keepGoing() → append planSession/planExtra, continue
       exit() → finish if needed, stop, running = false
 ```

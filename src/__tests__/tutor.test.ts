@@ -640,13 +640,13 @@ describe("echo calls beyond the home scale's phrases", () => {
   const deck = buildDeck(s, buildTimeline(s));
   const ear = deck.cards.filter((c) => c.family === "ear");
 
-  it("start from two notes and hear the tune's chords as lines", () => {
-    expect(ear[0].id).toBe("ear:int");
-    expect(ear[0].last - ear[0].first + 1).toBe(2);
+  it("start from the adaptive call and hear the tune's chords as lines", () => {
+    expect(ear[0].id).toBe("ear:call");
+    expect(ear[0].last - ear[0].first + 1).toBeGreaterThanOrEqual(3);
     const arp = ear.find((c) => c.id.startsWith("ear:arp:"))!;
     const chord = parseChord(arp.id.slice("ear:arp:".length))!;
     expect(arp.tl.targets.every((t) => chord.pcs.includes(t.midi % 12))).toBe(true);
-    expect(arp.needs).toBe("ear:2");
+    expect(arp.needs).toBe("ear:call");
   });
 });
 

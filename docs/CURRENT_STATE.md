@@ -1,7 +1,7 @@
 # Current state
 
-Updated **2026-11-24** for the Home/Library/navigation redesign (section below); earlier sections
-date from **2026-11-18** after SOL continuation and browser review. See [SOL_IMPLEMENTATION.md](SOL_IMPLEMENTATION.md)
+Updated **2026-12-05** for the session content, pacing and curriculum overhaul (section below); earlier
+sections date from **2026-11-24** and **2026-11-18**. See [SOL_IMPLEMENTATION.md](SOL_IMPLEMENTATION.md)
 for delivered boundaries and remaining product work.
 This is the authoritative description of what exists, what is only partly built, and what is
 broken. Update it when a feature's status changes; wishes belong in [BACKLOG.md](BACKLOG.md).
@@ -75,6 +75,30 @@ the review no longer showed a false claim that another window was practising. Re
 handoff remains a separate hardware/lifecycle check. Progress recordings now have real Play/Pause,
 Restart and seek buttons for the played cursor, sharing one routed player per comparison. Controls,
 cleanup and late-start cancellation have mounted coverage; physical audio remains unverified.
+
+## Session content, pacing & curriculum overhaul (2026-12-05)
+
+Implemented [SESSION_CONTENT_PLAN.md](SESSION_CONTENT_PLAN.md) across session planning, visit tempo/exit rules, bar-by-bar mastery, search-based echo and notes-on-a-string drills, spider-family technique rotation, thin-part flagging, classical reading motifs, and sparse-bar notation fixes:
+
+- **Visit engine & tempo (`src/song/visit.ts`, `src/song/useSession.ts`, `src/tunes/usePlayback.ts`, `src/components/SongCoach.tsx`)**:
+  - New phrases start slow in time at **♩40** (own pace is fallback, not gate). Clean passes close ~40% of the gap to ceiling, minor errors ~20% (single-step capped), +2 bpm above ceiling, rough holds, falling apart twice steps down ~8%, mostly wrong twice falls back to own pace.
+  - First 3 passes of a visit (+2 after pause) are orientation; noodling passes are ignored; mistakes never end an exercise. Brand-new phrases conclude after 2 clean passes at ~70% of song tempo (or song tempo if ≤ ♩72) with **Stay** on contextual `act` (`F5`, keeping `Next` dedicated); grinding exercises stay open-ended with a long-fight `"Steady at ♩N today. Move on?"` suggestion and next-item preview.
+  - Once steady, a penalty-free 30 s **push** at +10% is offered (`push` stage, `push-start` / `push-return` moments) before returning to the exact tempo. Engine tempo changes show as `"next ♩N"` and land on loop wrap (`tempoOnLoop`); slow pulses subdivide down to the phrase grid (`phraseGrid`, down to soft 16ths).
+- **Curriculum session planner & carry-over (`src/song/planner.ts`, `src/song/carry.ts`, `src/tunes/learn.ts`, `src/song/leitner.ts`)**:
+  - `planCurriculum` schedules every selected song, selected foundation family, selected scale and custom exercise without a fixed minute cap; Ready's `F` key cycles `everything selected → short on time → just technique`. Unreached exercises persist in `guitar-carry-v1` (synced) and come first next time.
+  - New melody material slices into 2-bar units (merging thin <5-note units and skipping <6-note sections), with `seedUnits` migrating progress from older wider units. Plans grow mid-session (up to 4 units per tune) when phrases clear; side work takes 30–50% with a physical grind placed after heavy learning blocks.
+- **Bar-by-bar mastery & breakdown (`src/song/bars.ts`, `src/song/spot.ts`, `src/song/useSession.ts`)**:
+  - Persists per-bar `land`, trusted `time`, `held` BPM and pass count `n` on `Store.bars` (merged with `Math.max` on `held` and additive `n` in sync). Failing single bars in short units split out alone with the band (`Spot.band`) and rejoin at 95%; next visits check the whole unit first and passage ceilings come from the weakest bar.
+- **Echo by ear & Notes on a string (`src/follow/search.ts`, `src/follow/useSearch.ts`, `src/song/echoStats.ts`, `src/song/neckStats.ts`, `src/song/fretboard.ts`)**:
+  - Echo hides pitches until the last note is found, shows directional/distance hints, adapts across 8 levels (starting at level 3), tracks first-note and per-interval accuracy in `guitar-echo-v1`, uses 3-note `ear:tune:*` fragments with no prerequisites, and only schedules 2-note `ear:int` cards for a weak interval.
+  - Notes on a string shows the prompt on the staff (with fading name), builds the lit string map as notes are found, accepts exact pitch plus +12 only on low E/A strings (3 stable frames + overtone guard; `localStorage["guitar-debug-neck"] = "1"` logs low-string detection), and weights melody-used notes and slow frets from `guitar-neck-v1`.
+- **Technique, material quality & sparse-bar engraving (`src/song/technique.ts`, `src/song/reading.ts`, `src/tunes/learn.ts`, `src/tunes/catalog.ts`, `src/components/TuneView.tsx`, `src/components/LibraryGrid.tsx`, `src/components/PracticeRoom.tsx`, `src/components/Score.tsx`, `src/components/ScoreFlow.tsx`, `src/song/notation.ts`, `src/tunes/musicxml.ts`)**:
+  - Curriculum `foundationIds` gates technique cards; spider variants share family progress (`familyBest` / `familyStartBpm` at ~80%) and rotate least seen; scales flow in as side work.
+  - `partDensity` flags sparse/mostly-rest/gappy parts in `TuneView` ("This part has few notes. Choose another part?" + **Keep this part** setting `TuneEntry.thinOk`) and `LibraryGrid` ("Few notes" pill), and `PracticeRoom` → `SongCoach` → `planCurriculum` (`skipSongs`) keeps unconfirmed thin parts out of sessions.
+  - Added five public-domain classical motifs (`MOTIFS` / `READING_LIBRARY`, logged in [ASSETS.md](../ASSETS.md)); reading draws from songs first then the library. Fixed dotted tick lengths and beat-grouped `barBeams` in `Score.tsx` / `ScoreFlow.tsx`, rest `startBeat` offsets in `notation.ts`, and odd silence-gap rest splitting in `musicxml.ts`.
+- **Sync & backup (`src/sync/model.ts`, `src/sync/merge.ts`, `src/tunes/backup.ts`)**:
+  - Validated, merged (additive `counters` for `guitar-echo-v1` and `guitar-neck-v1`, max-`held`/additive-`n` for `bars`, `thinOk` on tunes, `guitar-carry-v1` carry queue), and backup round-tripped; covered in `sync.test.ts`, `visit.test.ts`, `bars.test.ts`, `search.test.ts`, `composition.test.ts`, `song-browse.test.tsx`, `score.test.tsx`, and `musicxml.test.ts`.
+- **Verified:** `make check` and `npm run build:quiet`. **Runtime-unverified (owner play-testing required):** low-string detection on a real guitar, how climbs and the 30 s push feel, and a full 4-song session flow.
 
 ## Human-aligned multi-track Guitar Looper (2026-12-03)
 

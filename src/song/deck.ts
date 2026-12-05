@@ -7,7 +7,8 @@ import type { Target, Timeline, Voice } from "../tunes/order";
 import { parsePassageId, passageId, passageLabel, passageTimeline, validPassage } from "../tunes/passage";
 import { chooseWindow, fingerLine, fitWindow, MAX_FRET, notesIn, windowAt, type Window } from "./fingering";
 import { analyze, makeScale, nice, parseChord, pretty, romanOf, spellIn, type Cadence, type Chord, type ChordEvent, type Harmony, type Scale } from "./harmony";
-import { echoOfTune, EAR_TIERS, earPhrase } from "./ear";
+import { echoOfTune, earPhrase } from "./ear";
+import { ECHO_LEVELS, START_LEVEL } from "./echoStats";
 import { stringPrompts, thirdPrompts, tonePrompts, STRING_NAMES, type Prompt } from "./fretboard";
 import { glue } from "./ids";
 import { arpLine, chainLine, guideLine, scaleLine, type LineNote, type ScaleDrill, type Span } from "./lines";
@@ -15,7 +16,7 @@ import { findShape, shapeFrets, shapeLine, shapeWindow, variantId, type ShapeBoo
 import { seeded } from "./rand";
 import { freshLine, knownLine, pickKnown, vary } from "./reading";
 import { isolateRhythm } from "./rhythm";
-import { cadenceChords, cadenceRomans, densityStartBpm, enclosureLine, foundationKey, pyramidLine, shiftLine, skipLine, spiderLine, TECHNIQUE_TRACKS, techniqueSteps, type SpiderPattern, type TechniqueKind, type TechniqueNote } from "./technique";
+import { cadenceChords, cadenceRomans, densityStartBpm, enclosureLine, foundationKey, pyramidLine, selectedTracks, shiftLine, skipLine, spiderLine, techniqueSteps, type SpiderPattern, type TechniqueKind, type TechniqueNote } from "./technique";
 import { voiceChords, type Voicing } from "./voicings";
 
 // A tune turned into a deck of exercise cards that together teach it:
@@ -328,7 +329,7 @@ const RHYTHMS: Record<Rhythm, { beats: number; label: string; count: string; bpm
  * should be new (a new day, another session), `seen` says how often each has been played, which
  * decides how hard it is and which known tune comes next.
  */
-export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: number; round?: string; seen?: Record<string, number>; rhythmFrom?: string; passageFrom?: string; shapes?: ShapeBook } = {}): Deck {
+export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: number; round?: string; seen?: Record<string, number>; rhythmFrom?: string; passageFrom?: string; shapes?: ShapeBook; foundations?: readonly string[]; echo?: { level: number; weak: number | null }; slowFrets?: Readonly<Record<number, readonly number[]>> } = {}): Deck {
   const harmony = analyze(sheet, tl);
   const w = opts.window ? windowAt(opts.window) : chooseWindow(harmony.home.tonic);
   const tempo = sheet.tempo ?? 90;
@@ -840,8 +841,9 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
     cadenceAt.set(cad.id, harmony.events[cad.where[0]].slot);
   }
 
-  // reading: notes nobody could have practised. A tune everybody knows in this tune's key, then per
-  // section its melody with notes moved and a new line over its chords.
+  // reading: notes nobody could have practised. The tune's own material first (per section, a new
+  // line over its chords and its melody with notes moved), then a tune everybody knows or a
+  // classical motif from the library, in this tune's key.
   const reading: Card[] = [];
   const seen = (id: string) => opts.seen?.[id] ?? 0;
   const rand = (id: string) => seeded(`${sheet.id}:${id}:${opts.round ?? ""}:${seen(id)}`);
@@ -901,9 +903,7 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
       }),
     };
   };
-  const first = knownCard(1, 4);
-  if (first) reading.push(first);
-  sectionChunks.slice(0, MAX_READ_SECTIONS).forEach((ch, k) => {
+  sectionChunks.slice(0, MAX_READ_SECTIONS).forEach((ch) => {
     const to = Math.min(ch.to, ch.from + READ_BARS - 1);
     const t0 = tl.slots[ch.from].start;
     const t1 = tl.slots[to].start + tl.slots[to].beats;
@@ -936,15 +936,16 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
     });
     if (line) reading.push(line);
     if (varied) reading.push(varied);
-    if (k === 0) {
-      const whole = knownCard(2, 9);
-      if (whole) reading.push(whole);
-    }
   });
+  const known = knownCard(1, 4);
+  if (known) reading.push(known);
+  const knownWhole = known ? knownCard(2, 9) : null;
+  if (knownWhole) reading.push(knownWhole);
 
-  // ear: a phrase is played, then played back (any octave). Its notes are the tune's own home scale,
-  // so only keys the player plays songs in come up. The first tiers keep the page on screen as a
-  // help; after that it stays hidden until the phrase has been played. Every visit a new phrase.
+  // ear: a phrase is played, then found on the neck by ear (any octave). Its notes are the tune's own
+  // home scale, so only keys the player plays songs in come up. Nothing is shown until the last note
+  // is found (memory: true); the call adapts to the player's level (echoStats.ts) and every visit
+  // brings a new phrase. Song fragments of about three notes are calls of their own, never a gate.
   const earDeck: Card[] = [];
   {
     const homeScale = makeScale(home.tonic, home.mode === "minor" ? "naturalMinor" : "major", home.tonicName);
@@ -958,12 +959,13 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
       text: Pick<Card, "title" | "detail" | "why" | "memory" | "needs" | "where" | "anchor">,
       scale = homeScale,
       harmonySpans?: Spanned[],
+      chord = true,
     ): Card | null => {
       if (notes.length < 2) return null;
       const end = notes[notes.length - 1].t + notes[notes.length - 1].dur;
       const slots = synthSlots(end);
       const hasHarmony = Boolean(harmonySpans && harmonySpans.length > 0);
-      const comp = hasHarmony ? padHits(harmonySpans!) : slots.map((s) => ({ t: s.start, dur: s.beats, midis: triad }));
+      const comp = hasHarmony ? padHits(harmonySpans!) : chord ? slots.map((s) => ({ t: s.start, dur: s.beats, midis: triad })) : [];
       const bass = hasHarmony ? bassLine(harmonySpans!) : undefined;
       const ctx: Context = { chord: null, scale, next: null, roman: "" };
       const context = hasHarmony
@@ -997,28 +999,44 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
         context,
       };
     };
-    for (const tier of EAR_TIERS) {
-      const id = `ear:${tier.n}`;
-      const card = earCard(id, earPhrase(homeScale.pcs, home.tonic, lo, hi, tier, rand(id)), {
-        title: tier.title,
-        detail: "Hear its notes and rhythm, then play it back.",
-        why: tier.page ? "The page is there while the ear catches up." : "Only the ear. The page shows once you have played it.",
-        memory: !tier.page,
-        needs: tier.n > 1 ? `ear:${tier.n - 1}` : undefined,
-        where: positionText,
-      });
-      if (card) earDeck.push(card);
+    // the call: at the player's level, aimed at the interval that most needs work
+    const level = ECHO_LEVELS[Math.max(1, Math.min(ECHO_LEVELS.length, opts.echo?.level ?? START_LEVEL)) - 1];
+    const mid = Math.round((lo + hi) / 2);
+    const callLo = Math.max(lo - 2, mid - level.span);
+    const callHi = Math.min(hi + 2, mid + level.span);
+    let callNotes = earPhrase(homeScale.pcs, home.tonic, callLo, callHi, level, rand("ear:call"));
+    if (level.outside && callNotes.length >= 4) {
+      // one inner note leans in from a semitone below its neighbour: a note outside the key
+      const k = 1 + Math.floor(rand("ear:call:out")() * (callNotes.length - 2));
+      const lean = callNotes[k + 1].midi - 1;
+      if (!homeScale.pcs.includes(mod(lean)) && lean !== callNotes[k - 1].midi) callNotes = callNotes.map((n, i) => (i === k ? { ...n, midi: lean } : n));
     }
-    // two notes: the interval, before any phrase
-    const interval = earCard("ear:int", earPhrase(homeScale.pcs, home.tonic, lo, hi, { n: 0, notes: 2, leap: 4, page: true, title: "" }, rand("ear:int")), {
-      title: "Echo · two notes",
-      detail: "Hear it, then play it back.",
-      why: "Every phrase is made of steps like this one.",
-      memory: false,
+    const call = earCard("ear:call", callNotes, {
+      title: level.title,
+      detail: "Hear it, then find it on the neck. Nothing is shown until the last note is found.",
+      why: level.chord ? "The key's chord underneath helps the ear place the scale." : "Only the ear: no chord underneath.",
+      memory: true,
       needs: undefined,
       where: positionText,
-    });
-    if (interval) earDeck.unshift(interval); // first: the smallest call
+    }, homeScale, undefined, level.chord);
+    if (call) earDeck.push(call);
+    // two notes come back only when an interval keeps going wrong
+    const weak = opts.echo?.weak ?? null;
+    if (weak !== null) {
+      const pool = notesIn(homeScale.pcs, lo, hi);
+      const starts = pool.filter((m) => pool.includes(m + weak));
+      const r = rand("ear:int");
+      const from = starts.length ? starts[Math.floor(r() * starts.length)] : null;
+      const interval = from !== null ? earCard("ear:int", [{ midi: from, t: 0, dur: 2 }, { midi: from + weak, t: 2, dur: 2 }], {
+        title: "Echo · two notes",
+        detail: "Hear the step, then find both notes.",
+        why: "This step has been hard to find lately: it comes on its own until it is easy.",
+        memory: true,
+        needs: undefined,
+        where: positionText,
+      }) : null;
+      if (interval) earDeck.unshift(interval);
+    }
     // the tune's chords as arpeggios: harmony heard as a line
     const common = [...allSpans.reduce((m, x) => m.set(x.chord.symbol, (m.get(x.chord.symbol) ?? 0) + x.dur), new Map<string, number>())]
       .sort((a, b) => b[1] - a[1])
@@ -1037,7 +1055,7 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
         detail: "Hear the chord's notes one by one, then play them back.",
         why: "The chords of the tune, heard from the inside: what an arpeggio over them sounds like.",
         memory: true,
-        needs: "ear:2",
+        needs: "ear:call",
         where: positionText,
       });
       if (card) earDeck.push(card);
@@ -1049,12 +1067,12 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
       .forEach((c) => {
         const id = `ear:key:${c.key.id}`;
         const scale = c.scales[0].scale;
-        const card = earCard(id, earPhrase(scale.pcs, c.key.tonic, lo, hi, EAR_TIERS[2], rand(id)), {
+        const card = earCard(id, earPhrase(scale.pcs, c.key.tonic, lo, hi, level, rand(id)), {
           title: `Echo · in ${c.key.name}`,
           detail: "Hear it, then play it back.",
           why: `The tune moves to ${c.key.name}; this is how its notes sound.`,
           memory: true,
-          needs: "ear:3",
+          needs: "ear:call",
           where: positionText,
         }, scale);
         if (card) earDeck.push(card);
@@ -1064,7 +1082,7 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
       const t0 = tl.slots[ch.from].start;
       const t1 = tl.slots[endSlot].start + tl.slots[endSlot].beats;
       const melody = tl.targets.filter((x) => x.t >= t0 - 1e-6 && x.t < t1 - 1e-6).map((x) => ({ midi: x.midi, t: x.t, dur: x.dur }));
-      const echoNotes = echoOfTune(melody, t0, 6);
+      const echoNotes = echoOfTune(melody, t0, 3); // a fragment of about three notes: its own card
       if (echoNotes.length < 2) return;
       const phraseStart = melody.find((n) => n.t >= t0 - 1e-6)?.t ?? t0;
       const phraseEnd = echoNotes[echoNotes.length - 1].t + echoNotes[echoNotes.length - 1].dur;
@@ -1089,7 +1107,7 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
             ? `Anchored to ${ch.label} (${where}): hear how the melody sits over ${chordNames}.`
             : `Anchored to ${ch.label} (${where}): a phrase of the tune itself, by ear.`,
           memory: true,
-          needs: "ear:int",
+          needs: undefined, // never a gate before learning a phrase
           where,
           ...(anchor ? { anchor } : {}),
         },
@@ -1136,9 +1154,14 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
       };
     };
     let prev: string | undefined;
+    // the notes this tune's melody plays, and the frets the player is slow to find, come up more
+    const melodyUse = new Map<number, number>();
+    for (const x of tl.targets) melodyUse.set(x.midi, (melodyUse.get(x.midi) ?? 0) + 1);
     for (const string of [5, 4, 3, 2, 1, 0]) {
       const id = `fb:string:${string}`;
-      const prompts = stringPrompts(homeScale.pcs, string, MAX_FRET, name, rand(id));
+      const slow = new Set((opts.slowFrets?.[string] ?? []).slice(0, 3));
+      const weight = (m: number) => 1 + Math.min(3, melodyUse.get(m) ?? 0) + (slow.has(m - OPEN_MIDI[string]) ? 2 : 0);
+      const prompts = stringPrompts(homeScale.pcs, string, MAX_FRET, name, rand(id), undefined, weight);
       const steps = prompts.map((pr, k) => ({ string, fret: pr.midi - OPEN_MIDI[string], pc: mod(pr.midi), midi: pr.midi, startBeat: k, durationBeats: 1 }));
       // the string is given, so the note counts in any octave: fret 1 or 13, and a low string's
       // octave the detector may hear on an acoustic, are the same answer
@@ -1177,12 +1200,14 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
   for (const c of harmony.cadences) if (!queued.has(c.id)) harmonyQueue.push(...(cadenceCards.get(c.id) ?? []));
 
   // holistic mechanics & technique: spiders, rhythm pyramid, string skipping, shifting, enclosures.
-  // Shared globally across all tunes in `guitar-skills` via `tech:*` IDs. Each one lives in the key
+  // The curriculum is the switch: only selected foundations are built (all of them when no
+  // selection is given, as in a focused technique mode). Shared globally across all tunes in
+  // `guitar-skills` via `tech:*` IDs. Each one lives in the key
   // it hangs from on Home's tree, not in this tune's key: whichever deck builds it, it is the same
   // music, and rotating it into a session takes the player through keys their tunes rarely visit,
   // in that key's position, with the arpeggio drills walking its I–IV–V–I.
   const mechanics: Card[] = [];
-  for (const track of TECHNIQUE_TRACKS) {
+  for (const track of selectedTracks(opts.foundations)) {
     const anchor = foundationKey(track);
     const keyScale = anchor.scale;
     const mw = chooseWindow(anchor.tonic);

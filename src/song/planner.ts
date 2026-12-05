@@ -1,7 +1,8 @@
 import type { Card, Deck, Family } from "./deck";
 import { getStoredItem, removeStoredItem, setStoredItem } from "../storage";
-import { GLUE } from "./ids";
-import { chronologicalAttempts, isExcluded, planSession, unlocked, type Store } from "./leitner";
+import { GLUE, isShared } from "./ids";
+import { chronologicalAttempts, isExcluded, planSession, unlocked, waiting, type Store } from "./leitner";
+import { techniqueFamily } from "./technique";
 import type { Axis, MistakeClass, SkillProfile, Weakness } from "./profile";
 import { familyOf } from "./stats";
 import { GOAL_LABELS, goalProgress, type Goal } from "./goals";
@@ -17,8 +18,9 @@ export type Length = "short" | "normal" | "long";
 export const LENGTHS: Length[] = ["short", "normal", "long"];
 export const LENGTH_MINUTES: Record<Length, number> = { short: 10, normal: 25, long: 45 };
 
-export type Role = "warmup" | "focus" | "review" | "side" | "music";
+export type Role = "carry" | "warmup" | "focus" | "review" | "side" | "music";
 export const ROLE_LABEL: Record<Role, string> = {
+  carry: "From last time",
   warmup: "Warm-up",
   focus: "Focus",
   review: "Review",
@@ -536,4 +538,215 @@ export function planBlocks(deck: Deck, store: Store, day: string, opts: PlanOpti
     .map((b) => ({ role: b.role, cards: [...b.cards], minutes: Math.round(spent(b.cards)) }));
   const ids = blocks.flatMap((b) => b.cards);
   return { blocks, ids, minutes: ids.length ? Math.min(budget, Math.max(1, Math.round(spent(ids)))) : 0, why, ...(sideWhy ? { sideWhy } : {}), arc };
+}
+
+// ---------- a session of the whole curriculum ----------
+//
+// Choosing "practice curriculum" is a promise: every selected song and every selected curriculum
+// item (foundations, scales, recorded exercises) is played, and the session runs as long as that
+// takes (docs/SESSION_CONTENT_PLAN.md §4.1). What the last session did not reach comes first. The
+// songs carry the session: a song still being learnt is worked at its frontier (the phrase learnt
+// last time, then the next 2-bar unit; joins, the section and memory follow as they open), a song
+// already learnt gets maintenance (a due section, memory work, the whole tune). Side work serves
+// the songs and takes 30–50% of the time, between the song blocks: a physical grind (a foundation
+// or a scale) in the hungry slot after a heavy block, a short head card (ear, reading, the neck,
+// the harmony) between songs. "Short on time" plays each item briefly.
+
+export const SIDE_MIN = 0.3;
+export const SIDE_AIM = 0.4;
+export const SIDE_MAX = 0.5;
+const MAX_FOCUS_CURRICULUM = 2;
+const UNIT_KINDS = new Set(["new", "review", "join"]);
+const HANDS: ReadonlySet<Family> = new Set(["technique", "scales"]);
+
+export interface CurriculumPlanOptions {
+  tuneId: string; // the session's own tune: its ids carry no tune in the profile's terms
+  short?: boolean; // short on time: every item, briefly
+  carry?: readonly string[]; // exercises the last session did not reach (this deck's ids)
+  profile?: SkillProfile | null;
+  arc?: Arc | null;
+  goal?: Goal | null;
+  scaleIds?: readonly string[]; // standalone scales selected in the curriculum
+  skipSongs?: ReadonlySet<string>; // unconfirmed thin parts: kept out of learning until confirmed in Library
+}
+
+export function planCurriculum(deck: Deck, store: Store, day: string, opts: CurriculumPlanOptions): SessionPlan {
+  const byId = new Map(deck.cards.map((c) => [c.id, c]));
+  const order = new Map(deck.cards.map((c, i) => [c.id, i]));
+  const secs = cardSeconds(store);
+  const cost = (id: string) => {
+    const card = byId.get(id);
+    return ((card ? secs[card.family] + (card.kind === "improv" ? IMPROV_EXTRA_S : 0) : 120) + BETWEEN_S) / 60;
+  };
+  const spent = (ids: readonly string[]) => ids.reduce((a, id) => a + cost(id), 0);
+  const used = new Set<string>();
+  const skip = opts.skipSongs;
+  const skippedSong = (c: Card) => Boolean(skip?.has(c.tuneId) && !isShared(c.id));
+  const excluded = (id: string) => isExcluded(store.cards[id]);
+  const playable = (id: string) => {
+    const c = byId.get(id);
+    return Boolean(c && !c.once && !excluded(id) && !skippedSong(c) && unlocked(c, store));
+  };
+  const take = (out: string[], id: string | undefined) => {
+    if (!id || used.has(id) || !playable(id)) return false;
+    used.add(id);
+    out.push(id);
+    return true;
+  };
+  const box = (id: string) => store.cards[id]?.box ?? 0;
+
+  // 1. what the last session did not reach
+  const carried: string[] = [];
+  for (const id of opts.carry ?? []) take(carried, id);
+
+  // 2. the mistake the player's history shows most, worked on in a part (never the whole tune)
+  const arc = nextArc(opts.arc ?? null, opts.profile ?? null, day);
+  const weak: Weakness | undefined = arc ? opts.profile?.weaknesses.find((w) => w.cls === arc.cls) : undefined;
+  const local = (id: string) => (id.startsWith(opts.tuneId + GLUE) ? id.slice(opts.tuneId.length + GLUE.length) : id);
+  const whole = (id: string) => Boolean(byId.get(id)?.run || byId.get(id)?.once || byId.get(id)?.step?.kind === "tune");
+  const focus: string[] = [];
+  let why = "";
+  if (weak && !opts.short) {
+    for (const id of weak.cards.map(local)) {
+      if (focus.length >= MAX_FOCUS_CURRICULUM) break;
+      if (byId.has(id) && !whole(id)) take(focus, id);
+    }
+    if (focus.length) why = weak.fact;
+  }
+
+  // 3. every selected song: the lead first, then the others as the deck has them
+  const songs: string[] = [];
+  for (const c of deck.cards) if (c.family === "melody" && !skip?.has(c.tuneId) && !songs.includes(c.tuneId)) songs.push(c.tuneId);
+  songs.sort((a, b) => Number(b === opts.tuneId) - Number(a === opts.tuneId));
+  const history = chronologicalAttempts(store.history ?? []);
+  const ready = (id: string, seen = new Set<string>()): string | undefined => {
+    const card = byId.get(id);
+    if (!card || used.has(id) || excluded(id) || seen.has(id)) return undefined;
+    seen.add(id);
+    return unlocked(card, store) ? id : card.needs ? ready(card.needs, seen) : undefined;
+  };
+  const songBlock = (tune: string): string[] => {
+    const out: string[] = [];
+    const melody = deck.cards.filter((c) => c.family === "melody" && c.tuneId === tune && !c.once && !excluded(c.id));
+    const goal = opts.goal?.tuneId === tune ? opts.goal : null;
+    if (goal) {
+      const demonstrated = new Set(goalProgress(goal, store).taskIds);
+      const tasks = goal.essentialTasks.filter((task) => !demonstrated.has(task.cardId));
+      take(out, (tasks.length ? tasks : goal.essentialTasks).map((task) => ready(task.cardId)).find(Boolean));
+      if (!out.length && !why) why = `${GOAL_LABELS[goal.kind]} · ${byId.get(goal.essentialTasks[0]?.cardId ?? "")?.title ?? ""}`.replace(/ · $/, "");
+      else if (out.length && !why) why = `${GOAL_LABELS[goal.kind]} · ${byId.get(out[0])!.title}`;
+      if (opts.short) return out;
+    }
+    const frontier = melody.find((c) => !c.run && !store.cards[c.id] && unlocked(c, store));
+    const units = new Set(melody.filter((c) => c.step && UNIT_KINDS.has(c.step.kind)).map((c) => c.id));
+    const lastUnit = [...history].reverse().find((a) => units.has(a.id) && a.result !== "skip" && a.conditions?.source !== "self")?.id;
+    const due = melody
+      .filter((c) => store.cards[c.id] && store.cards[c.id].due <= day)
+      .sort((a, b) => box(a.id) - box(b.id) || order.get(a.id)! - order.get(b.id)!);
+    if (frontier && frontier.step?.kind !== "tune") {
+      // still being learnt: retrieve last time's phrase, then the next unit
+      if (!opts.short && lastUnit && lastUnit !== frontier.id && box(lastUnit) <= 3) take(out, lastUnit);
+      take(out, frontier.id);
+      if (!opts.short) take(out, due.find((c) => c.step && ["join", "section", "memory"].includes(c.step.kind))?.id);
+    } else {
+      // learnt: a due section, memory work, or the whole tune at tempo
+      for (const c of due) if (out.length < (opts.short ? 1 : 2)) take(out, c.id);
+      if (!out.length) {
+        const tune = melody.find((c) => c.step?.kind === "tune");
+        const run = melody.find((c) => c.run);
+        const runDue = run && store.cards[tune?.id ?? ""] && (!store.cards[run.id] || store.cards[run.id].due <= day);
+        if (!(runDue && take(out, run!.id))) take(out, tune?.id);
+      }
+      if (!out.length) take(out, frontier?.id);
+    }
+    // nothing due and nothing new: the weakest passage, so the song is still played
+    if (!out.length) take(out, melody.filter((c) => store.cards[c.id]).sort((a, b) => box(a.id) - box(b.id))[0]?.id);
+    return out;
+  };
+  const songBlocks = songs.map((tune) => ({ tune, ids: songBlock(tune) })).filter((b) => b.ids.length);
+
+  // 4. selected curriculum items, all of them: one variant per foundation family (the least
+  //    practised one, so permutations rotate), every recorded exercise and every chosen scale
+  const hands: string[] = [];
+  const heads: string[] = [];
+  const families = new Map<string, Card[]>();
+  for (const c of deck.cards) {
+    if (c.family !== "technique" || !c.id.startsWith("tech:") || !playable(c.id)) continue;
+    const family = techniqueFamily(c.id);
+    families.set(family, [...(families.get(family) ?? []), c]);
+  }
+  for (const variants of families.values()) {
+    const pick = [...variants].sort((a, b) => (store.cards[a.id]?.seen ?? 0) - (store.cards[b.id]?.seen ?? 0) || order.get(a.id)! - order.get(b.id)!)[0];
+    take(hands, pick.id);
+  }
+  for (const c of deck.cards) if (c.id.startsWith("custom:")) take(HANDS.has(c.family) ? hands : heads, c.id);
+  for (const id of opts.scaleIds ?? []) take(hands, deck.cards.find((c) => c.id === id)?.id ?? deck.cards.find((c) => c.base === id)?.id);
+
+  // 5. side work drawn from the songs, up to its share of the session: due first, then new
+  const songMinutes = spent([...carried, ...focus, ...songBlocks.flatMap((b) => b.ids)]);
+  const aim = songMinutes * ((opts.short ? SIDE_MIN : SIDE_AIM) / (1 - (opts.short ? SIDE_MIN : SIDE_AIM)));
+  const cap = songMinutes * (SIDE_MAX / (1 - SIDE_MAX));
+  let side = spent([...hands, ...heads]);
+  const songRank = new Map(songs.map((tune, i) => [tune, i]));
+  const sideCards = deck.intro.flatMap((id) => {
+    const c = byId.get(id);
+    return c && c.family !== "melody" && !skippedSong(c) && !c.id.startsWith("tech:") && !c.id.startsWith("custom:") ? [c] : [];
+  });
+  const dueSide = sideCards.filter((c) => store.cards[c.id] && store.cards[c.id].due <= day).sort((a, b) => box(a.id) - box(b.id));
+  const newSide = sideCards.filter((c) => !store.cards[c.id] && !waiting(c, store));
+  // round the songs in turn, so side work serves each of them, due before new within a song
+  const lanes = new Map<string, Card[]>();
+  for (const c of [...dueSide, ...newSide]) lanes.set(c.tuneId, [...(lanes.get(c.tuneId) ?? []), c]);
+  const laneOrder = [...lanes.keys()].sort((a, b) => (songRank.get(a) ?? songs.length) - (songRank.get(b) ?? songs.length));
+  const candidates: Card[] = [];
+  for (let i = 0; laneOrder.some((t) => i < lanes.get(t)!.length); i++) for (const t of laneOrder) if (i < lanes.get(t)!.length) candidates.push(lanes.get(t)![i]);
+  const perSong = new Map<string, number>();
+  let wantHands = hands.length <= heads.length;
+  for (let pass = 0; pass < 2 && side < aim; pass++) {
+    for (const c of candidates) {
+      if (side >= aim) break;
+      if (used.has(c.id) || HANDS.has(c.family) !== wantHands && pass === 0) continue;
+      if (opts.short && (perSong.get(c.tuneId) ?? 0) >= 1) continue;
+      if (side + cost(c.id) > cap && side > 0) continue;
+      if (take(HANDS.has(c.family) ? hands : heads, c.id)) {
+        side += cost(c.id);
+        perSong.set(c.tuneId, (perSong.get(c.tuneId) ?? 0) + 1);
+        wantHands = !wantHands;
+      }
+    }
+  }
+
+  // 6. head and hands alternate: a grind in the hungry slot after each song block, a short head
+  //    card between songs; the rest of the side work alternates after the last song
+  const blocks: Block[] = [];
+  const push = (role: Role, cards: string[]) => {
+    if (!cards.length) return;
+    const last = blocks[blocks.length - 1];
+    if (last && last.role === role && role === "side") last.cards.push(...cards);
+    else blocks.push({ role, cards: [...cards], minutes: 0 });
+  };
+  push("carry", carried);
+  push("focus", focus);
+  let h = 0;
+  let k = 0;
+  songBlocks.forEach((b, i) => {
+    push("music", b.ids);
+    if (h < hands.length) push("side", [hands[h++]]);
+    if (i < songBlocks.length - 1 && k < heads.length) push("side", [heads[k++]]);
+  });
+  while (h < hands.length || k < heads.length) {
+    if (k < heads.length) push("side", [heads[k++]]);
+    if (h < hands.length) push("side", [hands[h++]]);
+  }
+  for (const b of blocks) b.minutes = Math.round(spent(b.cards));
+  let ids = blocks.flatMap((b) => b.cards);
+  // a curriculum with nothing in it yet: the box's own plan, so a session never comes up empty
+  if (!ids.length) {
+    const fallback = planSession(deck, store, day, new Set(), newCards(store)).filter(playable).slice(0, 6);
+    if (fallback.length) {
+      blocks.push({ role: "review", cards: fallback, minutes: Math.round(spent(fallback)) });
+      ids = fallback;
+    }
+  }
+  return { blocks, ids, minutes: ids.length ? Math.max(1, Math.round(spent(ids))) : 0, why, arc };
 }

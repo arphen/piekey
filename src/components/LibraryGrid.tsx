@@ -362,6 +362,9 @@ export function LibraryGrid({
                               {song.capo > 0 ? (
                                 <span className="lib-tag is-capo">Capo {song.capo}</span>
                               ) : null}
+                              {song.thin ? (
+                                <span className="lib-tag is-thin" title="This part has few notes; open the score to choose another part or keep it">Few notes</span>
+                              ) : null}
                               {song.hasChords ? <span className="lib-tag is-chords">Chords</span> : null}
                               {song.hasLyrics ? <span className="lib-tag is-lyrics">Lyrics</span> : null}
                               {song.tags.slice(0, 2).map((tag) => (

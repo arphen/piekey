@@ -136,12 +136,49 @@ function repetitionFor(kind: string, text: string): number {
   }
 }
 
+const BEAMABLE = new Set(["8", "16", "32"]);
+
+/**
+ * Beam consecutive short notes within the same beat group, never across rests, silent gaps,
+ * or notes whose sounding length is a full beat or longer.
+ */
+export function barBeams(bar: ReadingBar, notes: StaveNote[], timeSignature?: string): Beam[] {
+  const compound = /^(6|9|12)\/8$/.test(timeSignature ?? "");
+  const groupBeats = compound ? 1.5 : 1;
+  const barStart = bar.notes[0]?.startBeat ?? 0;
+  const beams: Beam[] = [];
+  let run: StaveNote[] = [];
+  let runGroup = -1;
+  let runEnd = -Infinity;
+  const flush = () => {
+    if (run.length >= 2) beams.push(new Beam(run, true));
+    run = [];
+    runGroup = -1;
+  };
+  bar.notes.forEach((n, i) => {
+    const canBeam = !n.rest && BEAMABLE.has(n.duration) && n.durationBeats < 1 - 1e-3;
+    if (!canBeam) {
+      flush();
+      return;
+    }
+    const rel = Math.max(0, n.startBeat - barStart);
+    const group = Math.floor((rel + 1e-4) / groupBeats);
+    const gap = run.length > 0 && n.startBeat - runEnd > 0.05;
+    if (run.length && (group !== runGroup || gap)) flush();
+    run.push(notes[i]);
+    runGroup = group;
+    runEnd = n.startBeat + n.durationBeats;
+  });
+  flush();
+  return beams;
+}
+
 /** Build StaveNotes, tuplets, voice and beams for one bar so we can both measure and draw it accurately. */
-function buildBarVoice(bar: ReadingBar) {
+function buildBarVoice(bar: ReadingBar, timeSignature?: string) {
   const notes = bar.notes.map((n) => {
     const sn = new StaveNote({
       keys: [n.rest ? "b/4" : n.vexKey],
-      duration: n.duration,
+      duration: n.dotted ? `${n.duration}d` : n.duration,
       type: n.rest ? "r" : undefined,
       auto_stem: !n.rest,
       align_center: n.rest && n.duration === "w" && bar.notes.length === 1,
@@ -168,8 +205,9 @@ function buildBarVoice(bar: ReadingBar) {
     }
   });
 
-  const voice = new Voice({ num_beats: 4, beat_value: 4 }).setStrict(false).addTickables(notes);
-  const beams = Beam.generateBeams(notes, { maintain_stem_directions: false });
+  const [numBeats, beatValue] = (timeSignature ?? "4/4").split("/").map(Number);
+  const voice = new Voice({ num_beats: numBeats > 0 ? numBeats : 4, beat_value: beatValue > 0 ? beatValue : 4 }).setStrict(false).addTickables(notes);
+  const beams = barBeams(bar, notes, timeSignature);
   const formatter = new Formatter().joinVoices([voice]);
   let minNoteWidth = 64;
   try {
@@ -297,7 +335,11 @@ export const Score = memo(function Score({
     const maxPerLine = barsPerLine ?? (room < 640 ? BARS_PER_LINE_NARROW : BARS_PER_LINE_WIDE);
     const usable = room - 8;
 
-    const built = exercise.bars.map((bar) => buildBarVoice(bar));
+    let buildTime = exercise.timeSignature;
+    const built = exercise.bars.map((bar) => {
+      if (bar.timeChange) buildTime = bar.timeChange;
+      return buildBarVoice(bar, buildTime);
+    });
     const minNoteWidths = built.map((b) => Math.ceil(b.minNoteWidth) + 14);
     const firstMod = modifierWidth(true, exercise.keySignature, exercise.keySignature, exercise.bars[0] ?? ({ notes: [], chordSymbols: [], barIndex: 0 } as ReadingBar), true, exercise.timeSignature);
     const places = layout(exercise.bars, maxPerLine, minNoteWidths, firstMod, usable);
@@ -439,15 +481,21 @@ export const Score = memo(function Score({
 
       const { notes, tuplets, voice, beams, formatter } = built[i];
       const endMargin = last || bar.repeatEnd || bar.barline === "final" ? 22 : 16;
-      formatter.format([voice], Math.max(40, x + w - stave.getNoteStartX() - endMargin));
+      const barStartBeat = bar.notes[0]?.startBeat ?? 0;
+      const barBeats = bar.beats ?? bar.notes.reduce((a, n) => a + n.durationBeats, 0);
+      const [mNum, mDen] = (time ?? "4/4").split("/").map(Number);
+      const meterBeats = mNum > 0 && mDen > 0 ? (mNum * 4) / mDen : 4;
+      const avail = Math.max(40, x + w - stave.getNoteStartX() - endMargin);
+      const formatWidth = barBeats > 0 && barBeats < meterBeats - 0.05
+        ? Math.min(avail, Math.max(built[i].minNoteWidth + 8, avail * (barBeats / meterBeats)))
+        : avail;
+      formatter.format([voice], formatWidth);
       voice.draw(ctx, stave);
       ctx.openGroup("score-note-links");
       beams.forEach((b) => b.setContext(ctx).draw());
       tuplets.forEach((t) => t.setContext(ctx).draw());
       ctx.closeGroup();
 
-      const barStartBeat = bar.notes[0]?.startBeat ?? 0;
-      const barBeats = bar.beats ?? bar.notes.reduce((a, n) => a + n.durationBeats, 0);
       const points = [
         ...bar.notes.map((n, ni) => ({ beat: n.startBeat - barStartBeat, x: notes[ni].getAbsoluteX() - 4 })),
         { beat: barBeats, x: x + w - 8 },

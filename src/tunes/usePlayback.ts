@@ -41,6 +41,7 @@ export interface PlaybackMix {
   breath?: boolean | number; // looping: a musical turnaround bar (or exact beat count) between passes; can tighten dynamically mid-loop
   shadow?: Support | null; // with `melody` off: the melody under the player, as loud as they need it
   gap?: { on: number; off: number } | null; // beats with the band, then beats without it (still scored): the player keeps the time
+  tempoOnLoop?: boolean; // looping: a tempo change lands where the loop comes round (its turnaround, else bar 1), never mid-phrase
 }
 
 export interface PassScore {
@@ -64,7 +65,7 @@ const CHORD_FRAMES = 2; // frames of the whole chord ringing that count as playe
 const CHORD_GATE_RMS = 0.002;
 const STRIKE_RATIO = 1.7; // louder than the quietest of the last few frames by this much: a new attack
 const HOLD_MS = 650; // a finished pass keeps its colours this long into the next one
-const SLOW_SPB = 60 / 84; // beats slower than this get a quiet eighth between them: long silences lose the time
+const SLOW_SPB = 60 / 84; // beats slower than this are filled in down to the phrase's own grid: long silences lose the time
 const ROOM_PLUCK = { room: 0.22 };
 const ROOM_KEYS = { room: 0.26 };
 const ROOM_BASS = { room: 0.06 };
@@ -147,6 +148,24 @@ const median = (xs: number[]) => {
  * Beat subdivision needed to feel an off-beat phrase entry after an opening rest:
  * 2 for an 8th-note entry (e.g. 8th rest on beat 1), 3 for a triplet, 4 for a 16th-note entry.
  */
+/**
+ * The finest division of the beat a phrase uses: 2 for 8ths, 3 for triplets, 4 for 16ths (and
+ * finer). At slow tempos the pulse fills in down to it, e.g. a soft 16th shaker under a 16th-note
+ * phrase at ♩40, so the time between beats is heard rather than guessed.
+ */
+export function phraseGrid(notes: readonly { t: number; dur: number }[], from: number): 2 | 3 | 4 {
+  let three = false;
+  let four = false;
+  for (const n of notes)
+    for (const x of [n.t - from, n.dur]) {
+      const frac = ((x % 1) + 1) % 1;
+      if (frac < 0.02 || frac > 0.98 || Math.abs(frac - 0.5) < 0.02) continue;
+      if (Math.abs(frac - 1 / 3) < 0.03 || Math.abs(frac - 2 / 3) < 0.03) three = true;
+      else four = true;
+    }
+  return four ? 4 : three ? 3 : 2;
+}
+
 export function entrySubdivision(offsetBeats: number): 1 | 2 | 3 | 4 {
   if (!(offsetBeats > 1e-6)) return 1;
   const frac = offsetBeats - Math.floor(offsetBeats);
@@ -255,6 +274,19 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
       const firstRangedTarget = ranged.length ? t.targets[ranged[0]] : null;
       const entryOffset = firstRangedTarget ? Math.max(0, firstRangedTarget.t - from) : 0;
       const entrySub = entrySubdivision(entryOffset);
+      const grid = phraseGrid(ranged.map((i) => t.targets[i]), from);
+      /** The quiet ticks between slow beats, down to the phrase's grid. */
+      const slowFill = (beatT: number, lo: number, hi: number, half: number, quiet: (beat: number) => boolean) => {
+        for (let part = 1; part < grid; part++) {
+          const sub = beatT + part / grid;
+          if (!inRange(sub, lo, hi) || quiet(sub)) continue;
+          const isHalf = grid !== 3 && part * 2 === grid;
+          shots.play(hatBuffer(), bandOut, timeAt(sub), isHalf ? half : grid === 3 ? half * 0.78 : half * 0.55, undefined, 0.05, withRoom(ROOM_HAT, "band"));
+        }
+      };
+      /** Whether the slow fill already sounds this fraction of a beat. */
+      const filled = (frac: number) => Math.abs(frac * grid - Math.round(frac * grid)) < 1e-6;
+      let timeAt = (beat: number) => beat; // set per scheduled span
       const lastRangedTarget = ranged.length ? t.targets[ranged[ranged.length - 1]] : null;
       // When the final note is a long held resolution (e.g. a 4-beat whole note at the end of a scale),
       // its remaining hold beats after beat 1 act as the re-entry runway into Bar 1 in continuous loops.
@@ -394,6 +426,7 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
         const m = mixRef.current;
         const iterStart = span.r0;
         const at = (beat: number) => timeOf(iterStart + beat - s.from);
+        timeAt = at;
         const spb = segAt(iterStart + lo - s.from).spb;
         const perfOf = (time: number) => ctxToPerf(ctx, time);
         const pass = span.iter;
@@ -476,11 +509,8 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
         if (m.click) {
           const division = m.clickSubdivision ?? 1;
           for (const c of clicks) {
-            if (m.pulse && inRange(c.t, lo, hi)) {
-              pulse(c, true);
-              const off = c.t + 0.5;
-              if (division === 1 && spb >= SLOW_SPB && inRange(off, lo, hi) && !quiet(off)) shots.play(hatBuffer(), bandOut, at(off), 0.28, undefined, 0.05, withRoom(ROOM_HAT, "band"));
-            }
+            if (m.pulse && inRange(c.t, lo, hi)) pulse(c, true);
+            if (m.pulse && division === 1 && spb >= SLOW_SPB) slowFill(c.t, lo, hi, 0.28, quiet);
             for (let part = 0; part < division; part++) {
               const when = c.t + part / division;
               if (!inRange(when, lo, hi)) continue;
@@ -495,8 +525,7 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
               pulse(c);
               if (c.t >= tailPickupFrom - 1e-9 && !quiet(c.t)) shots.play(clickBuffer(false), clickOut, at(c.t), 0.38, undefined, 0.04, withRoom(ROOM_CLICK, "click"));
             }
-            const off = c.t + 0.5;
-            if (spb >= SLOW_SPB && inRange(off, lo, hi) && !quiet(off)) shots.play(hatBuffer(), bandOut, at(off), 0.35, undefined, 0.05, withRoom(ROOM_HAT, "band"));
+            if (spb >= SLOW_SPB) slowFill(c.t, lo, hi, 0.35, quiet);
           }
         } else if (m.fill) {
           for (const c of clicks)
@@ -514,7 +543,7 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
               if (sub >= limit - 1e-6 || !inRange(sub, lo, hi) || quiet(sub)) continue;
               if (baseDiv >= entrySub && Math.abs(part * baseDiv / entrySub - Math.round(part * baseDiv / entrySub)) < 1e-6) continue;
               const isHalf = Math.abs(part / entrySub - 0.5) < 1e-6;
-              if (m.pulse && !(isHalf && hasSlowOff)) shots.play(hatBuffer(), bandOut, at(sub), isHalf ? 0.34 : 0.24, undefined, 0.05, withRoom(ROOM_HAT, "band"));
+              if (m.pulse && !(hasSlowOff && filled(part / entrySub))) shots.play(hatBuffer(), bandOut, at(sub), isHalf ? 0.34 : 0.24, undefined, 0.05, withRoom(ROOM_HAT, "band"));
               if (m.click || !isHalf) shots.play(clickBuffer(false), clickOut, at(sub), isHalf ? 0.2 : 0.16, undefined, 0.04, withRoom(ROOM_CLICK, "click"));
             }
           };
@@ -620,12 +649,19 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
         if (session.current !== s) return;
         const now = ctx.currentTime;
 
-        // a tempo change lands on the next notes to be scheduled
+        // a tempo change lands on the next notes to be scheduled, or, when it was decided rather than
+        // set by hand, where the loop comes round: the turnaround if there is one, else bar 1
         const spb = 60 / mixRef.current.bpm;
         const cur = s.segs[s.segs.length - 1];
         if (Math.abs(spb - cur.spb) > 1e-6) {
-          if (cur.r >= s.nextR - 1e-9) cur.spb = spb;
-          else s.segs.push({ r: s.nextR, time: timeOf(s.nextR), spb });
+          let lands = s.nextR;
+          if (s.loop && mixRef.current.tempoOnLoop) {
+            const span = iterAt(s.nextR);
+            const music = span.r0 + span.len;
+            lands = s.nextR <= span.r0 + 1e-9 ? span.r0 : s.nextR < music - 1e-9 ? music : span.r0 + span.len + span.breath;
+          }
+          if (cur.r >= lands - 1e-9) cur.spb = spb;
+          else s.segs.push({ r: lands, time: timeOf(lands), spb });
           if (s.segs.length > 12) s.segs.shift();
         }
 

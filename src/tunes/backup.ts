@@ -3,6 +3,10 @@ import { loadCompleteLibraryAsync, loadLibraryAsync, parseTuneEntry, saveLibrary
 import { recordLibraryChange, recordStorageChange } from "../sync/journal";
 import { syncableStorageKey, validAttemptConditions, validGoalData } from "../sync/model";
 import { CURRICULUM_KEY, validCurriculumConfig } from "../song/curriculum";
+import { CARRY_KEY, validCarry } from "../song/carry";
+import { isValidBarBook } from "../song/bars";
+import { ECHO_KEY, validEcho } from "../song/echoStats";
+import { NECK_KEY, validNeck } from "../song/neckStats";
 import { CUSTOM_EXERCISES_KEY, validCustomExerciseBook } from "../song/customExercises";
 import { REPERTOIRE_KEY, validRepertoireStore } from "./repertoire";
 import { whilePracticeIdle } from "../platform/practiceWindow";
@@ -76,7 +80,8 @@ function validPracticeStore(value: unknown, shared = false): boolean {
   return Array.isArray(value.sessions) && value.sessions.every(validSession)
     && optional(value.settings, validSettings)
     && optional(value.history, (history) => Array.isArray(history) && history.every(validAttempt))
-    && optional(value.meta, (meta) => record(meta) && typeof meta.title === "string" && typeof meta.key === "string");
+    && optional(value.meta, (meta) => record(meta) && typeof meta.title === "string" && typeof meta.key === "string")
+    && optional(value.bars, isValidBarBook);
 }
 
 /** The score XML travels in the file, never as a machine-local IndexedDB reference. */
@@ -104,7 +109,7 @@ export function parseBackup(raw: string): PracticeBackup {
     throw new Error("That backup format is not supported.");
   const ids = new Set<string>();
   for (const entry of backup.tunes) {
-    if (!entry || typeof entry !== "object" || typeof entry.id !== "string" || !entry.id || typeof entry.name !== "string" || typeof entry.xml !== "string" || entry.xml.length > 20 * 1024 * 1024 || (entry.partId !== undefined && typeof entry.partId !== "string") || (entry.voice !== undefined && typeof entry.voice !== "string"))
+    if (!entry || typeof entry !== "object" || typeof entry.id !== "string" || !entry.id || typeof entry.name !== "string" || typeof entry.xml !== "string" || entry.xml.length > 20 * 1024 * 1024 || (entry.partId !== undefined && typeof entry.partId !== "string") || (entry.voice !== undefined && typeof entry.voice !== "string") || (entry.thinOk !== undefined && typeof entry.thinOk !== "boolean"))
       throw new Error("The backup contains an invalid tune.");
     if (ids.has(entry.id)) throw new Error("The backup contains duplicate tune identities.");
     ids.add(entry.id);
@@ -137,6 +142,16 @@ export function parseBackup(raw: string): PracticeBackup {
       let curriculum: unknown;
       try { curriculum = JSON.parse(entry); } catch { throw new Error("The curriculum settings in the backup are not readable."); }
       if (!validCurriculumConfig(curriculum)) throw new Error("The curriculum settings in the backup are invalid.");
+    }
+    if (key === ECHO_KEY || key === NECK_KEY) {
+      let stats: unknown;
+      try { stats = JSON.parse(entry); } catch { throw new Error("The ear and neck practice records in the backup are not readable."); }
+      if (!(key === ECHO_KEY ? validEcho(stats) : validNeck(stats))) throw new Error("The ear and neck practice records in the backup are invalid.");
+    }
+    if (key === CARRY_KEY) {
+      let carry: unknown;
+      try { carry = JSON.parse(entry); } catch { throw new Error("The unfinished-session queue in the backup is not readable."); }
+      if (!validCarry(carry)) throw new Error("The unfinished-session queue in the backup is invalid.");
     }
     if (key === REPERTOIRE_KEY) {
       let repertoire: unknown;

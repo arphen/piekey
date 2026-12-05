@@ -929,6 +929,12 @@
   background: rgba(228, 193, 106, 0.1);
   color: #f3dc98;
 }
+
+.lib-tag.is-thin {
+  border: 1px solid rgba(216, 166, 72, 0.42);
+  background: rgba(216, 166, 72, 0.12);
+  color: #e6c67c;
+}
 .lib-tag.is-capo,
 .lib-insp-pill.is-capo {
   border: 1px solid rgba(86, 232, 112, 0.32);

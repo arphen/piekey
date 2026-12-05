@@ -33,12 +33,12 @@ function value(beats: number): Pick<ReadingNote, "duration" | "dotted" | "tuplet
   return { duration, dotted: near(b, 3) || near(b, 1.5) || near(b, 0.75) };
 }
 
-function rests(from: number, to: number): ReadingNote[] {
+function rests(from: number, to: number, t0 = 0): ReadingNote[] {
   const out: ReadingNote[] = [];
   let t = from;
   while (to - t > 0.2) {
     const b = PLAIN.find((x) => x <= to - t + 1e-3 && !near(x, 3) && !near(x, 1.5) && !near(x, 0.75)) ?? 0.25;
-    out.push({ rest: true, midi: 0, vexKey: "b/4", accidental: null, ...value(b), startBeat: t, durationBeats: b, string: 0, fret: 0 });
+    out.push({ rest: true, midi: 0, vexKey: "b/4", accidental: null, ...value(b), startBeat: t - t0, durationBeats: b, string: 0, fret: 0 });
     t += b;
   }
   return out;
@@ -61,7 +61,7 @@ export function lineSheet(card: Card, keySignature: string): Pick<ReadingExercis
     for (let i = card.first; i <= card.last; i++) {
       const target = card.tl.targets[i];
       if (target.t < slot.start - 1e-6 || target.t >= end - 1e-6) continue;
-      notes.push(...rests(at, target.t));
+      notes.push(...rests(at, target.t, t0));
       const name = noteName(card, i);
       const letter = Math.max(0, LETTERS.indexOf(name[0].toLowerCase()));
       const alter = [...name.slice(1)].reduce((n, ch) => n + (ALTER[ch] ?? 0), 0);
@@ -94,7 +94,7 @@ export function lineSheet(card: Card, keySignature: string): Pick<ReadingExercis
       });
       at = target.t + shown;
     }
-    notes.push(...rests(at, end));
+    notes.push(...rests(at, end, t0));
     bars.push({ barIndex: s - card.from, chordSymbols, chordBeats, notes, beats: slot.beats });
   }
   const barBeats = card.tl.slots[card.from]?.beats ?? 4;

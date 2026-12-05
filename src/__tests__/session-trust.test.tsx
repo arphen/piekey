@@ -12,6 +12,7 @@ import { STARTER_ENTRY } from "../tunes/starter";
 import type { PassScore } from "../tunes/usePlayback";
 import { loadStore, today } from "../song/leitner";
 import * as followerHook from "../follow/useFollower";
+import { gapStep, stepDown } from "../song/visit";
 
 const playback = vi.hoisted(() => ({
   playing: false, counting: 0, breathing: false, beat: null, activeTarget: -1, activeSlot: -1,
@@ -237,8 +238,8 @@ describe("session assessment trust", () => {
     await act(async () => session.togglePause());
     await act(async () => session.togglePause());
     await pass();
-    // Free Ride keeps the loop climbing; tapping Next banks the clean pass with its exact measured conditions.
-    expect(session.freeRide).toBe(true);
+    // The loop keeps climbing; tapping Next banks the clean pass with its exact measured conditions.
+    expect(session.phase).toBe("time");
     await act(async () => session.next());
     expect(session.store.history![0].conditions).toMatchObject({
       v: 1, source: "measured", confidence: "unknown", support: "adaptive", tempo: "adaptive", uninterrupted: false,
@@ -301,14 +302,14 @@ describe("session assessment trust", () => {
     expect(session.store.history ?? []).toHaveLength(0);
     await pass(card, { bpm: before + 4, tempoStable: true });
     expect(session.bankedBpm).toBe(before + 4);
-    expect(session.bpm).toBe(before + 8); // lifts into Free Ride instead of kicking the player out
+    expect(session.bpm).toBe(gapStep(before + 4, card.goalBpm, 0.4, 240)); // closes part of the gap instead of kicking the player out
     await act(async () => session.next());
     expect(session.outcome).toMatchObject({ result: "clean", bpm: before + 4 });
     expect(session.store.cards[card.id].bestCleanBpm).toBe(before + 4);
   });
 
   it("plays a new melody in time straight after hearing it", async () => {
-    const melody = deck.cards.find((candidate) => candidate.family === "melody" && candidate.listen && candidate.pace && !candidate.fresh && !candidate.memory)!;
+    const melody = deck.cards.find((candidate) => candidate.family === "melody" && candidate.step?.kind === "new")!;
     input.status = "listening";
     await act(async () => session.begin([melody.id]));
     await act(async () => vi.advanceTimersByTime(1600));
@@ -320,19 +321,19 @@ describe("session assessment trust", () => {
     expect(session.phase).toBe("time");
   });
 
-  it("forgives a rough Pass 1 as a settle-in pass without blocking clean, slowing, or polluting evidence", async () => {
+  it("forgives rough orientation passes without blocking clean, slowing, or polluting evidence", async () => {
     input.status = "listening";
     await act(async () => session.begin([card.id]));
     await act(async () => session.go("time"));
     await act(async () => vi.advanceTimersByTime(950));
     const start = session.bpm;
-    // Pass 1 stumble: forgiven settle-in pass
+    // The first passes of a visit are orientation: forgiven, not counted
     await pass(card, { hit: 4, total: 10 });
     expect(session.settling).toBe(true);
     expect(session.passes).toHaveLength(0);
     expect(session.passLog).toEqual([{ share: 0.4, settle: true, reason: "settle", bpm: start }]);
     expect(session.bpm).toBe(start);
-    // Pass 2 clean: banks clean at start and climbs into Free Ride; stopping or tapping Next concludes "clean"
+    // A clean one still counts: it banks and climbs; tapping Next concludes "clean"
     await pass(card);
     expect(session.settling).toBe(false);
     expect(session.bankedBpm).toBe(start);
@@ -340,7 +341,7 @@ describe("session assessment trust", () => {
     expect(session.outcome).toMatchObject({ result: "clean", bpm: start });
   });
 
-  it("warms in below prior best, climbs through it into Free Ride, and banks peak BPM safely on silence or 2 misses", async () => {
+  it("warms in below prior best, re-climbs fast to it, adds 2 above it, and never lets misses cost the banked peak", async () => {
     const store = loadStore(sheet.id);
     store.cards[card.id] = { box: 2, due: today(), bpm: 104, bestCleanBpm: 100, seen: 2, clean: 2, last: "clean" };
     localStorage.setItem(`guitar-song-deck:${sheet.id}`, JSON.stringify(store));
@@ -351,29 +352,31 @@ describe("session assessment trust", () => {
     await act(async () => session.begin([card.id]));
     expect(session.priorBest).toBe(100);
     expect(session.bpm).toBe(92); // ~8% warm-in under prior best 100
-    expect(session.target).toBe(104);
+    expect(session.target).toBe(100);
     await act(async () => session.go("time"));
     await act(async () => vi.advanceTimersByTime(500));
-    // Clean warm-in pass climbs smoothly without kicking out
     await pass(card, { bpm: 92 });
     expect(session.phase).toBe("time");
     expect(session.bankedBpm).toBe(92);
     expect(session.bpm).toBe(96);
-    // Push past prior best
-    await pass(card, { bpm: 104 });
-    expect(session.bankedBpm).toBe(104);
+    // Steps shrink near the ceiling; above it a clean pass adds 2, and the room shifts at the day's target
+    const tempos = [96];
+    while ((session.bankedBpm ?? 0) <= 100 && tempos.length < 10) {
+      await pass(card, { bpm: session.bpm });
+      tempos.push(session.bpm);
+    }
+    expect(tempos).toEqual([96, 98, 100, 102, 104]);
+    expect(session.bankedBpm).toBe(102);
     expect(session.freeRide).toBe(true);
-    expect(session.bpm).toBe(108);
-    // Missing twice at the faster 108 bpm banks the 104 bpm peak as clean (zero downside to pushing!)
-    await pass(card, { hit: 4, total: 10, bpm: 108 });
+    // Missing at the faster tempo never ends the visit and never costs the banked peak
+    for (let i = 0; i < 4; i++) await pass(card, { hit: 4, total: 10, bpm: 104 });
     expect(session.phase).toBe("time");
-    expect(session.decay).toBeGreaterThan(0);
-    await pass(card, { hit: 4, total: 10, bpm: 108 });
-    expect(session.phase).toBe("result");
-    expect(session.outcome).toMatchObject({ result: "clean", bpm: 104, priorBest: 100, newBest: true });
+    expect(session.outcome).toBeFalsy();
+    await act(async () => session.next());
+    expect(session.outcome).toMatchObject({ result: "clean", bpm: 102, priorBest: 100, newBest: true });
   });
 
-  it("banks a Free Ride clean pass immediately on 1 silent pass and lets a fresh note dismiss intro", async () => {
+  it("keeps a banked visit through silent passes until the player leaves, and lets a fresh note dismiss intro", async () => {
     let heard: number | null = null;
     let now = 0;
     vi.spyOn(performance, "now").mockImplementation(() => now);
@@ -399,9 +402,11 @@ describe("session assessment trust", () => {
     const start = session.bpm;
     await pass(card, { bpm: start });
     expect(session.bankedBpm).toBe(start);
-    // One silent pass after banking concludes cleanly instead of waiting 3 passes
-    await pass(card, { heard: 0 });
-    expect(session.phase).toBe("result");
+    // Putting the guitar down is not leaving: the band waits after a few silent passes
+    for (let i = 0; i < 3; i++) await pass(card, { heard: 0 });
+    expect(session.phase).toBe("time");
+    expect(session.waiting).toBe(true);
+    await act(async () => session.next());
     expect(session.outcome).toMatchObject({ result: "clean", bpm: start });
     // Real exercise results stay visible (no 1.5 s auto-vanish or stray-note dismissal) until the player advances.
     await act(async () => vi.advanceTimersByTime(10000));
@@ -463,7 +468,10 @@ describe("session assessment trust", () => {
     await act(async () => session.go("time"));
     await pass(opening);
     await act(async () => session.next());
-    await act(async () => session.next());
+    // a phrase cleared while being learnt: the next frontier unit follows in the same session
+    expect(session.queue).toHaveLength(2);
+    expect(deck.cards.find((c) => c.id === session.queue[1])?.family).toBe("melody");
+    await act(async () => session.finish());
     expect(session.finished).toBe(true);
     let kept = false;
     await act(async () => { kept = session.keepGoing(); });
@@ -495,31 +503,30 @@ describe("session assessment trust", () => {
     expect(playbackMix.current.breath).toBe(false);
   });
 
-  it("slows a step without lowering the first time's goal, and holds the tempo when the timing was not caught", async () => {
+  it("steps down after falling apart twice without lowering the ceiling, and holds when the timing was not caught", async () => {
     input.status = "listening";
     await act(async () => session.begin([card.id]));
     await act(async () => session.go("time"));
     await act(async () => vi.advanceTimersByTime(950));
     const start = session.bpm;
     const goal = session.target;
-    await pass(card, { hit: 6, total: 10 }); // Pass 1 settle-in (forgiven)
-    await pass(card, { hit: 6, total: 10 }); // scored miss 1
-    await pass(card, { hit: 6, total: 10 }); // scored miss 2 → slows
-    expect(session.bpm).toBe(start - 4);
-    expect(session.target).toBe(goal); // a clean pass earns the way back
-    await pass(card);
+    for (let i = 0; i < 3; i++) await pass(card, { hit: 5, total: 10 }); // orientation (forgiven)
+    await pass(card, { hit: 35, total: 100 }); // falling apart
     expect(session.bpm).toBe(start);
-    expect(session.outcome).toBeFalsy();
-    const untimed = { at: card.tl.targets.map(() => null) };
-    await pass(card, untimed);
-    await pass(card, untimed);
-    expect(session.bpm).toBe(start); // right notes, too few attacks caught: neither up nor down
-    expect(session.outcome).toBeFalsy();
-    await pass(card, untimed);
-    expect(session.outcome).toMatchObject({ result: "ok" });
+    await pass(card, { hit: 35, total: 100 }); // twice → a step down
+    const slower = stepDown(start, 40);
+    expect(session.bpm).toBe(slower);
+    expect(session.target).toBe(goal); // the ceiling stays: a clean pass earns the way back quickly
+    await pass(card, { bpm: slower });
+    expect(session.bpm).toBe(gapStep(slower, goal, 0.4, 240));
+    const untimed = { at: card.tl.targets.map(() => null), bpm: session.bpm };
+    const held = session.bpm;
+    for (let i = 0; i < 4; i++) await pass(card, untimed);
+    expect(session.bpm).toBe(held); // right notes, too few attacks caught: neither up nor down
+    expect(session.outcome).toBeFalsy(); // and nothing ends by itself
   });
 
-  it("holds a tune's tempo when its notes are right but the time is uneven", async () => {
+  it("holds a tune's tempo when its notes are right but the time is uneven, and records a real visit when left", async () => {
     const tune = deck.cards.find((candidate) => candidate.step?.kind === "tune")!;
     const uneven = (c: typeof card) => ({ at: c.tl.targets.map((_, i) => (i % 2 ? 140 : -140)) });
     input.status = "listening";
@@ -527,26 +534,198 @@ describe("session assessment trust", () => {
     await act(async () => session.go("time"));
     await act(async () => vi.advanceTimersByTime(950));
     const start = session.bpm;
-    await pass(tune, uneven(tune)); // Pass 1 settle-in
-    await pass(tune, uneven(tune));
-    await pass(tune, uneven(tune));
+    for (let i = 0; i < 6; i++) await pass(tune, uneven(tune));
     expect(session.bpm).toBe(start); // the notes are there: neither slower nor faster
     expect(session.outcome).toBeFalsy();
-    await pass(tune, uneven(tune));
-    expect(session.outcome).toMatchObject({ result: "ok" }); // and it moves on, kept in its box
+    await act(async () => session.next());
+    expect(session.outcome).toMatchObject({ result: "ok" }); // kept in its box, never a failure
   });
 
-  it("slows a drill whose notes are right but whose time is uneven", async () => {
+  it("slows a drill whose notes are right but whose time keeps breaking", async () => {
     input.status = "listening";
     await act(async () => session.begin([card.id]));
     await act(async () => session.go("time"));
     await act(async () => vi.advanceTimersByTime(950));
     const start = session.bpm;
     const uneven = { at: card.tl.targets.map((_, i) => (i % 2 ? 140 : -140)) };
-    await pass(card, uneven); // Pass 1 settle-in
+    for (let i = 0; i < 3; i++) await pass(card, uneven); // orientation
     await pass(card, uneven);
+    expect(session.bpm).toBe(start);
     await pass(card, uneven);
-    expect(session.bpm).toBe(start - 4);
+    expect(session.bpm).toBe(stepDown(start, 40));
+  });
+
+  it("starts a brand-new phrase slow in time and moves on once it holds up for today, unless the player stays", async () => {
+    const chunk = deck.cards.find((c) => c.family === "melody" && c.step?.kind === "new")!;
+    input.status = "listening";
+    await act(async () => session.begin([chunk.id, card.id]));
+    expect(session.learning).toBe(true);
+    expect(session.bpm).toBe(40);
+    await act(async () => session.go("time"));
+    let guard = 0;
+    while (!session.wrapUp && guard++ < 20) await pass(chunk, { bpm: session.bpm });
+    expect(session.wrapUp).toBe(true);
+    expect(session.actKind).toBe("stay");
+    expect(session.bankedBpm).toBeGreaterThanOrEqual(Math.round((chunk.goalBpm * 0.7) / 2) * 2 - 2);
+    await pass(chunk, { hit: 1, total: 10, bpm: session.bpm }); // whatever the pass after it, the phrase has had enough
+    expect(session.outcome).toMatchObject({ result: "clean" });
+  });
+
+  it("lets the player stay on a new phrase past 'enough', and goes back to their own pace when mostly wrong twice", async () => {
+    const chunk = deck.cards.find((c) => c.family === "melody" && c.step?.kind === "new")!;
+    input.status = "listening";
+    await act(async () => session.begin([chunk.id, card.id, card.id]));
+    await act(async () => session.go("time"));
+    let guard = 0;
+    while (!session.wrapUp && guard++ < 20) await pass(chunk, { bpm: session.bpm });
+    await act(async () => session.act());
+    expect(session.wrapUp).toBe(false);
+    expect(session.learning).toBe(false);
+    await pass(chunk, { bpm: session.bpm });
+    expect(session.phase).toBe("time");
+    const fell = session.bpm;
+    await pass(chunk, { hit: 2, total: 10, bpm: fell });
+    await pass(chunk, { hit: 2, total: 10, bpm: fell });
+    expect(session.phase).toBe("pace");
+    expect(session.backed).toBe(1);
+  });
+
+  it("breaks a failing bar out of a unit to work alone with the band, then rejoins just under the unit's tempo", async () => {
+    const chunk = deck.cards.find((c) => c.family === "melody" && c.step?.kind === "new")!;
+    const store = loadStore(sheet.id);
+    store.cards[chunk.id] = { box: 2, due: today(), bpm: 80, bestCleanBpm: 80, seen: 2, clean: 1, last: "clean" };
+    localStorage.setItem(`guitar-song-deck:${sheet.id}`, JSON.stringify(store));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render();
+    input.status = "listening";
+    await act(async () => session.begin([chunk.id]));
+    await act(async () => session.go("time"));
+    const range = chunk.tl.targets.map((t, i) => (i >= chunk.first && i <= chunk.last ? t : null));
+    const lastBar = (bpm: number) => {
+      const results = range.map((t) => (t ? (t.slot === chunk.to ? "miss" : "hit") : null));
+      return { results, hit: results.filter((r) => r === "hit").length, total: chunk.last - chunk.first + 1, bpm };
+    };
+    for (let i = 0; i < 3; i++) await pass(chunk, { hit: 3, total: 10, bpm: session.bpm }); // orientation
+    const unitBpm = session.bpm;
+    await pass(chunk, lastBar(unitBpm));
+    await pass(chunk, lastBar(unitBpm));
+    expect(session.spot).toMatchObject({ band: true, from: chunk.to, to: chunk.to });
+    expect(session.phase).toBe("time");
+    expect(session.bpm).toBeLessThan(unitBpm);
+    const bar = session.card!;
+    let guard = 0;
+    while (session.spot && guard++ < 12) await pass(bar, { bpm: session.bpm });
+    expect(session.spot).toBeNull();
+    expect(session.bpm).toBe(Math.round((unitBpm * 0.95) / 2) * 2);
+    await act(async () => session.next());
+    // the bar picture travels with the attempt
+    expect(Object.keys(loadStore(sheet.id).bars ?? {}).length).toBeGreaterThan(0);
+  });
+
+  it("finds an echo by ear note by note, counts wrong notes with a distance hint, and keeps its stats", async () => {
+    const { loadEcho, START_LEVEL } = await import("../song/echoStats");
+    const echo = deck.cards.find((c) => c.id === "ear:call")!;
+    let heard: number | null = null;
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    vi.spyOn(sharedPitch, "midiOf").mockImplementation(() => heard);
+    const feed = async (midi: number) => {
+      await act(async () => {
+        heard = null;
+        for (let k = 0; k < 3; k++) for (const receive of [...listeners]) receive({ buf: new Float32Array(0), sampleRate: 48000, now: (now += 25), rms: 0 });
+        heard = midi;
+        for (let k = 0; k < 8; k++) for (const receive of [...listeners]) receive({ buf: new Float32Array(0), sampleRate: 48000, now: (now += 25), rms: k === 0 ? 0.05 : 0.03 });
+      });
+    };
+    input.status = "listening";
+    await act(async () => session.begin([echo.id]));
+    await act(async () => vi.advanceTimersByTime(1600));
+    expect(session.phase).toBe("listen");
+    playback.playing = true;
+    await render();
+    playback.playing = false;
+    await render();
+    expect(session.phase).toBe("pace");
+    expect(session.searching).toBe(true);
+    const targets = echo.tl.targets.slice(echo.first, echo.last + 1).map((t) => t.midi);
+    const keys = new Set(Object.values(session.keys));
+    const wrong = [targets[0] - 2, targets[0] + 2, targets[0] - 3].find((m) => !keys.has(m) && m % 12 !== targets[0] % 12)!;
+    await feed(wrong);
+    expect(session.search.index).toBe(0); // a wrong note never moves the search on
+    expect(Math.sign(session.search.hint ?? 0)).toBe(Math.sign(targets[0] - wrong));
+    expect(session.shadows.filter((m) => m != null)).toHaveLength(0); // and never shows which note it stood for
+    for (const m of targets) await feed(m);
+    expect(session.search.done).toBe(true);
+    await act(async () => vi.advanceTimersByTime(800));
+    expect(session.phase).toBe("result");
+    expect(session.outcome?.result).toBe("clean"); // one wrong try in a whole call: counted, not punished
+    const stats = loadEcho();
+    expect(stats).toMatchObject({ calls: 1, wrong: 1, first: [1, 0] });
+    expect(stats.level).toBe(START_LEVEL); // a wrong note: the level holds
+  });
+
+  it("searches a string's notes: exact, or an octave up only on the E and A strings, and keeps each fret's time", async () => {
+    const { loadNeck } = await import("../song/neckStats");
+    let heard: number | null = null;
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    vi.spyOn(sharedPitch, "midiOf").mockImplementation(() => heard);
+    const feed = async (midi: number) => {
+      await act(async () => {
+        heard = null;
+        for (let k = 0; k < 3; k++) for (const receive of [...listeners]) receive({ buf: new Float32Array(0), sampleRate: 48000, now: (now += 25), rms: 0 });
+        heard = midi;
+        for (let k = 0; k < 8; k++) for (const receive of [...listeners]) receive({ buf: new Float32Array(0), sampleRate: 48000, now: (now += 25), rms: k === 0 ? 0.05 : 0.03 });
+      });
+    };
+    input.status = "listening";
+    for (const [id, octaveCounts] of [["fb:string:5", true], ["fb:string:2", false]] as const) {
+      const strings = deck.cards.find((c) => c.id === id)!;
+      await act(async () => session.begin([strings.id]));
+      await act(async () => vi.advanceTimersByTime(1600));
+      expect(session.phase).toBe("pace");
+      expect(session.searching).toBe(true);
+      const targets = strings.tl.targets.slice(strings.first, strings.last + 1).map((t) => t.midi);
+      await feed(targets[0] + 12);
+      expect(session.search.index).toBe(octaveCounts ? 1 : 0);
+      for (const m of targets.slice(session.search.index)) await feed(m);
+      expect(session.search.done).toBe(true);
+      await act(async () => vi.advanceTimersByTime(800));
+      expect(session.outcome?.result).toBe("clean");
+    }
+    const frets = loadNeck().frets;
+    expect(Object.keys(frets).some((key) => key.startsWith("5:"))).toBe(true);
+    expect(Object.keys(frets).some((key) => key.startsWith("2:"))).toBe(true);
+  });
+
+  it("offers a short push once stable, counts nothing during it, and returns exactly to the stable tempo", async () => {
+    const store = loadStore(sheet.id);
+    store.cards[card.id] = { box: 3, due: today(), bpm: 100, bestCleanBpm: 100, seen: 4, clean: 4, last: "clean" };
+    localStorage.setItem(`guitar-song-deck:${sheet.id}`, JSON.stringify(store));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render();
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    input.status = "listening";
+    await act(async () => session.begin([card.id]));
+    await act(async () => session.go("time"));
+    let guard = 0;
+    while (!session.pushOffer && guard++ < 10) await pass(card, { bpm: session.bpm });
+    expect(session.actKind).toBe("push");
+    const stable = session.bpm;
+    const banked = session.bankedBpm;
+    await act(async () => session.act());
+    expect(session.pushing).toMatchObject({ from: stable });
+    expect(session.bpm).toBeGreaterThan(stable);
+    await pass(card, { hit: 3, total: 10, bpm: session.bpm }); // mistakes during the push never count
+    await pass(card, { bpm: session.bpm });
+    expect(session.bankedBpm).toBe(banked); // nor do its clean passes set a best
+    now += 31_000;
+    await pass(card, { bpm: session.bpm });
+    expect(session.pushing).toBeNull();
+    expect(session.bpm).toBe(stable);
   });
 
   it("fades new memory work only after full steady passes and schedules its later review", async () => {

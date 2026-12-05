@@ -57,7 +57,7 @@ function route(deck: Deck, kind: GoalKind): Card[] {
     return [...cards.filter((card) => card.family === "melody" && ["new", "join", "section"].includes(card.step?.kind ?? "")).slice(0, 12 - final.length), ...final].slice(0, 12);
   }
   if (kind === "accompaniment") return cards.filter((card) => card.id.startsWith("sec:") && (card.kind === "voicings" || card.id.endsWith(":comp24"))).slice(0, 12);
-  if (kind === "ear") return cards.filter((card) => card.id === "ear:1" || card.id === "ear:2" || card.id.startsWith("ear:tune:")).slice(0, 12);
+  if (kind === "ear") return cards.filter((card) => card.id === "ear:call" || card.id.startsWith("ear:tune:")).slice(0, 12);
   if (kind === "reading") return cards.filter((card) => card.kind === "line").slice(0, 12);
   return cards.filter((card) => card.id.startsWith("sec:") && card.kind === "improv").slice(0, 12);
 }

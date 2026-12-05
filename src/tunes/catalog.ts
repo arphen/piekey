@@ -1,6 +1,7 @@
 import { songFill } from "../overview/map";
 import type { SongSummary } from "../overview/summary";
 import { cachedSong } from "../overview/useSongSummaries";
+import { partDensity } from "./learn";
 import { parseTuneEntry, type TuneEntry } from "./library";
 import type { LeadSheet, MusicXmlSource } from "./musicxml";
 
@@ -30,6 +31,7 @@ export interface CatalogSong {
   inSession: boolean;
   lastPlayed: string | null;
   partCount: number;
+  thin: boolean; // unconfirmed thin part: flagged in Library and kept out of learning until confirmed
 }
 
 type SourceWithTuning = MusicXmlSource & {
@@ -52,6 +54,7 @@ interface SheetMeta {
   capo: number;
   isStandardTuning: boolean;
   partCount: number;
+  thinPart: boolean;
 }
 
 const MAX_META_CACHE = 400;
@@ -127,6 +130,7 @@ function extractSheetMeta(sheet: LeadSheet): SheetMeta {
     capo,
     isStandardTuning,
     partCount: sheet.source?.parts.filter((p) => p.notes > 0).length ?? 1,
+    thinPart: partDensity(sheet).thin,
   };
 }
 
@@ -190,6 +194,7 @@ export function buildCatalog(
       inSession: inSession(entry.id),
       lastPlayed: summary?.lastPlayed ?? null,
       partCount: meta?.partCount ?? 1,
+      thin: !entry.thinOk && Boolean(meta?.thinPart),
     };
   });
 }

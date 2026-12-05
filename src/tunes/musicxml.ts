@@ -272,10 +272,19 @@ function readPart(part: Element, selectedVoice?: string): RawBar[] {
     const ordered = [...bar.notes].sort((a, b) => a.pos - b.pos);
     const filled: RawNote[] = [];
     let until = 0;
+    const REST_VALS = [4, 2, 1, 0.5, 0.25, 0.125];
     const rest = (from: number, dur: number) => {
-      const el = part.ownerDocument.createElement("note");
-      el.appendChild(part.ownerDocument.createElement("rest"));
-      filled.push({ el, pos: from, dur, rest: true, pitches: [] });
+      let t = from;
+      let rem = dur;
+      while (rem > 1e-4) {
+        const step = REST_VALS.find((v) => v <= rem + 1e-4) ?? rem;
+        const take = Math.min(rem, step);
+        const el = part.ownerDocument.createElement("note");
+        el.appendChild(part.ownerDocument.createElement("rest"));
+        filled.push({ el, pos: t, dur: take, rest: true, pitches: [] });
+        t += take;
+        rem -= take;
+      }
     };
     for (const note of ordered) {
       if (note.pos > until) rest(until, note.pos - until);

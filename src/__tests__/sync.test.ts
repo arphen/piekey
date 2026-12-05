@@ -6,6 +6,9 @@ import { projectTransactions } from "../sync/merge";
 import { projectGoalEvidence } from "../song/goalEvidence";
 import { goalProgress, type Goal } from "../song/goals";
 import { projectPracticeHistory } from "../song/practiceHistory";
+import { CARRY_KEY } from "../song/carry";
+import { ECHO_KEY } from "../song/echoStats";
+import { NECK_KEY } from "../song/neckStats";
 
 const key = "guitar-song-deck:tune-1";
 const card = (box = 2, seen = 1, clean = 1, last = "clean") => ({ box, seen, clean, last, bpm: 84, due: "2026-11-19", bestCleanBpm: 80 });
@@ -368,5 +371,85 @@ describe("durable journal and projection", () => {
     expect(retried.added).toBe(0);
     expect(JSON.parse(localStorage.getItem(key)!).cards["mel:one"].seen).toBe(2);
     expect((await state.captureSnapshot()).transactions.map((tx) => tx.id)).toContain(remote.id);
+  });
+
+  it("syncs carry, echo, neck, bar mastery and thinOk deterministically with additive counter merges", async () => {
+    // 1. Carry-over queue round-trips through parseSyncSnapshot + projectTransactions
+    const carry = { v: 1, day: "2026-12-05", items: ["tune-1::mel:new:0-1", "tech:spider:1234"] };
+    const carryTx = transaction("a", 1, null, carry, { key: CARRY_KEY });
+    expect(valueAt(parseSyncSnapshot(envelope([carryTx])).transactions, CARRY_KEY)).toEqual(carry);
+    expect(() => parseSyncSnapshot(envelope([transaction("a", 1, null, { v: 1, day: "2026-12-05", items: [""] }, { key: CARRY_KEY })]))).toThrow();
+
+    // 2. Echo stats: concurrent calls add up across devices regardless of arrival order
+    const echoBase = { v: 1, level: 3, calls: 2, notes: 8, wrong: 1, ms: 4000, first: [2, 1], intervals: { "+3": [2, 1] } };
+    const echoA = { v: 1, level: 4, calls: 3, notes: 12, wrong: 1, ms: 6200, first: [3, 2], intervals: { "+3": [3, 2], "-2": [1, 1] } };
+    const echoB = { v: 1, level: 3, calls: 4, notes: 15, wrong: 4, ms: 9500, first: [4, 2], intervals: { "+3": [4, 1], "+5": [2, 0] } };
+    const e0 = transaction("base", 1, null, echoBase, { key: ECHO_KEY, baseline: true });
+    const eA = transaction("a", 1, echoBase, echoA, { key: ECHO_KEY, clock: 2, context: { base: 1 } });
+    const eB = transaction("b", 1, echoBase, echoB, { key: ECHO_KEY, clock: 3, context: { base: 1 } });
+    const echoLeft = parseSyncSnapshot(envelope([e0, eA, eB])).transactions;
+    const echoRight = parseSyncSnapshot(envelope([eB, e0, eA])).transactions;
+    expect(projectTransactions(echoLeft)).toEqual(projectTransactions(echoRight));
+    expect(valueAt(echoLeft, ECHO_KEY)).toEqual({
+      v: 1, level: 4, calls: 5, notes: 19, wrong: 4, ms: 11700, first: [5, 3],
+      intervals: { "+3": [5, 2], "-2": [1, 1], "+5": [2, 0] },
+    });
+
+    // 3. Neck stats: concurrent fret finds add up per string:fret across devices
+    const neckBase = { v: 1, frets: { "5:3": [2, 3000, 1] } };
+    const neckA = { v: 1, frets: { "5:3": [3, 4200, 1], "4:5": [1, 1800, 0] } };
+    const neckB = { v: 1, frets: { "5:3": [4, 7000, 3], "5:7": [2, 5000, 2] } };
+    const n0 = transaction("base", 1, null, neckBase, { key: NECK_KEY, baseline: true });
+    const nA = transaction("a", 1, neckBase, neckA, { key: NECK_KEY, clock: 2, context: { base: 1 } });
+    const nB = transaction("b", 1, neckBase, neckB, { key: NECK_KEY, clock: 3, context: { base: 1 } });
+    const neckMerged = valueAt(parseSyncSnapshot(envelope([nB, n0, nA])).transactions, NECK_KEY);
+    expect(neckMerged).toEqual({
+      v: 1,
+      frets: { "5:3": [5, 8200, 3], "4:5": [1, 1800, 0], "5:7": [2, 5000, 2] },
+    });
+
+    // 4. Bar-by-bar mastery inside a tune store keeps max held BPM and adds pass counts concurrently
+    const barBase = { ...store(), bars: { "0": { land: 0.7, held: 80, n: 2, day: "2026-12-04" } } };
+    const barA = { ...store(), bars: { "0": { land: 0.95, held: 104, n: 3, day: "2026-12-05" }, "1": { land: 0.9, held: 92, n: 1, day: "2026-12-05" } } };
+    const barB = { ...store(), bars: { "0": { land: 0.8, held: 90, n: 4, day: "2026-12-05" }, "2": { land: 0.6, held: 0, n: 2, day: "2026-12-05" } } };
+    const b0 = transaction("base", 1, null, barBase, { baseline: true });
+    const bA = transaction("a", 1, barBase, barA, { clock: 2, context: { base: 1 } });
+    const bB = transaction("b", 1, barBase, barB, { clock: 3, context: { base: 1 } });
+    const barMerged = valueAt(parseSyncSnapshot(envelope([bB, b0, bA])).transactions);
+    expect(barMerged.bars["0"]).toMatchObject({ held: 104, n: 5 });
+    expect(barMerged.bars["1"]).toMatchObject({ held: 92, n: 1 });
+    expect(barMerged.bars["2"]).toMatchObject({ held: 0, n: 2 });
+
+    // 5. Tune thinOk flag round-trips through tune transactions
+    const tune = { id: "tune-1", name: "Sparse", xml };
+    const t0 = transaction("base", 1, null, tune, { kind: "tune", key: tune.id, baseline: true });
+    const t1 = transaction("a", 1, tune, { ...tune, thinOk: true }, { kind: "tune", key: tune.id, clock: 2, context: { base: 1 } });
+    const projectedTune = projectTransactions(parseSyncSnapshot(envelope([t0, t1])).transactions).tunes[0];
+    expect(projectedTune.thinOk).toBe(true);
+
+    // 6. Backup round-trip keeps carry, echo, neck, bars and thinOk
+    const { createBackup, parseBackup, restoreBackup } = await import("../tunes/backup");
+    const { loadLibraryAsync, saveLibrary } = await import("../tunes/library");
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: { request: async (_name: string, _opts: unknown, cb: (lock: object) => Promise<void>) => cb({}) },
+    });
+    try {
+      await saveLibrary([{ ...tune, thinOk: true }]);
+      localStorage.setItem(CARRY_KEY, JSON.stringify(carry));
+      localStorage.setItem(ECHO_KEY, JSON.stringify(echoA));
+      localStorage.setItem(NECK_KEY, JSON.stringify(neckA));
+      localStorage.setItem(key, JSON.stringify(barA));
+      const backup = parseBackup(JSON.stringify(await createBackup()));
+      localStorage.clear();
+      expect(await restoreBackup(backup)).toBe(true);
+      expect(JSON.parse(localStorage.getItem(CARRY_KEY)!)).toEqual(carry);
+      expect(JSON.parse(localStorage.getItem(ECHO_KEY)!)).toEqual(echoA);
+      expect(JSON.parse(localStorage.getItem(NECK_KEY)!)).toEqual(neckA);
+      expect(JSON.parse(localStorage.getItem(key)!).bars["0"]).toMatchObject({ held: 104, n: 3 });
+      expect((await loadLibraryAsync()).find((t) => t.id === tune.id)?.thinOk).toBe(true);
+    } finally {
+      Reflect.deleteProperty(navigator, "locks");
+    }
   });
 });

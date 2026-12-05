@@ -1,6 +1,8 @@
 import type { TuneEntry } from "../tunes/library";
 import { isShared } from "../song/ids";
 import { addedRows, canonical, isRecord, parseValue, unionTransactions, validGoalData, validTune, type SyncConflict, type SyncTransaction } from "./model";
+import { ECHO_KEY } from "../song/echoStats";
+import { NECK_KEY } from "../song/neckStats";
 
 type Obj = Record<string, unknown>;
 type Path = string[];
@@ -104,7 +106,7 @@ function baselineMerge(left: unknown, right: unknown, path: Path = []): unknown 
     for (const [key, value] of Object.entries(right)) next[key] = baselineMerge(next[key], value, [...path, key]);
     return next;
   }
-  if (typeof left === "number" && typeof right === "number" && ["seen", "clean", "bestCleanBpm", "rounds", "right", "total", "best", "secs"].includes(path[path.length - 1])) return Math.max(left, right);
+  if (typeof left === "number" && typeof right === "number" && ["seen", "clean", "bestCleanBpm", "held", "rounds", "right", "total", "best", "secs"].includes(path[path.length - 1])) return Math.max(left, right);
   return clone(right);
 }
 
@@ -119,9 +121,9 @@ function appendHistory(current: unknown, before: unknown, after: unknown, tx: Sy
 
 function practice(current: unknown, before: unknown, after: unknown, tx: SyncTransaction, resets: readonly Reset[]): unknown {
   const c = obj(current), b = obj(before), a = obj(after);
-  const omit = (value: Obj) => Object.fromEntries(Object.entries(value).filter(([key]) => !["cards", "credit", "history", "sessions"].includes(key)));
+  const omit = (value: Obj) => Object.fromEntries(Object.entries(value).filter(([key]) => !["cards", "credit", "bars", "history", "sessions"].includes(key)));
   const next = obj(patch(c, omit(b), omit(a), tx, resets));
-  const cards = { ...obj(c.cards) }, credit = { ...obj(c.credit) };
+  const cards = { ...obj(c.cards) }, credit = { ...obj(c.credit) }, bars = { ...obj(c.bars) };
   const additions = addedRows(rows(b.history), rows(a.history));
   const selfOnly = !tx.baseline && !tx.reset && additions.length > 0 && additions.every((row) => obj(obj(row).conditions).source === "self");
   for (const id of selfOnly ? [] : new Set([...Object.keys(obj(b.cards)), ...Object.keys(obj(a.cards))])) {
@@ -174,8 +176,19 @@ function practice(current: unknown, before: unknown, after: unknown, tx: SyncTra
     }
     credit[id] = Math.round(amount * 100) / 100;
   }
+  for (const id of selfOnly ? [] : new Set([...Object.keys(obj(b.bars)), ...Object.keys(obj(a.bars))])) {
+    const path = ["bars", id];
+    if (blocked(tx, path, resets)) continue;
+    if (!owns(obj(a.bars), id)) { delete bars[id]; continue; }
+    const prev = obj(obj(b.bars)[id]), local = obj(obj(a.bars)[id]), have = obj(bars[id]);
+    const merged = { ...obj(patch(have, prev, local, tx, resets, path)) };
+    merged.held = Math.max(num(have.held), num(local.held));
+    merged.n = num(have.n) + Math.max(0, num(local.n) - num(prev.n));
+    bars[id] = merged;
+  }
   next.cards = cards;
   if (owns(c, "credit") || owns(a, "credit")) next.credit = credit;
+  if (owns(c, "bars") || owns(a, "bars")) next.bars = bars;
   if (tx.key !== "guitar-skills") {
     next.history = appendHistory(c.history, b.history, a.history, tx, "attempt");
     next.sessions = appendHistory(c.sessions, b.sessions, a.sessions, tx, "session");
@@ -266,6 +279,27 @@ function ear(current: unknown, before: unknown, after: unknown, tx: SyncTransact
   return next;
 }
 
+/**
+ * Counters add up across devices: each transaction adds what it added (calls, notes found, wrong
+ * tries, time, tallies per interval or fret), whatever order the exchanges arrive in. Fields named
+ * by `latest` (an echo's adaptive level) follow transaction order instead.
+ */
+function counters(current: unknown, before: unknown, after: unknown, latest: ReadonlySet<string>, path: Path = []): unknown {
+  if (typeof after === "number") {
+    if (latest.has(path.join("."))) return equal(before, after) ? current ?? after : after;
+    return Math.max(0, num(current) + after - num(before));
+  }
+  if (Array.isArray(after)) return after.map((item, i) => counters(rows(current)[i], rows(before)[i], item, latest, [...path, String(i)]));
+  if (isRecord(after)) {
+    const next = { ...obj(current) };
+    for (const key of Object.keys(after)) next[key] = counters(obj(current)[key], obj(before)[key], after[key], latest, [...path, key]);
+    return next;
+  }
+  return after === undefined ? current : clone(after);
+}
+const ECHO_LATEST = new Set(["level", "v"]);
+const NECK_LATEST = new Set(["v"]);
+
 function changedFields(tx: SyncTransaction): string[] {
   return [...new Set([...Object.keys(obj(parseValue(tx.before))), ...Object.keys(obj(parseValue(tx.after)))])];
 }
@@ -320,6 +354,8 @@ export function projectTransactions(input: readonly SyncTransaction[]): Projecti
       else if (key.startsWith("guitar-song-deck:") || key === "guitar-skills") value = practice(value, before, after, tx, resets);
       else if (key === "guitar-freeplay") value = freeplay(value, before, after);
       else if (key === "guitar-ear-v1") value = ear(value, before, after, tx, resets);
+      else if (key === ECHO_KEY) value = counters(value, before, after, ECHO_LATEST);
+      else if (key === NECK_KEY) value = counters(value, before, after, NECK_LATEST);
       else if (key === "guitar-goals-v1") value = goals(value, before, after);
       else if (key.startsWith("guitar-learn:")) {
         value = patch(value, before, after, tx, resets);

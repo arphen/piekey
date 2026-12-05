@@ -1,6 +1,7 @@
 import type { Evidence } from "./evidence";
+import type { BarBook } from "./bars";
 import type { Card, Deck } from "./deck";
-import { GLUE, glue, isShared } from "./ids";
+import { GLUE, glue, isShared, localId, tuneOf } from "./ids";
 import { kinship } from "./kin";
 import { seeded, shuffled } from "./rand";
 import { getStoredItem, reportStorageError, setStoredItem, storedKeys } from "../storage";
@@ -90,6 +91,7 @@ export interface Store {
   history?: Attempt[];
   credit?: Record<string, number>; // progress carried over from related exercises, in boxes
   meta?: { title: string; key: string }; // the tune, for views across tunes
+  bars?: BarBook; // the tune's bars: how reliably each one lands and the tempo it held up at (bars.ts)
 }
 
 export const BOX_DAYS = [0, 0, 1, 3, 7, 21]; // by box
@@ -191,13 +193,15 @@ export function loadStores(tuneIds: string[]): Store {
   const cards = { ...store.cards };
   const credit = { ...store.credit };
   const history = [...(store.history ?? [])];
+  const bars: BarBook = { ...store.bars };
   for (const t of others) {
     const o = loadStore(t);
     for (const [id, st] of Object.entries(o.cards)) if (!isShared(id)) cards[glue(t, id)] = st;
     for (const [id, c] of Object.entries(o.credit ?? {})) if (!isShared(id)) credit[glue(t, id)] = c;
     for (const a of o.history ?? []) if (!isShared(a.id)) history.push({ ...a, id: glue(t, a.id) });
+    for (const [bar, m] of Object.entries(o.bars ?? {})) bars[`${t}${GLUE}${bar}`] = m;
   }
-  return { ...store, cards, credit, history: chronologicalAttempts(history) };
+  return { ...store, cards, credit, history: chronologicalAttempts(history), ...(Object.keys(bars).length ? { bars } : {}) };
 }
 
 /** Old history has day precision: retain each tune's order and break cross-tune ties by id. */
@@ -218,16 +222,19 @@ export function saveStores(tuneIds: string[], s: Store) {
   const [main, ...others] = tuneIds;
   if (!others.length) return saveStore(main, s);
   const own = <T,>(rec: Record<string, T> | undefined) => Object.fromEntries(Object.entries(rec ?? {}).filter(([id]) => !id.includes(GLUE)));
-  saveStore(main, { ...s, cards: own(s.cards), credit: own(s.credit), history: (s.history ?? []).filter((a) => !a.id.includes(GLUE)) });
+  const ownBars = s.bars ? own(s.bars) : undefined;
+  saveStore(main, { ...s, cards: own(s.cards), credit: own(s.credit), history: (s.history ?? []).filter((a) => !a.id.includes(GLUE)), ...(ownBars ? { bars: ownBars } : {}) });
   for (const t of others) {
     const prefix = t + GLUE;
     const mine = <T,>(rec: Record<string, T> | undefined) =>
       Object.fromEntries(Object.entries(rec ?? {}).flatMap(([id, v]) => (id.startsWith(prefix) ? [[id.slice(prefix.length), v] as [string, T]] : [])));
     const o = loadStore(t); // read after the first tune was saved: the shared scale work in it is current
+    const theirBars = mine(s.bars);
     saveStore(t, {
       ...o,
       cards: { ...o.cards, ...mine(s.cards) },
       credit: { ...o.credit, ...mine(s.credit) },
+      ...(Object.keys(theirBars).length || o.bars ? { bars: { ...o.bars, ...theirBars } } : {}),
       history: [...(o.history ?? []).filter((a) => isShared(a.id)), ...(s.history ?? []).flatMap((a) => (a.id.startsWith(prefix) ? [{ ...a, id: a.id.slice(prefix.length) }] : []))],
     });
   }
@@ -432,4 +439,45 @@ export function boxCounts(deck: Deck, store: Store): { boxes: number[]; fresh: n
     }
   }
   return { boxes, fresh, due };
+}
+
+const UNIT = /^mel:(new|review|join):(\d+)-(\d+)$/;
+
+/**
+ * Melody units were once cut 2–4 bars long; they are now 2-bar units, so a tune with progress has
+ * unit cards with new ids. A new unit wholly covered by the old units it replaces inherits their
+ * progress (the lowest box, the slowest clean tempo, the earliest due date), so an upgrade never
+ * silently erases what was learned. Old states stay in the box untouched; nothing is lost.
+ */
+export function seedUnits(deck: Pick<Deck, "cards">, store: Store): Store {
+  const present = new Set(deck.cards.map((c) => c.id));
+  const old: { tune: string; from: number; to: number; state: CardState }[] = [];
+  for (const [id, state] of Object.entries(store.cards)) {
+    if (present.has(id) || state.excluded) continue;
+    const m = UNIT.exec(localId(id));
+    if (m) old.push({ tune: tuneOf(id) ?? "", from: Number(m[2]), to: Number(m[3]), state });
+  }
+  if (!old.length) return store;
+  let cards: Record<string, CardState> | null = null;
+  for (const card of deck.cards) {
+    if (card.family !== "melody" || store.cards[card.id] || !UNIT.test(localId(card.id))) continue;
+    const tune = tuneOf(card.id) ?? "";
+    const over = old.filter((o) => o.tune === tune && o.from <= card.to && o.to >= card.from);
+    if (!over.length) continue;
+    let covered = true;
+    for (let slot = card.from; slot <= card.to && covered; slot++) covered = over.some((o) => o.from <= slot && o.to >= slot);
+    if (!covered) continue;
+    const best = Math.min(...over.map((o) => o.state.bestCleanBpm ?? 0));
+    cards ??= { ...store.cards };
+    cards[card.id] = {
+      box: Math.max(1, Math.min(...over.map((o) => o.state.box))),
+      due: over.map((o) => o.state.due).sort()[0],
+      bpm: Math.min(...over.map((o) => o.state.bpm)),
+      seen: 1,
+      clean: over.every((o) => o.state.clean > 0) ? 1 : 0,
+      last: "ok",
+      ...(best > 0 ? { bestCleanBpm: best } : {}),
+    };
+  }
+  return cards ? { ...store, cards } : store;
 }

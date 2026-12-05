@@ -1,6 +1,10 @@
 import type { TuneEntry } from "../tunes/library";
 import { REPERTOIRE_KEY, validRepertoireStore } from "../tunes/repertoire";
 import { validCurriculumConfig } from "../song/curriculum";
+import { CARRY_KEY, validCarry } from "../song/carry";
+import { isValidBarBook } from "../song/bars";
+import { ECHO_KEY, validEcho } from "../song/echoStats";
+import { NECK_KEY, validNeck } from "../song/neckStats";
 import { validCustomExerciseBook } from "../song/customExercises";
 import { SHAPES_KEY, validShapeBook } from "../song/scaleShapes";
 import { validTriadStore } from "../triads/model";
@@ -46,7 +50,7 @@ export interface MergeResult {
   revision: number;
 }
 
-const SETTINGS = new Set(["guitar-key", "guitar-tune", "guitar-arc", "guitar-freeplay", "guitar-freeplay-prefs", "guitar-ear-v1", "guitar-skills", "guitar-goals-v1", "guitar-triads-v1", "guitar-session-set", SHAPES_KEY, "guitar-custom-exercises-v1", "guitar-curriculum-v1", "guitar-repertoire-v1"]);
+const SETTINGS = new Set(["guitar-key", "guitar-tune", "guitar-arc", "guitar-freeplay", "guitar-freeplay-prefs", "guitar-ear-v1", "guitar-skills", "guitar-goals-v1", "guitar-triads-v1", "guitar-session-set", SHAPES_KEY, "guitar-custom-exercises-v1", "guitar-curriculum-v1", "guitar-repertoire-v1", CARRY_KEY, ECHO_KEY, NECK_KEY]);
 const reserved = (key: string) => key === "prototype" || Object.prototype.hasOwnProperty.call(Object.prototype, key);
 export function syncableStorageKey(key: string): boolean {
   return SETTINGS.has(key) || key.startsWith("guitar-song-deck:") || key.startsWith("guitar-learn:");
@@ -72,7 +76,8 @@ export function validTune(value: unknown): value is TuneEntry {
   return isRecord(value) && typeof value.id === "string" && value.id.length > 0 && value.id.length <= 512
     && typeof value.name === "string" && typeof value.xml === "string" && value.xml.length <= 20 * 1024 * 1024
     && (value.partId === undefined || typeof value.partId === "string") && (value.voice === undefined || typeof value.voice === "string")
-    && (value.octaveShift === undefined || (typeof value.octaveShift === "number" && Number.isInteger(value.octaveShift) && value.octaveShift >= -2 && value.octaveShift <= 2));
+    && (value.octaveShift === undefined || (typeof value.octaveShift === "number" && Number.isInteger(value.octaveShift) && value.octaveShift >= -2 && value.octaveShift <= 2))
+    && (value.thinOk === undefined || typeof value.thinOk === "boolean");
 }
 
 function safeJson(value: unknown, depth = 0): boolean {
@@ -127,11 +132,13 @@ function validFragments(tx: SyncTransaction, value: unknown): boolean {
   if (!isRecord(value)) return false;
   if (tx.kind === "tune") return (value.id === undefined || value.id === tx.key)
     && optional(value.name, (name) => typeof name === "string") && optional(value.xml, (xml) => typeof xml === "string" && xml.length <= 20 * 1024 * 1024)
-    && optional(value.partId, (id) => typeof id === "string") && optional(value.voice, (voice) => typeof voice === "string");
+    && optional(value.partId, (id) => typeof id === "string") && optional(value.voice, (voice) => typeof voice === "string")
+    && optional(value.thinOk, (flag) => typeof flag === "boolean");
   if (tx.key.startsWith("guitar-song-deck:") || tx.key === "guitar-skills") {
     return optional(value.history, (history) => Array.isArray(history) && history.every(attempt))
       && optional(value.sessions, (sessions) => Array.isArray(sessions) && sessions.every(session))
-      && optional(value.cards, (cards) => isRecord(cards) && Object.values(cards).every(validCard));
+      && optional(value.cards, (cards) => isRecord(cards) && Object.values(cards).every(validCard))
+      && optional(value.bars, (bars) => isRecord(bars) && Object.values(bars).every(isRecord));
   }
   return true;
 }
@@ -205,6 +212,7 @@ function validPayload(tx: SyncTransaction, raw: string | null): boolean {
     if (!optional(value.credit, (credit) => isRecord(credit) && Object.values(credit).every((entry) => finite(entry) && entry >= 0))) return false;
     if (!optional(value.history, (history) => Array.isArray(history) && history.every(attempt))
       || !optional(value.sessions, (sessions) => Array.isArray(sessions) && sessions.every(session))) return false;
+    if (!optional(value.bars, isValidBarBook)) return false;
     return Object.values(value.cards).every(validCard);
   }
   if (tx.key === "guitar-freeplay") return Array.isArray(value) && value.every(validFreeEntry);
@@ -214,6 +222,9 @@ function validPayload(tx: SyncTransaction, raw: string | null): boolean {
   if (tx.key === SHAPES_KEY) return validShapeBook(value);
   if (tx.key === "guitar-custom-exercises-v1") return validCustomExerciseBook(value);
   if (tx.key === "guitar-curriculum-v1") return validCurriculumConfig(value);
+  if (tx.key === CARRY_KEY) return validCarry(value);
+  if (tx.key === ECHO_KEY) return validEcho(value);
+  if (tx.key === NECK_KEY) return validNeck(value);
   if (tx.key === REPERTOIRE_KEY) return validRepertoireStore(value);
   if (tx.key === "guitar-session-set") return Array.isArray(value) && value.length <= 512 && value.every((id) => typeof id === "string" && id.length > 0 && id.length <= 512);
   if (tx.key.startsWith("guitar-learn:")) return isRecord(value) && count(value.step) && Array.isArray(value.done) && value.done.every(count);
@@ -275,7 +286,7 @@ export function compactValues(before: string | null, after: string | null, key?:
   if (!isRecord(left) || !isRecord(right)) return { before, after };
   const diff = (a: unknown, b: unknown, path: string): [unknown, unknown] => {
     if (canonical(a) === canonical(b)) return [undefined, undefined];
-    if (/^cards\.[^.]+$/.test(path) || /\.mastery\.[^.]+$/.test(path)) return [a, b];
+    if (/^(cards|bars)\.[^.]+$/.test(path) || /\.mastery\.[^.]+$/.test(path)) return [a, b];
     if ((path === "history" || path === "sessions") && Array.isArray(a) && Array.isArray(b)) {
       const added = addedRows(a, b);
       return added.length ? [[], added] : [undefined, undefined];

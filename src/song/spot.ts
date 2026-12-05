@@ -15,6 +15,7 @@ export interface Spot {
   first: number; // targets, inclusive
   last: number;
   asked?: boolean; // taken out by the player, not because it went wrong
+  band?: boolean; // worked on in time with the band (a bar broken down out of a unit), not at the player's own pace
 }
 
 const MIN_BARS = 3; // a shorter exercise is its own spot already

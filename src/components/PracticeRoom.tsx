@@ -5,6 +5,7 @@ import { getCustomExercise, isCustomExerciseId, loadCustomExercises } from "../s
 import { hubIdFromStudyId, isKeyStudyId, keyStudySheet } from "../song/keyStudy";
 import { loadSessionSet, resolveSessionSet } from "../song/sessionSet";
 import { DEMO_TUNES } from "../tunes/demos";
+import { partDensity } from "../tunes/learn";
 import { loadCurrentTuneId, loadLibraryAsync, parseTuneEntry, saveCurrentTuneId, type TuneEntry } from "../tunes/library";
 import type { LeadSheet } from "../tunes/musicxml";
 import { buildTimeline } from "../tunes/order";
@@ -113,6 +114,19 @@ export function PracticeRoom({ input, launch, parked, request, handle, onClose, 
     return [...fromLibrary, ...fromStudies];
   }, [library, sheet, studyHubIds]);
 
+  const skipSongs = useMemo(() => {
+    if (!library) return undefined;
+    const byId = new Map(library.map((entry) => [entry.id, entry]));
+    const out = new Set<string>();
+    const check = (score: LeadSheet) => {
+      const entry = byId.get(score.id);
+      if (entry && !entry.thinOk && partDensity(score).thin) out.add(score.id);
+    };
+    if (sheet) check(sheet);
+    for (const other of others) check(other.sheet);
+    return out.size ? out : undefined;
+  }, [library, sheet, others]);
+
   if (sheet && tl) return (
     <SongCoach
       sheet={sheet}
@@ -133,6 +147,7 @@ export function PracticeRoom({ input, launch, parked, request, handle, onClose, 
         setChosen(id);
       }}
       others={others}
+      skipSongs={skipSongs}
       mixIds={options.mixIds}
       focus={options.focus}
       initialCardId={cardId}

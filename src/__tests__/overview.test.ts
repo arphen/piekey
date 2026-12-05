@@ -8,6 +8,7 @@ import { nextUnits } from "../overview/summary";
 import { songAccent, songMonogram } from "../overview/visual";
 import { buildDeck, familiesOnly } from "../song/deck";
 import { EAR_TIERS, earPhrase, scaleNotes } from "../song/ear";
+import { ECHO_LEVELS, START_LEVEL } from "../song/echoStats";
 import { seeded } from "../song/rand";
 import type { Store } from "../song/leitner";
 import type { LeadSheet, MusicXmlSource } from "../tunes/musicxml";
@@ -247,20 +248,30 @@ describe("tutor overview", () => {
     expect(new Set([1, 2, 3, 4, 5, 6].map((n) => again(n).join())).size).toBeGreaterThan(1);
   });
 
-  it("builds tiered echo cards from the tune's own key: the page helps first, then it is hidden", () => {
+  it("builds an adaptive echo call from the tune's own key, hidden until found, with song fragments as cards of their own", () => {
     const s = sheet();
     const deck = buildDeck(s, buildTimeline(s));
     const echoes = deck.cards.filter((card) => card.family === "ear");
-    const tiers = EAR_TIERS.map((tier) => echoes.find((card) => card.id === `ear:${tier.n}`)!);
-    expect(tiers.every(Boolean)).toBe(true);
-    expect(tiers.map((card) => card.memory)).toEqual([false, false, true, true]);
-    expect(tiers.map((card) => card.needs)).toEqual([undefined, "ear:1", "ear:2", "ear:3"]);
+    const call = echoes.find((card) => card.id === "ear:call")!;
+    expect(call).toMatchObject({ memory: true, needs: undefined, listen: true });
+    expect(call.last - call.first + 1).toBe(ECHO_LEVELS[START_LEVEL - 1].notes); // a level that is actually challenging, not two notes
+    expect(echoes.find((card) => card.id === "ear:int")).toBeUndefined(); // two notes only when an interval keeps going wrong
     for (const card of echoes) {
       expect(card.listen).toBe(true);
+      expect(card.memory).toBe(true); // no pitches shown until the call is done
       // A natural minor only (the chord and other-key calls follow the tune's own chords and keys)
       if (!card.id.startsWith("ear:arp:") && !card.id.startsWith("ear:key:")) expect(card.tl.targets.every((t) => [9, 11, 0, 2, 4, 5, 7].includes(t.midi % 12))).toBe(true);
+      if (card.id.startsWith("ear:tune:")) {
+        expect(card.needs).toBeUndefined(); // never a gate before learning a phrase
+        expect(card.last - card.first + 1).toBeLessThanOrEqual(3);
+      }
     }
-    expect(deck.intro).toContain("ear:1");
+    // the level and a weak interval shape the call
+    const harder = buildDeck(s, buildTimeline(s), { echo: { level: 6, weak: 5 } });
+    expect(harder.cards.find((card) => card.id === "ear:call")!.tl.comp).toHaveLength(0); // no chord underneath
+    const pair = harder.cards.find((card) => card.id === "ear:int")!;
+    expect(pair.tl.targets[1].midi - pair.tl.targets[0].midi).toBe(5);
+    expect(deck.intro).toContain("ear:call");
     expect(familiesOnly(deck, ["ear"]).cards.every((card) => card.family === "ear")).toBe(true);
   });
 

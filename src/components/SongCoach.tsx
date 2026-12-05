@@ -27,12 +27,15 @@ import { lineSheet, signatureFor } from "../song/notation";
 import { analyzeWrongNote, mistakeDeltaText, type StaffShadowInfo } from "../song/staffShadow";
 import { makeScale, nice, pretty, spellIn } from "../song/harmony";
 import { allStores, BOXES, boxCounts, isExcluded, loadStore, loadStores, saveMeta, today, type LoopMode, type Store } from "../song/leitner";
-import { cardSeconds, LENGTH_MINUTES, LENGTHS, loadArc, planBlocks, ROLE_LABEL, saveArc, type Role, type SessionPlan } from "../song/planner";
+import { cardSeconds, LENGTH_MINUTES, LENGTHS, loadArc, planBlocks, planCurriculum, ROLE_LABEL, saveArc, type Role, type SessionPlan } from "../song/planner";
+import { carriedIn, loadCarry } from "../song/carry";
+import { ECHO_LEVELS, loadEcho, weakInterval } from "../song/echoStats";
+import { loadNeck, slowFrets } from "../song/neckStats";
 import { currentInputSetup } from "../audio/setup";
 import { allAttempts, buildProfile } from "../song/profile";
 import { latencyMeasured } from "../audio/latency";
 import { fingerFor } from "../song/spot";
-import { useSession, type Outcome, type SessionApi } from "../song/useSession";
+import { useSession, type ActKind, type Outcome, type SessionApi } from "../song/useSession";
 import { clearPartialSession, loadPartialSession, partialSessionProgress, resolvePartialSession, savePartialSession, type PartialSession, type SessionSnapshot } from "../song/resume";
 import { ChordBox } from "./ChordBox";
 import { loadProfile } from "../listen/calibration";
@@ -80,6 +83,7 @@ interface SongCoachProps {
   tunes?: { id: string; title: string }[]; // the library, to move to another tune from the guitar
   onTune?(id: string): void | Promise<void>;
   others?: { sheet: LeadSheet; tl: Timeline }[]; // the library's other tunes: their exercises can be mixed into the session
+  skipSongs?: ReadonlySet<string>; // unconfirmed thin parts: kept out of learning until confirmed in Library
   mixIds?: readonly string[]; // explicit guest IDs for a tree selection (solo = [], key/custom mix = [...])
   focus?: Focus; // a tutor mode: only that mode's card families
   initialCardId?: string; // an exercise chosen on the overview or a focused mode
@@ -338,7 +342,10 @@ export function SongCoach(props: SongCoachProps) {
 }
 
 /** The practice room must remain inside a stable PracticeWindowBoundary while changing tunes. */
-export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_TUNES, mixIds, focus = "all", initialCardId, autoStart = false, parked = false, handle, onLive, onSurface, request, served: servedRef }: SongCoachProps) {
+export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_TUNES, skipSongs, mixIds, focus: launchFocus = "all", initialCardId, autoStart = false, parked = false, handle, onLive, onSurface, request, served: servedRef }: SongCoachProps) {
+  // a curriculum room can be narrowed to "just technique" from Ready (the session scope, F)
+  const [scope, setScope] = useState<"full" | "technique">("full");
+  const focus: Focus = launchFocus === "all" && scope === "technique" ? "technique" : launchFocus;
   const explicitMix = mixIds !== undefined;
   const [windowP, setWindowP] = useState<number | null>(() => loadStore(sheet.id).settings.window);
   const [mix, setMix] = useState(() => (explicitMix ? mixIds.length > 0 : loadStore(sheet.id).settings.mix !== false)); // the other tunes' exercises too
@@ -348,7 +355,20 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
   const curriculum = useCurriculum();
   const customExercises = useCustomExercises();
   const isCurriculumHost = isCurriculumStudyId(sheet.id);
-  const rawOwn = useMemo(() => buildDeck(sheet, tl, { window: windowP ?? undefined, round, seen: seenIn(sheet.id), rhythmFrom: rhythmSourceId(initialCardId), passageFrom: initialCardId, shapes: shapeBook }), [sheet, tl, windowP, round, initialCardId, shapeBook]);
+  // the curriculum is the switch for foundations; a technique-only room plays them all when none is chosen
+  const foundationKey = curriculum.foundationIds.join("|");
+  const foundations = useMemo(() => (focus === "technique" && !foundationKey ? undefined : foundationKey ? foundationKey.split("|") : []), [focus, foundationKey]);
+  // echo calls adapt to the player's level, read again whenever the deck's new notes come round
+  const echo = useMemo(() => {
+    const stats = loadEcho();
+    return { level: stats.level, weak: weakInterval(stats) };
+  }, [round]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the frets the player is slow to find on each string come back more often
+  const slowFretsByString = useMemo(() => {
+    const stats = loadNeck();
+    return Object.fromEntries([0, 1, 2, 3, 4, 5].map((string) => [string, slowFrets(stats, string)]));
+  }, [round]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rawOwn = useMemo(() => buildDeck(sheet, tl, { window: windowP ?? undefined, round, seen: seenIn(sheet.id), rhythmFrom: rhythmSourceId(initialCardId), passageFrom: initialCardId, shapes: shapeBook, foundations, echo, slowFrets: slowFretsByString }), [sheet, tl, windowP, round, initialCardId, shapeBook, foundations, echo, slowFretsByString]);
   const goals = useGoals();
   const activeGoal = useMemo(() => (isCurriculumHost ? null : loadActiveGoal(sheet, rawOwn)), [isCurriculumHost, sheet, rawOwn, goals]);
   const own = useMemo(() => goalDeck(rawOwn, activeGoal), [rawOwn, activeGoal]);
@@ -369,11 +389,11 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
         ? []
         : mix
           ? mixable.map((o) => {
-              const built = buildDeck(o.sheet, o.tl, { window: loadStore(o.sheet.id).settings.window ?? undefined, round, seen: seenIn(o.sheet.id), shapes: shapeBook });
+              const built = buildDeck(o.sheet, o.tl, { window: loadStore(o.sheet.id).settings.window ?? undefined, round, seen: seenIn(o.sheet.id), shapes: shapeBook, foundations, echo });
               return { tuneId: o.sheet.id, sheet: o.sheet, deck: focus === "all" ? built : familiesOnly(built, FOCUS_FAMILIES[focus]) };
             })
           : [],
-    [isCurriculumHost, explicitMix, focus, mix, mixable, round, shapeBook],
+    [isCurriculumHost, explicitMix, focus, mix, mixable, round, shapeBook, foundations, echo],
   );
   const mixedDeck = useMemo(() => mixDecks(focused, guests), [focused, guests]);
   const includeCurriculum = isCurriculumHost || (!explicitMix && focus === "all" && mix);
@@ -408,7 +428,9 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     const day = today();
     const profile = buildProfile(allAttempts(allStores()), day, latencyMeasured());
     const lengthPref = initialStore.settings.length ?? "normal";
-    const planned = planBlocks(deck, initialStore, day, { minutes: LENGTH_MINUTES[lengthPref], tuneId: sheet.id, profile, arc: loadArc(), goal: activeGoal });
+    const planned = focus === "all"
+      ? planCurriculum(deck, initialStore, day, { tuneId: sheet.id, short: lengthPref === "short", carry: carriedIn(deck, loadCarry()), profile, arc: loadArc(), goal: activeGoal, scaleIds: curriculum.scaleIds, skipSongs })
+      : planBlocks(deck, initialStore, day, { minutes: LENGTH_MINUTES[lengthPref], tuneId: sheet.id, profile, arc: loadArc(), goal: activeGoal });
     const rest = planned.ids.filter((id) => id !== card.id);
     if (!rest.length) {
       for (const id of deck.intro) {
@@ -628,12 +650,23 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     if (unavailablePassage) return { ids: [], blocks: [], minutes: 0, why: "This passage is unavailable in the current arrangement. Choose it again in Songs.", arc: null };
     const day = today();
     const profile = buildProfile(allAttempts(allStores()), day, latencyMeasured());
-    return planBlocks(deck, store, day, { minutes: LENGTH_MINUTES[length], tuneId: sheet.id, profile, arc: loadArc(), goal: activeGoal });
-  }, [chosenCard, deck, store, length, sheet.id, activeGoal, unavailablePassage]);
+    // the whole curriculum: every selected item is played and the length follows from it
+    if (focus === "all") return planCurriculum(deck, store, day, { tuneId: sheet.id, short: length === "short", carry: carriedIn(deck, loadCarry()), profile, arc: loadArc(), goal: activeGoal, scaleIds: curriculum.scaleIds, skipSongs });
+    return planBlocks(deck, store, day, { minutes: scope === "technique" ? LENGTH_MINUTES.normal : LENGTH_MINUTES[length], tuneId: sheet.id, profile, arc: loadArc(), goal: activeGoal });
+  }, [chosenCard, deck, store, length, sheet.id, activeGoal, unavailablePassage, focus, scope, curriculum.scaleIds, skipSongs]);
   const plan = shaped.ids;
+  // the session's scope: everything selected → short on time → just technique; a focused mode keeps its minutes
+  const scoped = launchFocus === "all";
   const cycleLength = () => {
-    if (!live) session.updateSettings({ length: LENGTHS[(LENGTHS.indexOf(length) + 1) % LENGTHS.length] });
+    if (live) return;
+    if (!scoped) session.updateSettings({ length: LENGTHS[(LENGTHS.indexOf(length) + 1) % LENGTHS.length] });
+    else if (scope === "technique") {
+      setScope("full");
+      session.updateSettings({ length: "normal" });
+    } else if (length === "short" && !isCurriculumHost) setScope("technique");
+    else session.updateSettings({ length: length === "short" ? "normal" : "short" });
   };
+  const lengthLabel = !scoped ? `Length · ${LENGTH_MINUTES[length as keyof typeof LENGTH_MINUTES]} min` : scope === "technique" ? "Session · just technique" : length === "short" ? "Session · short on time" : "Session · everything selected";
 
   const close = () => {
     const wasRunning = running;
@@ -882,15 +915,16 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     input,
     noteKeysEnabled,
     onResult
-      ? [null, null, null, noteKeys.next, null, null]
-      : [noteKeys.hear, noteKeys.pace, noteKeys.time, noteKeys.next, keepKey, noteKeys.prev ?? null],
+      ? [null, null, null, noteKeys.next, null, null, null]
+      : [noteKeys.hear, noteKeys.pace, noteKeys.time, noteKeys.next, keepKey, noteKeys.prev ?? null, session.actKind ? noteKeys.act ?? null : null],
     (key) => {
       if (key === 0) session.hear();
       else if (key === 1) session.go("pace");
       else if (key === 2) session.go("time");
       else if (key === 4) keepOffer();
       else if (key === 5) session.prev?.();
-      else session.next();
+      else if (key === 6) session.act();
+      else session.next(); // Next stays dedicated and unconditional: leaving is always one note away
     },
     false,
     onResult ? 800 : undefined,
@@ -1145,25 +1179,33 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
   const roomStage: RoomStage =
     !inExercise || session.phase === "intro" || session.phase === "listen"
       ? "idle"
-      : session.freeRide
-        ? "cleared"
-        : session.settling || session.phase === "pace"
-          ? "settling"
-          : session.slowed || session.backed || session.decay >= 0.35
-            ? "struggling"
-            : "climbing";
+      : session.pushing
+        ? "push"
+        : session.suggestion
+          ? "long-fight"
+          : session.freeRide || session.wrapUp
+            ? "cleared"
+            : session.settling || session.phase === "pace"
+              ? "settling"
+              : session.slowed || session.backed || session.decay >= 0.35
+                ? "struggling"
+                : "climbing";
   const roomIntensity = inExercise
     ? computeRoomIntensity({ bpm: session.bpm, bestBpm: session.priorBest, targetBpm: session.target, flow: session.flow, stage: roomStage })
     : 0;
-  const momentRef = useRef<{ serial: number; freeRide: boolean; passLen: number; cardKey: string | null; current: RoomMoment | null }>({
-    serial: 0, freeRide: false, passLen: 0, cardKey: null, current: null,
+  const momentRef = useRef<{ serial: number; freeRide: boolean; pushing: boolean; passLen: number; cardKey: string | null; current: RoomMoment | null }>({
+    serial: 0, freeRide: false, pushing: false, passLen: 0, cardKey: null, current: null,
   });
   const passLog = session.passLog ?? [];
   const cardKey = session.card ? `${session.card.tuneId}:${session.card.id}` : null;
   if (momentRef.current.cardKey !== cardKey) {
-    momentRef.current = { serial: momentRef.current.serial, freeRide: Boolean(session.freeRide), passLen: passLog.length, cardKey, current: null };
+    momentRef.current = { serial: momentRef.current.serial, freeRide: Boolean(session.freeRide), pushing: Boolean(session.pushing), passLen: passLog.length, cardKey, current: null };
   } else {
-    if (session.freeRide && !momentRef.current.freeRide) {
+    if (Boolean(session.pushing) !== momentRef.current.pushing) {
+      // the push gets its own burst, the return a clear, calm look: "now it feels easy"
+      momentRef.current.serial++;
+      momentRef.current.current = { kind: session.pushing ? "push-start" : "push-return", serial: momentRef.current.serial };
+    } else if (session.freeRide && !momentRef.current.freeRide) {
       momentRef.current.serial++;
       momentRef.current.current = { kind: "cleared", serial: momentRef.current.serial };
     } else if (passLog.length > momentRef.current.passLen) {
@@ -1175,6 +1217,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
       }
     }
     momentRef.current.freeRide = Boolean(session.freeRide);
+    momentRef.current.pushing = Boolean(session.pushing);
     momentRef.current.passLen = passLog.length;
   }
 
@@ -1212,7 +1255,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
           input={input}
           plan={plan}
           shaped={shaped}
-          length={length}
+          length={lengthLabel}
           onLength={cycleLength}
           partial={partial}
           onResume={resumePartial}
@@ -1361,7 +1404,7 @@ function Ready({
   input: InputApi;
   plan: string[];
   shaped: SessionPlan;
-  length: string;
+  length: string; // the session's scope or length, as it reads
   onLength(): void;
   partial: PartialSession | null;
   onResume(): void;
@@ -1574,7 +1617,7 @@ function Ready({
           <li>
             <button type="button" onClick={onLength} disabled={!keysOn}>
               <NoteTag midi={READY_KEYS[3]} held={held === 3} octave={false} />
-              <span>Length · {LENGTH_MINUTES[length as keyof typeof LENGTH_MINUTES]} min</span>
+              <span>{length}</span>
             </button>
           </li>
           <li>
@@ -1632,6 +1675,9 @@ function barsOf(card: Card, sheet: LeadSheet): string {
  * The one line under the material. It reports what was heard, in numbers where there are any, and
  * stays silent while the player plays: what there is to do is on the page already.
  */
+/** The contextual key's action, named as what it does. */
+const ACT_LABEL: Record<ActKind, string> = { push: "Push +10%", stay: "Stay on it", keep: "Keep at it" };
+
 function coachLine(card: Card, s: SessionApi, last: number | undefined): { text: string; tone?: "good" | "soft" | "drift" | "decay" } {
   if (s.paused) return { text: "" };
   if (s.ending) return { text: "Finishing after this pass" };
@@ -1642,8 +1688,12 @@ function coachLine(card: Card, s: SessionApi, last: number | undefined): { text:
   }
   if (s.phase === "time") {
     if (s.waiting) return { text: "The band comes back in on a note." };
-    if (s.settling) return { text: "Settling in · next pass counts", tone: "soft" };
-    if (s.freeRide && s.bankedBpm) return { text: `Banked ♩${s.bankedBpm} · riding ♩${s.bpm}`, tone: "good" };
+    if (s.pushing) return { text: `Push ♩${s.pushing.to} · 30 s · nothing counts`, tone: "good" };
+    if (s.wrapUp) return { text: `Holding at ♩${s.bankedBpm ?? s.bpm} · enough for today after this pass`, tone: "good" };
+    if (s.suggestion) return { text: s.suggestion.reason === "stall" ? `Steady at ♩${s.suggestion.bpm} today. Move on?` : `Passes are slipping · ♩${s.suggestion.bpm} today. Move on?`, tone: "soft" };
+    if (s.pushOffer) return { text: `Stable at ♩${s.bpm} · push +10% for 30 s?`, tone: "good" };
+    if (s.settling) return { text: "Settling in", tone: "soft" };
+    if (s.freeRide && s.bankedBpm) return { text: `Banked ♩${s.bankedBpm} · ♩${s.bpm}`, tone: "good" };
     if (s.playback.counting) return { text: "" };
     const latest = s.passLog[s.passLog.length - 1];
     if (latest) {
@@ -1730,11 +1780,12 @@ function Running({
   onDismiss(): void;
 }) {
   const byId = useMemo(() => new Map(deck.cards.map((c) => [c.id, c])), [deck]);
+  // by exercise, not position: the plan grows mid-session (a cleared phrase brings the next unit)
   const roleByPos = useMemo(() => {
-    const out: (Role | null)[] = [];
-    for (const b of blocks) for (let k = 0; k < b.cards.length; k++) out.push(b.role);
-    return out;
-  }, [blocks]);
+    const roleOf = new Map<string, Role>();
+    for (const b of blocks) for (const id of b.cards) if (!roleOf.has(id)) roleOf.set(id, b.role);
+    return (s.queue ?? []).map((id): Role | null => roleOf.get(id) ?? (byId.get(id)?.family === "melody" ? "music" : null));
+  }, [blocks, s.queue, byId]);
   // a tempo set by hand shows itself, even while the dial would otherwise show the player's own pulse
   const [setByHand, setSetByHand] = useState<string | null>(null);
   const [confirmAccept, setConfirmAccept] = useState(false);
@@ -1860,8 +1911,7 @@ function Running({
         {s.spot ? (
           <p className="ss-why ss-spotline" key="spot">
             <b>{barsOf(card, sheet)}</b>
-            {s.spot.asked ? " · by " : " came out short twice · here by "}
-            {card.to > card.from ? "themselves" : "itself"}
+            {s.spot.band ? " · alone with the band, then back into the unit" : <>{s.spot.asked ? " · by " : " came out short twice · here by "}{card.to > card.from ? "themselves" : "itself"}</>}
           </p>
         ) : (
           <p className="ss-why">
@@ -1875,6 +1925,13 @@ function Running({
             <button type="button" onClick={s.acceptSpot}>Drill alone</button>
             <button type="button" className="ss-spot-offer-x" onClick={s.dismissSpot} aria-label="Keep playing full passage">×</button>
           </div>
+        ) : null}
+
+        {s.suggestion && s.pos + 1 < s.queue.length && s.phase === "time" ? (
+          <p className="ss-next-preview" aria-live="polite">
+            <span>Next</span>
+            <b>{byId.get(s.queue[s.pos + 1])?.title ?? ""}</b>
+          </p>
         ) : null}
 
         {s.memoryStage ? (
@@ -1901,7 +1958,9 @@ function Running({
           />
         ) : null}
         <div className="ss-material">
-          {card.view === "score" && flows(card) ? (
+          {card.family === "ear" ? (
+            <EchoStage card={card} session={s} sheet={sheet} labels={labels} />
+          ) : card.view === "score" && flows(card) ? (
             <FlowStage card={card} session={s} sheet={sheet} />
           ) : card.view === "score" ? (
             <MelodyStage card={card} session={s} sheet={sheet} />
@@ -1909,6 +1968,8 @@ function Running({
             <ChordStage card={card} session={s} />
           ) : card.view === "improv" ? (
             <ImprovStage card={card} session={s} labels={labels} />
+          ) : card.view === "prompts" && card.kind === "onstring" ? (
+            <StringStage card={card} session={s} sheet={sheet} />
           ) : card.view === "prompts" ? (
             <PromptStage card={card} session={s} labels={labels} />
           ) : (
@@ -2020,6 +2081,20 @@ function Running({
                 </button>
               </li>
             ))}
+            {s.actKind ? (
+              <li className="ss-trail-act">
+                <button
+                  type="button"
+                  onClick={s.act}
+                  disabled={s.paused}
+                  title={playedShortcuts && s.keys.act != null ? `${ACT_LABEL[s.actKind]} · hold ${keyName(s.keys.act)} (exact octave)` : ACT_LABEL[s.actKind]}
+                  aria-label={`${ACT_LABEL[s.actKind]}${playedShortcuts && s.keys.act != null ? ` · hold ${keyName(s.keys.act)}` : ""}`}
+                >
+                  <NoteTag midi={playedShortcuts ? s.keys.act ?? null : null} held={held === 6} />
+                  <span>{ACT_LABEL[s.actKind]}</span>
+                </button>
+              </li>
+            ) : null}
             <li className="ss-trail-prev">
               <button
                 type="button"
@@ -2070,8 +2145,10 @@ function Running({
           {s.phase === "time" && s.playback.drift !== null ? <BeatMeter drift={s.playback.drift} beatMs={60000 / s.bpm} /> : null}
           <span className={`ss-tempo-cluster ${own ? "is-own" : ""} ${s.freeRide ? "is-riding" : ""}`} title={own ? "your own tempo" : card.goalBpm > card.bpm ? `tempo ${s.bpm} bpm · goal ${card.goalBpm} bpm${s.priorBest ? ` · prior best ${s.priorBest} bpm` : ""}` : "tempo"}>
             <BeatPulse beat={s.beat} bpm={own ? s.pulse ?? s.bpm : s.bpm} onTempo={stepTempo} />
-            {lifted && s.tempoLift ? (
-              <b className="ss-tempo-lift">+{s.tempoLift.to - s.tempoLift.from} → {s.tempoLift.to}</b>
+            {s.tempoAhead !== null && s.tempoLift ? (
+              <b className="ss-tempo-lift is-ahead" title="decided after the last pass; lands where the loop comes round">next ♩{s.tempoAhead}</b>
+            ) : lifted && s.tempoLift ? (
+              <b className="ss-tempo-lift">{s.tempoLift.to > s.tempoLift.from ? "+" : "−"}{Math.abs(s.tempoLift.to - s.tempoLift.from)} → {s.tempoLift.to}</b>
             ) : s.bankedBpm !== null && card.goalBpm > card.bpm && (s.priorBest === null || s.bankedBpm > s.priorBest) ? (
               <b className="ss-tempo-best is-new">new best ♩{s.bankedBpm}</b>
             ) : s.priorBest !== null && card.goalBpm > card.bpm ? (
@@ -3078,6 +3155,126 @@ function PromptStage({ card, session: s, labels }: { card: Card; session: Sessio
           return <li key={i} className={`${i === at ? "is-now" : ""} ${s.results[i] ? `is-${s.results[i]}` : ""}`}>{s.results[i] ? card.prompts![j].text.split(" ")[0] : "·"}</li>;
         })}
       </ol>
+    </div>
+  );
+}
+
+const STRING_LABELS = ["high E", "B", "G", "D", "A", "low E"];
+const MAP_FRETS = 16;
+const INLAY_FRETS = new Set([3, 5, 7, 9, 12, 15]);
+
+/**
+ * Notes on a string: the note on the staff (its name shown while the card is new, fading after),
+ * found by searching with distance hints. Each found note lights its fret with its name and stays
+ * lit, so the string's map builds up over the set; at the end the frets are coloured by how long
+ * each took to find.
+ */
+function StringStage({ card, session: s, sheet }: { card: Card; session: SessionApi; sheet: LeadSheet }) {
+  const n = card.last - card.first + 1;
+  const searching = s.phase === "pace" && s.searching;
+  const done = s.phase === "result" || s.search.done;
+  const found = searching || done ? s.search.index : 0;
+  const at = card.first + Math.min(found, n - 1);
+  const string = card.steps[card.first]?.string ?? 0;
+  const slot = card.tl.targets[at]?.slot ?? card.from;
+  const one = useMemo(() => lineSheet({ ...card, from: slot, to: slot, first: at, last: at }, sheet.keySignature), [card, at, slot, sheet.keySignature]);
+  const naming = s.box <= 1 ? "is-shown" : s.box === 2 ? "is-faint" : "is-hidden";
+  const map = new Map<number, { name: string; ms: number | null }>();
+  for (let j = 0; j < found; j++) {
+    const step = card.steps[card.first + j];
+    if (step) map.set(step.fret, { name: spelled(card, card.first + j), ms: s.search.found[j] ?? null });
+  }
+  return (
+    <div className="ss-string">
+      {!done ? (
+        <div className="ss-string-prompt" key={at} aria-live="polite">
+          <div className="ss-string-staff">
+            <Score exercise={one} activeStep={-1} results={[]} showFingering={false} barsPerLine={1} />
+          </div>
+          <b className={`ss-string-name ${naming}`}>{spelled(card, at)}</b>
+          <span>on the {STRING_LABELS[string]} string</span>
+        </div>
+      ) : null}
+      <DistanceHint semitones={searching ? s.search.hint : null} />
+      <ol className={`ss-string-map ${done ? "is-done" : ""}`} aria-label={`the ${STRING_LABELS[string]} string`}>
+        {Array.from({ length: MAP_FRETS }, (_, fret) => {
+          const f = map.get(fret);
+          const speed = done && f && f.ms !== null ? (f.ms <= 2000 ? "is-quick" : f.ms <= 5000 ? "is-steady" : "is-slow") : "";
+          return (
+            <li key={fret} className={`${f ? "is-found" : ""} ${speed} ${INLAY_FRETS.has(fret) ? "is-inlay" : ""}`}>
+              <span>{f?.name ?? ""}</span>
+              <i>{fret}</i>
+            </li>
+          );
+        })}
+      </ol>
+      <ol className="ss-strip" aria-label="the notes asked for">
+        {(card.prompts ?? []).map((_, j) => <li key={j} className={`${j === found && !done ? "is-now" : ""} ${j < found ? "is-hit" : ""}`}>{j < found ? spelled(card, card.first + j) : "·"}</li>)}
+      </ol>
+    </div>
+  );
+}
+
+/** How far a wrong note is from the one searched for, as a shape: more chevrons further away. */
+function DistanceHint({ semitones, sized = true }: { semitones: number | null; sized?: boolean }) {
+  if (semitones === null) return <span className="ss-hint" aria-hidden="true" />;
+  const away = Math.abs(semitones);
+  const size = !sized ? 1 : away <= 2 ? 1 : away <= 4 ? 2 : away <= 6 ? 3 : 4;
+  const up = semitones > 0;
+  return (
+    <span className={`ss-hint is-${up ? "up" : semitones < 0 ? "down" : "same"} is-${size === 1 ? "near" : size === 2 ? "mid" : "far"}`} aria-label={semitones === 0 ? "another octave" : `${up ? "higher" : "lower"}${sized ? `, ${size === 1 ? "close" : size === 2 ? "a little further" : "far"}` : ""}`} role="img">
+      <svg viewBox="0 0 24 40" aria-hidden="true">
+        {Array.from({ length: semitones === 0 ? 1 : size }, (_, i) => {
+          const y = up ? 30 - i * 8 : 10 + i * 8;
+          return semitones === 0 ? <circle key={i} cx="12" cy="20" r="5" /> : <path key={i} d={up ? `M4 ${y + 4} L12 ${y - 4} L20 ${y + 4}` : `M4 ${y - 4} L12 ${y + 4} L20 ${y - 4}`} />;
+        })}
+      </svg>
+    </span>
+  );
+}
+
+/**
+ * Echo by ear: one dark bead per note of the call, lit as each is found. A wrong note shows how far
+ * and which way the note searched for lies, through shape and colour, never its name; the hints
+ * fade as the level rises. When the last note is found: the page, the neck and the path taken.
+ */
+function EchoStage({ card, session: s, sheet, labels }: { card: Card; session: SessionApi; sheet: LeadSheet; labels: LabelMode }) {
+  const level = useMemo(() => loadEcho().level, [card.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const n = card.last - card.first + 1;
+  const done = s.phase === "result" || s.search.done;
+  if (done) {
+    const targets = card.tl.targets.slice(card.first, card.last + 1).map((t) => t.midi);
+    let k = 0;
+    const path = s.search.path.map((midi) => {
+      const hit = k < targets.length && mod(midi) === mod(targets[k]);
+      if (hit) k++;
+      return { midi, hit };
+    });
+    return (
+      <div className="ss-echo is-revealed">
+        {path.length ? (
+          <ol className="ss-echo-path" aria-label="the path taken">
+            {path.map((step, i) => <li key={i} className={step.hit ? "is-hit" : "is-miss"}>{playedName(card.context[card.first] ?? null, step.midi)}</li>)}
+          </ol>
+        ) : null}
+        <LineStage card={card} session={s} sheet={sheet} labels={labels} />
+      </div>
+    );
+  }
+  const searching = s.phase === "pace";
+  const hint = searching && level < ECHO_LEVELS.length ? s.search.hint : null;
+  const wrong = s.search.tries.reduce((a, b) => a + b, 0);
+  return (
+    <div className="ss-echo">
+      <ol className="ss-echo-beads" aria-label={`${searching ? s.search.index : 0} of ${n} notes found`}>
+        {Array.from({ length: n }, (_, j) => (
+          <li key={j} className={searching && j < s.search.index ? "is-found" : searching && j === s.search.index ? "is-now" : ""}>
+            {searching && s.search.tries[j] ? <em>{s.search.tries[j]}</em> : null}
+          </li>
+        ))}
+      </ol>
+      <DistanceHint semitones={hint} sized={level <= 5} />
+      <p className="ss-echo-count" aria-live="polite">{wrong ? `${wrong} wrong` : ""}</p>
     </div>
   );
 }

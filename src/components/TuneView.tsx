@@ -29,6 +29,7 @@ import { Score } from "./Score";
 import { GoalChooser } from "./GoalChooser";
 import { PracticeBriefPanel } from "./PracticeBriefPanel";
 import { openPractice } from "./SongCoach";
+import { partDensity } from "../tunes/learn";
 import { CampfireView } from "./CampfireView";
 import { LibraryGrid } from "./LibraryGrid";
 import "../tunes/tunes.css";
@@ -147,6 +148,7 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
     }
   }, [entry, selectedStudyHub]);
   const sheet = parsed.sheet;
+  const density = useMemo(() => partDensity(sheet ?? { bars: [] }), [sheet]);
   const tl = useMemo(() => buildTimeline(sheet ?? { bars: [], comp: [] }), [sheet]);
   const songSections = useMemo(() => {
     if (!sheet || !tl.slots.length) return [];
@@ -387,7 +389,7 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
     if (!entry || busy || entry.partId === partId) return;
     setBusy(true);
     setLoadError(null);
-    const updated: TuneEntry = { ...entry, partId, voice: undefined, octaveShift: undefined };
+    const updated: TuneEntry = { ...entry, partId, voice: undefined, octaveShift: undefined, thinOk: undefined };
     const next = library.map((saved) => (saved.id === entry.id ? updated : saved));
     if (await saveLibrary(next)) {
       setLibrary(next);
@@ -395,6 +397,18 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
     } else {
       setLoadError("Could not save the selected part.");
     }
+    setBusy(false);
+  };
+
+  /** Keep a part with few notes: the player knows it is the one (it can then be learnt). */
+  const keepThinPart = async () => {
+    if (!entry || busy || entry.thinOk) return;
+    setBusy(true);
+    setLoadError(null);
+    const updated: TuneEntry = { ...entry, thinOk: true };
+    const next = library.map((saved) => (saved.id === entry.id ? updated : saved));
+    if (await saveLibrary(next)) setLibrary(next);
+    else setLoadError("Could not keep this part.");
     setBusy(false);
   };
 
@@ -917,6 +931,13 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
             setLooping(Boolean(phrase));
           }}><option value="">Whole piece</option>{customPassage ? <option value="custom" disabled>Selected passage</option> : null}{phrases.map((card) => <option key={card.id} value={`${card.from}:${card.to}`}>{card.where} · playing order {card.from + 1}–{card.to + 1}</option>)}</select></label> : null}
         </div> : null}
+        {entry && !entry.thinOk && density.thin ? (
+          <div className="tunes-thin" role="status">
+            <span>This part has few notes. Choose another part?</span>
+            <small>{density.notes} notes in {density.bars} bars · it stays out of learning until you keep it</small>
+            <button type="button" disabled={busy} onClick={() => void keepThinPart()}>Keep this part</button>
+          </div>
+        ) : null}
         {entry && sheet.source && sheet.source.parts.filter((part) => part.notes > 0).length > 1 ? (() => {
           const playableParts = sheet.source.parts.filter((part) => part.notes > 0);
           const shown = playableParts.slice(0, 6);

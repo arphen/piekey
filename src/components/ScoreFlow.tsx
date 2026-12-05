@@ -1,10 +1,10 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
-import { Accidental, BarlineType, Beam, Curve, Dot, Formatter, Renderer, Stave, StaveNote, StaveTie, Tuplet, VibratoBracket, Voice } from "vexflow";
+import { Accidental, BarlineType, Curve, Dot, Formatter, Renderer, Stave, StaveNote, StaveTie, Tuplet, VibratoBracket, Voice } from "vexflow";
 import type { Note } from "vexflow";
 import type { NoteResult, ReadingBar } from "../core/contract";
 import type { Flow } from "../tunes/flow";
 import { registerNoteBoxes, type NoteBox } from "../song/noteBoxes";
-import { drawChord } from "./Score";
+import { barBeams, drawChord } from "./Score";
 import "../song/score-flow.css";
 
 // The score as a river: the tune as it is played, on one line that flows right to left under a
@@ -146,6 +146,7 @@ function render(host: HTMLDivElement, flow: Flow, labels: readonly (string | nul
   const xAt = (j: number, rel: number) => base[j] + (rel / beatsOf[j]) * (base[j + 1] - base[j]);
 
   key = flow.exercise.keySignature;
+  let time = flow.exercise.timeSignature;
   const drawn: { sn: StaveNote; n: ReadingBar["notes"][number]; run: number; bar: number; ctx: typeof ctx }[] = [];
   const els: SVGElement[] = [];
   const boxes: NoteBox[] = [];
@@ -190,8 +191,9 @@ function render(host: HTMLDivElement, flow: Flow, labels: readonly (string | nul
       ctx.restore();
     }
 
+    if (bar.timeChange) time = bar.timeChange;
     const notes = bar.notes.map((m) => {
-      const sn = new StaveNote({ keys: [m.rest ? "b/4" : m.vexKey], duration: m.duration, type: m.rest ? "r" : undefined, auto_stem: !m.rest });
+      const sn = new StaveNote({ keys: [m.rest ? "b/4" : m.vexKey], duration: m.dotted ? `${m.duration}d` : m.duration, type: m.rest ? "r" : undefined, auto_stem: !m.rest });
       if (!m.rest && m.accidental) sn.addModifier(new Accidental(m.accidental), 0);
       if (m.dotted) Dot.buildAndAttach([sn], { all: true });
       return sn;
@@ -211,8 +213,9 @@ function render(host: HTMLDivElement, flow: Flow, labels: readonly (string | nul
         group = [];
       }
     });
-    const voice = new Voice({ num_beats: 4, beat_value: 4 }).setStrict(false).addTickables(notes);
-    const beams = Beam.generateBeams(notes, { maintain_stem_directions: false });
+    const [numBeats, beatValue] = (time ?? "4/4").split("/").map(Number);
+    const voice = new Voice({ num_beats: numBeats > 0 ? numBeats : 4, beat_value: beatValue > 0 ? beatValue : 4 }).setStrict(false).addTickables(notes);
+    const beams = barBeams(bar, notes, time);
     new Formatter().joinVoices([voice]).format([voice], Math.max(40, barline[j + 1] - stave.getNoteStartX() - 12));
     const barStart = bar.notes[0]?.startBeat ?? 0;
     const lone = bar.notes.length === 1 && bar.notes[0].rest;

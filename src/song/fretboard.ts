@@ -20,15 +20,26 @@ const PROMPTS = 8;
 
 const pick = <T,>(xs: T[], rand: () => number) => xs[Math.floor(rand() * xs.length) % xs.length];
 
-/** Notes of the scale on one string, frets 0..maxFret, in a new order, never the same twice running. */
-export function stringPrompts(pcs: number[], string: number, maxFret: number, name: (midi: number) => string, rand: () => number, n = PROMPTS): Prompt[] {
+/**
+ * Notes of the scale on one string, frets 0..maxFret, in a new order, never the same twice running.
+ * `weight` favours some (the notes the songs' melodies use there, the frets that are slow to find).
+ */
+export function stringPrompts(pcs: number[], string: number, maxFret: number, name: (midi: number) => string, rand: () => number, n = PROMPTS, weight?: (midi: number) => number): Prompt[] {
   const open = OPEN_MIDI[string];
   const pool = scaleNotes(pcs, open, open + maxFret);
   if (pool.length < 3) return [];
+  const weights = pool.map((m) => Math.max(0.1, weight?.(m) ?? 1));
+  const total = weights.reduce((a, b) => a + b, 0);
+  const draw = () => {
+    if (!weight) return pick(pool, rand);
+    let r = rand() * total;
+    for (let i = 0; i < pool.length; i++) if ((r -= weights[i]) <= 0) return pool[i];
+    return pool[pool.length - 1];
+  };
   const out: Prompt[] = [];
   let last = -1;
   for (let k = 0; out.length < n && k < n * 8; k++) {
-    const m = pick(pool, rand);
+    const m = draw();
     if (m === last) continue;
     last = m;
     out.push({ midi: m, text: name(m), sub: `on the ${STRING_NAMES[string]} string`, show: null });

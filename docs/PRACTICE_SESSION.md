@@ -8,14 +8,14 @@ does not tell them what to do.
 
 | Gesture | Where | Does |
 | --- | --- | --- |
-| A note held ~0.4 s (shown on screen next to what it works) | exercises | hear it again · your pace · in time · previous exercise (when past the first) · next exercise |
+| A note held ~0.4 s (shown on screen next to what it works) | exercises | hear it again · your pace · in time · contextual action (stay / push / keep at it) · previous exercise (when past the first) · next exercise |
 | The same, by note name in any octave | before and after a session | carry on · free play · settings · other tune · shuffle |
 | D♯5 (high e, fret 11) struck three times quickly, or held 1.3 s, released into quiet, then held again 0.6 s | exercises, free play, instruments | the six-string menu (tempo, click, tuner, sound output, …) |
 | A free note tapped twice | exercises, open drawer | gear, calibration, the drawer's switches |
-| F (any octave) held | ready screen | session length: 10 / 25 / 45 minutes |
+| F (any octave) held | ready screen | curriculum scope (`everything selected → short on time → just technique`), or session length (`10 / 25 / 45 min`) in focused modes |
 | The shown note held, while "Heard … · Keep as shape" is up | scale runs | keep the pass just played as a shape of its own and switch to it |
 
-Note keys (`song/notekeys.ts`) have home notes outside what exercises play (E5; F2, F♯2, G2, G♯2). A
+Note keys (`song/notekeys.ts`) have home notes outside what exercises play (E5 hear, F5 contextual `act`, F2 pace, F♯2 prev, G2 time, G♯2 next). `Next` stays dedicated and unconditional so leaving an exercise never misfires; contextual prompts (stay on a phrase, start a push, keep at it) use `act` (F5). A
 card that sounds a key's home note, itself or through its band, gets the nearest free note
 instead. Allocation reserves every octave of what the player plays: chord tones, improvisation
 choices and, unless the card is exact, melody notes. A note asked for on the neck is searched
@@ -63,7 +63,9 @@ closing one only releases a pause it owns.
 
 ## The session's shape
 
-The ready screen plans a session of the chosen length (`song/planner.ts`): a key- and position-anchored warm-up (preferring the active tune's home scale/arpeggio in the chosen fret window rather than unrelated remote-key foundations), then a bounded focus (at most 3 cards), review, a mid-session in-key pattern-breaker / reset card (reading, arpeggio, or home scale) so heavy melody work gets a fresh reset, and a melody/music block that graduates toward longer passages (joins, sections, whole tune) as chunks gain speed and confidence. A new tune opens directly on Bar 1 (its opening phrase), while **Hear the tune** remains an optional one-click listen on Ready. Clicking any previewed exercise on Ready starts the full planned session from that card, and a lightweight neck-region pill lets the player target a fret window (e.g. frets 5–8 or 10–13) without policing fingerings. Quick tuning on Ready is a single-pass, non-blocking helper: open strings check tuning while a 3-note fretted phrase or **Begin session** starts right away. The focus is the mistake the player's history shows most (`song/profile.ts`), kept for up to ten days and dropped once it has halved; without one, the last run-through's short bars or a skill left alone for a week. The focus is always a part: the whole tune and the run-through show every mistake most, being the longest, but they stay music and never become the focus. It is named as one fact ("Leaps · 41 % missed"), never as advice. Struggling lately eases new cards down gently (to 1 under 55% clean, half under 70%) instead of freezing progression; cruising above 85% brings two more.
+In full curriculum mode (`focus === "all"`), Ready plans the whole selected curriculum (`song/planner.ts` `planCurriculum`): every selected song (excluding unconfirmed thin parts flagged by `partDensity` until confirmed in Library), every selected foundation family (one least-seen variant per family so spider permutations rotate), every selected standalone scale and every recorded custom exercise gets played, and session length follows from what is selected rather than a fixed minute cap. Holding `F` on Ready cycles **Session · everything selected → Session · short on time** (each item briefly) **→ Session · just technique**. Unplayed items left when a session ends early are persisted to `guitar-carry-v1` (`song/carry.ts`, synced across devices) and placed first next time.
+
+Each song still being learned is worked at its frontier (2-bar units, merging units under 5 notes with a neighbour; existing progress on older 2–4 bar chunks is migrated by `seedUnits` in `song/leitner.ts`): retrieve the recent phrase, learn the next unit, then join/section/memory as they open. When a phrase clears early in a session, the plan grows mid-session with the next frontier unit (up to 4 per tune). Side work (ear, reading, fretboard, harmony, technique, scales) takes 30–50% of the session and serves the session's songs where possible, placing a physical grind (spider or scale) in the slot right after a heavy learning block. Focused modes (`changes`, `scales`, `reading`, `ear`, `technique`) still use `planBlocks` with 10 / 25 / 45-minute budgets: key- and position-anchored warm-up, bounded focus (at most 3 cards), review, mid-session pattern-breaker reset, and music. A new tune opens directly on Bar 1 (its opening phrase), while **Hear the tune** remains an optional one-click listen on Ready. Clicking any previewed exercise on Ready starts the planned session from that card, and a lightweight neck-region pill lets the player target a fret window (e.g. frets 5–8 or 10–13) without policing fingerings. Quick tuning on Ready is a single-pass, non-blocking helper: open strings check tuning while a 3-note fretted phrase or **Begin session** starts right away. The focus is the mistake the player's history shows most (`song/profile.ts`), kept for up to ten days and dropped once it has halved; without one, the last run-through's short bars or a skill left alone for a week. The focus is always a part: the whole tune and the run-through show every mistake most, being the longest, but they stay music and never become the focus. It is named as one fact ("Leaps · 41 % missed"), never as advice.
 
 The opening three exercises are visible before starting. Input status and connection/reconnect
 actions sit beside the held-note start gesture; the option notes are shown separately. During a
@@ -103,7 +105,7 @@ kept; × or simply playing on leaves it.
 
 ## One exercise
 
-`intro → (listen) → (your pace) → in time → result`, by itself (`song/useSession.ts`). Transitions are snappy (`intro` 0.8 s / 1.4 s new, guitar-woken after a 280 ms ringout guard), while real `result` outcomes stay on screen until the player clicks Continue, presses Space/Enter, or holds the `Next` note key after a 1.5 s settle guard (stray trailing notes never dismiss results; explicit skips still advance in 0.5 s). Once the music has been heard, just now or on an earlier visit, it goes straight to in time; your pace comes first only for music never heard, new-every-time cards and a part taken out, asks for **one** clean take before handing off to the band, and stays one note key away. Asking for in time while a pass is already playing changes nothing: the pass carries on.
+`intro → (listen) → in time (own pace on fallback) → result`, driven by the pure visit engine (`song/visit.ts`) wired into `song/useSession.ts`. Transitions are snappy (`intro` 0.8 s / 1.4 s new, guitar-woken after a 280 ms ringout guard), while real `result` outcomes stay on screen until the player clicks Continue, presses Space/Enter, or holds the `Next` note key after a 1.5 s settle guard (stray trailing notes never dismiss results; explicit skips still advance in 0.5 s). New melody phrases enter straight into slow time with the band at **♩40** (own pace is a fallback rather than a gate, reached automatically after two mostly-wrong passes or anytime via its note key). Asking for in time while a pass is already playing changes nothing: the pass carries on.
 
 - **Your pace.** The cursor waits for each note. Going back is followed, not punished. A take
   starts on a fresh attack, so a string still ringing is not its first note. A take is clean when
@@ -112,32 +114,41 @@ kept; × or simply playing on leaves it.
   out short in two takes running (by itself, or with a slip in the bar beside it each time), that
   part is taken out straight away (`song/spot.ts`): there is no band to keep going. A take begun
   part-way, after going back to the hard part, counts for the bars it played.
-- **In time (Warm-in → Climb → Free ride).** Returning tempo-building cards warm in ~8% below the
-  player's `bestCleanBpm` (with a compact `best ♩N` marker on the tempo cluster) instead of
-  cold-starting at peak; if the player came in from own-pace with a steady tempo of their own, the
-  click starts ~12% under it. **First-run grace (settle-in pass):** on Pass 1 of a timed
-  exercise (outside a run-through or hidden memory review), a clean pass earns immediate credit,
-  while a rough first pass is forgiven as a warm-in (shown as a hollow settle bar, without counting
-  as missed, slowing tempo, extracting a spot or skewing profile evidence) and wakes the adaptive
-  shadow melody right where notes stumbled. For new/low-box melody and harmony cards (never fresh
-  sight-reading Pass 1 or memory), the shadow starts softly blended in (~36%) and dissolves as
-  soon as notes land. Clean passes smoothly lift tempo (+4 bpm, or +8 when well below target, up to
-  6 climbs) **without kicking the player out**: once a clean pass is banked at or above target, the
-  exercise enters **Free ride** so the player can keep grooving and pushing their personal best.
-  Stopping playing (1 silent pass after banking), pressing/holding **Bank & next**, or missing twice
-  in Free ride automatically banks the visit's highest clean BPM as `clean` (zero downside to pushing
-  faster), and early stumbles never block earning `clean` once recovered. A repeated tough bar never
-  abruptly cuts the band mid-groove: it surfaces a quiet non-yanking **Drill alone** pill while the
-  groove stays alive and tempo eases gently (-4 bpm after two scored misses). Two scored short passes
-  lower tempo a step (4 bpm); the first time the visit target stays put so clean passes earn the way
-  back, and after that it eases down too. Right notes with unsteady timing are distinguished visually
-  in amber/yellowing (`pulse unsteady`, amber pass bar) rather than misleading green; missed notes
-  accent in ochre/rust decay. Right notes with too few attacks caught to time them hold the tempo
-  without counting as short; three such passes end the exercise as ok. In a tune (melody cards) right
-  notes whose time is not yet even do the same. Two passes of mostly wrong notes send the band away
-  until a take at the player's own pace is clean again. The Result overlay reports the concrete unit
-  delta (tempo climb, new/matched best, newly unlocked exercises). The tempo moves while the band plays. The first note may come early, the last may land
-  late, and a finished pass keeps its colours for a moment.
+- **In time (Orientation → Gap-rule climb → Cleared / Push).**
+  - **Orientation & no fail count.** The first three passes of every visit (and two after a pause)
+    are free orientation: rough or missed passes count for nothing, while a clean one still counts.
+    Noodling passes (under 15% resemblance) are ignored rather than scored. Missing **never** ends
+    an exercise; there is no fail count. The player leaves whenever they want via `Next` or mouse.
+  - **Gap-rule tempo.** New phrases start at **♩40**; returning cards warm in under their ceiling
+    (the card's best clean tempo, today's best, or a passage's weakest-bar ceiling from `song/bars.ts`).
+    A clean pass closes ~40% of the gap to the ceiling; a pass with minor errors (10–15% off)
+    closes ~20% (single steps capped at `min(24 bpm, bpm × 0.35)`). Above the ceiling, each clean
+    pass adds +2 bpm with no hard climb cap while progress continues. A rough pass holds; falling
+    apart twice steps down ~8%; mostly wrong twice drops back to own pace (even during orientation).
+    Engine-decided tempo changes are announced ahead as `"next ♩N"` and land cleanly where the loop
+    comes round (`usePlayback` `tempoOnLoop`); manual −/+ steps still apply immediately.
+  - **Learning vs. grinding.** A brand-new phrase (*learning*) concludes for today once it lands
+    two clean passes at ~70% of the song's tempo (or at song tempo when ≤ ♩72); holding the
+    contextual `act` key (**Stay**) keeps working on it. Known melodies, scales and technique
+    (*grinding*) are open-ended: once the day's target is reached the room shifts to its `cleared`
+    stage without interrupting the music, and a long fight without progress (6+ scored passes and
+    ≥100 s) gently suggests `"Steady at ♩N today. Move on?"` with a preview of the next exercise
+    instead of ending in failure.
+  - **Push above tempo.** Once the player is steady, the app offers a 30-second **push** at +10%
+    above their stable tempo (taken via `act` or button). Passes during the push never count as
+    misses or bests; after 30 s the tempo drops back to exactly where it was, with distinct
+    `push-start` / `push-return` atmosphere moments so the return feels effortless.
+  - **Bar-by-bar mastery & breakdown (`song/bars.ts`).** Every bar of every song tracks its recent
+    note landing share, trusted timing share and fastest held tempo (`Store.bars`, synced). When
+    one bar of a short unit keeps failing while the others hold, that bar is taken out alone with
+    the band (`Spot.band`), climbed with the same gap rule, and rejoined at 95% of where the unit
+    was. The next visit checks the full 2-bar unit first and only splits out a previously weak bar
+    if it is still weak. Longer passages continue to offer a non-yanking **Drill alone** pill.
+  - Right notes with unsteady timing are distinguished visually in amber/yellowing (`pulse unsteady`,
+    amber pass bar) rather than misleading green; missed notes accent in ochre/rust decay.
+    The Result overlay reports the concrete unit delta (tempo climb, new/matched best, newly
+    unlocked exercises). The first note may come early, the last may land late, and a finished pass
+    keeps its colours for a moment.
   Untied repeated notes need separate attacks; ties remain a single target. Scale, melody and
   comping passes must also establish steady timing before the tempo rises. A bounded constant
   early/late alignment is separate from unevenness or accumulating drift; distinct attacks for at
@@ -147,8 +158,9 @@ kept; × or simply playing on leaves it.
   line), so noisy short phrases are not failed by chance. Alignment does not earn a larger increase. Held
   voicings and improvisation keep their own acceptance rules.
 - **The beat.** Hearing the passage and playing it in time both carry a pulse when no click is
-  asked for: a soft kick and hat on every beat, with a quiet eighth between beats slower than
-  84 bpm, so rests are heard as time. In a gap only a soft hat stays. When a phrase enters after
+  asked for: a soft kick and hat on every beat, subdividing at slow tempos down to the phrase's
+  smallest note value (`phraseGrid` in `usePlayback`, down to soft 16ths under 16th-note phrases),
+  so rests and subdivisions are heard as time. In a gap only a soft hat stays. When a phrase enters after
   an 8th-, 16th- or triplet rest (for example an 8th or 16th rest on beat 1), the lead-in beats of
   the count-in and loop wrap and the opening rest itself subdivide at that grid, and the beat rail
   notes the entry beat.
@@ -290,9 +302,15 @@ never influences scoring, tempo, scheduling, evidence, boxes or goals.
 - **Rhythm on one note.** Select a phrase in Songs, then choose this exercise. Its existing note
   durations, rests, ties and order become a single comfortable pitch. The next card returns to the
   same phrase in context. This is pitched-attack timing, not muted-strum or expressive-rhythm grading.
-- **Echo.** Seeded calls include duration variation, rests and repeated notes at higher tiers. The
-  response remains at the player's own pace. A goal's BPM names the call tempo; success never
-  claims the response was performed at that BPM.
+- **Echo by ear (`follow/search.ts`, `song/echoStats.ts`, `EchoStage`).** Pitch-only searching
+  with nothing revealed until the last note is found: one bead per note lights as found, and a
+  wrong pitch shows directional/distance cues (higher/lower and roughly how far) without ever
+  naming the note. Searching is counted rather than punished (wrong tries and ms per note),
+  first-note accuracy and per-interval accuracy are tracked in `guitar-echo-v1`, and call
+  difficulty adapts across 8 levels (starting at 4 notes, level 3; 2-note `ear:int` cards appear
+  only when a specific weak interval emerges). Short ~3-note song fragments (`ear:tune:*`) stand as
+  their own cards with no prerequisites. A goal's BPM names the call tempo; success never claims
+  the response was performed at that BPM.
 - **Memory.** Existing section memory cards start with the page, move to the first note of each
   bar, then hide the notes. Each automatic fade follows a complete steady pass at the visit's
   target and starts a fresh pass/count-in. Chord symbols remain; pitch-revealing labels, links,
@@ -305,22 +323,35 @@ never influences scoring, tempo, scheduling, evidence, boxes or goals.
   bass. Every hit must be struck again.
 - **Improvising.** Any notes over a section; the chord's notes are lit, a chord tone on one and
   three lands. Nothing is written, so there is no support melody and no part is taken out.
-- **Fretboard.** A note name (and string), or a note shown and its 3rd asked for, or a chord's 3rd or
-  7th; answered by playing, timed. A note on a given string counts in any octave (fret 1 or 13 is
-  the same answer, and a low acoustic string is often heard an octave up); a 3rd must be above. Clean means right and quick enough for the box.
+- **Fretboard / Notes on a string (`follow/search.ts`, `song/neckStats.ts`, `StringStage`).**
+  Notes-on-a-string prompts appear on the staff (with note name shown while new and fading with
+  box) over the highlighted string, using the search follower with directional/distance hints and
+  no "went back" jump detection. Each found fret lights on the string map and stays lit through the
+  set; per-fret find times and wrong tries persist in `guitar-neck-v1`, weighting slow frets and
+  melody-used pitches to return more often. Acceptance requires the exact sounding pitch, plus an
+  octave up only on the low E and A strings (with 3 stable frames and previous-note overtone
+  guard; `localStorage["guitar-debug-neck"] = "1"` logs low-string detections). Accepting +12 on
+  E/A means an octave-higher pitch on an upper string also matches, so physical string verification
+  is not claimed on E/A. Thirds and chord-tone prompts keep their existing drill rules.
 
 ## The curriculum
 
 Exercises live in a five-box card box per tune (`song/leitner.ts`). On top of that:
 
 - **Melody by parts & 3-stage song arc** (`tunes/learn.ts`, `song/deck.ts`). Melodies are sliced
-  into natural 2–4 bar musical phrases (respecting rests, sustained cadences and section marks
-  instead of rigid 2-bar cuts), joined across seams, then played per section in time, from memory,
-  and whole. Stage 2 anchors each section's arpeggios, guide tones, voicings, comping, reading lines
-  and chord-backed section echoes (`ear:tune:*`) directly to that section's melody. Stage 3 unlocks
-  concrete improvisation proposals (`improv` and `improv-motif`) directly from knowing the section's
-  melody, branching into chord-tone landing, motif call-and-response and enclosures over the tune's
-  own changes.
+  into 2-bar units (merging units under 5 notes with a neighbour up to 4 bars, and skipping
+  near-empty sections under 6 notes), joined across seams, then played per section in time, from
+  memory, and whole. Imported parts that are sparse, mostly rests, or silent for long stretches are
+  flagged by `partDensity` in the Library ("This part has few notes. Choose another part?") and
+  kept out of the session plan until the player clicks **Keep this part** (`TuneEntry.thinOk`).
+  Stage 2 anchors each section's arpeggios, guide tones, voicings, comping and reading lines
+  (drawing from the session's songs first, then `KNOWN` and the public-domain classical `MOTIFS`
+  library in `song/reading.ts`). Stage 3 unlocks improvisation proposals (`improv` and
+  `improv-motif`) from knowing the section's melody.
+- **Technique & spider family** (`song/technique.ts`). Curriculum `foundationIds` is the switch:
+  only selected foundations appear in sessions (a technique-only focus plays all when none are
+  chosen). Spider permutations share one family (`familyBest` / `familyStartBpm` starting new
+  variants at ~80% of the family's best tempo) and rotate by least-practised variant.
 - **Decay-to-bloom visual accents** (`PracticeAtmosphere`, `AbyssalWater`, `src/pool/`). Strictly
   decorative: luminous emerald/teal bloom accompanies locked-in groove and tempo climbs, while
   yellowing amber signals timing drift and muted ochre/rust/umber decay tints the water and algae
@@ -361,9 +392,11 @@ exactly that scale and pattern, the menu offers it.
 
 ## Storage
 
-`guitar-song-deck:<tune>` (box, history of attempts, sessions, settings, title and key),
-`guitar-skills` (shared scale boxes and credit), `guitar-freeplay`, `guitar-output`,
-`guitar-input`, `guitar-calibration`. Keep these keys stable.
+`guitar-song-deck:<tune>` (box, `bars` bar-by-bar mastery, history of attempts, sessions, settings,
+title and key), `guitar-skills` (shared scale, foundation and custom boxes and credit),
+`guitar-carry-v1` (missed-item carry-over queue), `guitar-echo-v1` (adaptive echo level, first-note
+and per-interval tallies), `guitar-neck-v1` (per-fret find times and wrong tries), `guitar-freeplay`,
+`guitar-output`, `guitar-input`, `guitar-calibration`. Keep these keys stable.
 
 Save failures remain visible. Failed progress writes stay in memory for retry and are included
 in a backup exported from Song. Do not close the page before saving or exporting that progress.

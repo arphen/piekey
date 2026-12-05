@@ -7,7 +7,7 @@ import { loadStore, loadStores, saveStore, saveStores } from "../song/leitner";
 import { tunePath } from "../overview/progress";
 import { cardTrend } from "../song/stats";
 import { seeded } from "../song/rand";
-import { freshLine, KNOWN, knownLine, knownNotes, vary } from "../song/reading";
+import { freshLine, KNOWN, knownLine, knownNotes, READING_LIBRARY, vary } from "../song/reading";
 import { createTrouble, spotCard } from "../song/spot";
 import type { LeadSheet } from "../tunes/musicxml";
 import { buildTimeline } from "../tunes/order";
@@ -61,8 +61,9 @@ describe("a part of a long piece that keeps going wrong", () => {
 });
 
 describe("reading that cannot be memorised", () => {
-  it("writes every known tune in whole bars", () => {
-    for (const tune of KNOWN)
+  it("writes every known tune and classical motif in whole bars", () => {
+    expect(READING_LIBRARY.length).toBeGreaterThan(KNOWN.length);
+    for (const tune of READING_LIBRARY)
       for (const bar of tune.bars) expect([tune.title, knownNotes({ ...tune, bars: [bar] }).reduce((n, [, beats]) => n + beats, 0)]).toEqual([tune.title, 4]);
     const w = windowAt(5);
     const line = knownLine(KNOWN[0], 0, w);

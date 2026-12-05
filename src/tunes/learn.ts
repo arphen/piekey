@@ -5,7 +5,8 @@ import type { Timeline } from "./order";
 
 // A plan for learning a tune a little at a time, the way it sticks:
 //   hear: the whole tune once (available on demand, not forced as Card 1)
-//   new chunk (2–4 bars, cut at natural phrase boundaries): listen → read it slowly → play it in time
+//   new chunk (2 bars; a unit too thin to be worth a card merges with its neighbour): listen →
+//     slow in time with the band → the player's own pace only when it is needed
 //   join: the new chunk with the one before, so the seams hold
 //   section: the whole section in time, then from memory (notes hidden, chords showing)
 //   a chunk that repeats earlier music is a quick review; the whole tune closes the plan.
@@ -26,41 +27,11 @@ export interface Step {
   pass: number; // share of notes in time to pass, 0..1
 }
 
-const MIN_CHUNK = 2;
-const MAX_CHUNK = 4;
+const CHUNK = 2; // bars in a new unit: four is too much to start with, one too little
+const MAX_CHUNK = 4; // a thin unit merged with its neighbour may grow to this
+export const MIN_UNIT_NOTES = 5; // a unit with fewer notes than this is not worth a card of its own
+const MIN_SECTION_NOTES = 6; // nor a section with fewer than this
 const PASS: Record<StepKind, number> = { hear: 0, new: 0.9, review: 0.9, join: 0.85, section: 0.85, memory: 0.8, tune: 0.85 };
-
-/** True when a musical phrase naturally breathes between `prevBar` and `nextBar`. */
-function isPhraseBoundary(sheet: LeadSheet, prevBarIdx: number, nextBarIdx: number): boolean {
-  const prevBar = sheet.bars[prevBarIdx];
-  const nextBar = sheet.bars[nextBarIdx];
-  if (!prevBar || !nextBar) return false;
-  // 1. Previous bar ends with a rest >= 1 beat (or has no notes).
-  let trailingRest = 0;
-  for (let k = prevBar.notes.length - 1; k >= 0; k--) {
-    if (!prevBar.notes[k].rest) break;
-    trailingRest += prevBar.notes[k].durationBeats;
-  }
-  if (trailingRest >= 1 - 1e-6 || prevBar.notes.length === 0) return true;
-  // 2. Previous bar ends on a long sustained note >= 2 beats (not tied across the barline).
-  const lastNote = prevBar.notes[prevBar.notes.length - 1];
-  if (lastNote && !lastNote.rest && !lastNote.tieToNext) {
-    let sustained = lastNote.durationBeats;
-    for (let k = prevBar.notes.length - 2; k >= 0; k--) {
-      const n = prevBar.notes[k];
-      if (!n.rest && n.tieToNext && n.midi === lastNote.midi) sustained += n.durationBeats;
-      else break;
-    }
-    if (sustained >= 2 - 1e-6) return true;
-  }
-  // 3. Next bar starts with a rest >= 1 beat.
-  let leadingRest = 0;
-  for (let k = 0; k < nextBar.notes.length; k++) {
-    if (!nextBar.notes[k].rest) break;
-    leadingRest += nextBar.notes[k].durationBeats;
-  }
-  return leadingRest >= 1 - 1e-6;
-}
 
 export function buildPlan(sheet: LeadSheet, tl: Timeline): Step[] {
   const label = (bar: number) => sheet.barNumbers[bar] ?? String(bar + 1);
@@ -85,8 +56,7 @@ export function buildPlan(sheet: LeadSheet, tl: Timeline): Step[] {
   };
   const startsPart = (slot: number) => (marked ? Boolean(sheet.bars[tl.slots[slot].bar].section) : found.length > 1 && found.some((s) => s.from === slot));
 
-  // chunks: consecutive slots of bars not met before, cut at natural phrase boundaries (2–4 bars)
-  // and at section marks so musical phrases are not amputated mid-thought.
+  // chunks: consecutive slots of bars not met before, in 2-bar units, cut at section marks
   const chunks: { from: number; to: number }[] = [];
   const seen = new Set<number>();
   let cur: number[] = [];
@@ -98,9 +68,7 @@ export function buildPlan(sheet: LeadSheet, tl: Timeline): Step[] {
     if (seen.has(slot.bar)) return flush();
     const last = cur[cur.length - 1];
     if (cur.length) {
-      const hardBreak = cur.length >= MAX_CHUNK || startsPart(si) || last !== si - 1;
-      const phraseBreak = cur.length >= MIN_CHUNK && isPhraseBoundary(sheet, tl.slots[last].bar, slot.bar);
-      if (hardBreak || phraseBreak) flush();
+      if (cur.length >= CHUNK || startsPart(si) || last !== si - 1) flush();
     }
     cur.push(si);
     seen.add(slot.bar);
@@ -117,15 +85,26 @@ export function buildPlan(sheet: LeadSheet, tl: Timeline): Step[] {
     if (next && next.from === c.to + 1 && next.to - next.from + 1 < MAX_CHUNK && (!intoSection || pickup)) {
       next.from = c.from;
       chunks.splice(i--, 1);
-    } else if (prev && prev.to === c.from - 1 && !startsPart(c.from)) {
-      if (prev.to - prev.from + 1 < MAX_CHUNK) {
-        prev.to = c.to;
-        chunks.splice(i--, 1);
-      } else if (prev.to - prev.from + 1 >= MAX_CHUNK) {
-        // Rebalance a 4+1 section tail into 3+2 so no lone orphan bar remains.
-        prev.to -= 1;
-        c.from -= 1;
-      }
+    } else if (prev && prev.to === c.from - 1 && !startsPart(c.from) && prev.to - prev.from + 1 < MAX_CHUNK) {
+      prev.to = c.to;
+      chunks.splice(i--, 1);
+    }
+  }
+  // a unit with too few notes to be worth a card (a held note and a rest) merges with a neighbour
+  // in the same part, played back to back; the merged unit stays within four bars
+  const notesIn = (c: { from: number; to: number }) => tl.targets.filter((x) => x.slot >= c.from && x.slot <= c.to).length;
+  for (let i = 0; i < chunks.length; i++) {
+    const c = chunks[i];
+    if (notesIn(c) >= MIN_UNIT_NOTES) continue;
+    const size = (x: { from: number; to: number }) => x.to - x.from + 1;
+    const next = chunks[i + 1];
+    const prev = chunks[i - 1];
+    if (next && next.from === c.to + 1 && !startsPart(next.from) && size(c) + size(next) <= MAX_CHUNK) {
+      next.from = c.from;
+      chunks.splice(i--, 1);
+    } else if (prev && prev.to === c.from - 1 && !startsPart(c.from) && size(prev) + size(c) <= MAX_CHUNK) {
+      prev.to = c.to;
+      chunks.splice(i--, 1);
     }
   }
 
@@ -158,15 +137,17 @@ export function buildPlan(sheet: LeadSheet, tl: Timeline): Step[] {
       }
       learned.set(sig, span(c.from, c.to));
       anyNew = true;
-      steps.push({ kind: "new", ...c, section, title: `Learn ${span(c.from, c.to)}`, detail: "New: heard once, read at your own pace, then in time.", listen: true, read: true, pass: PASS.new });
+      steps.push({ kind: "new", ...c, section, title: `Learn ${span(c.from, c.to)}`, detail: "New: heard once, then slow in time with the band; your own pace when it is needed.", listen: true, read: false, pass: PASS.new });
       if (prevNew && prevNew.to + 1 === c.from)
         steps.push({ kind: "join", from: prevNew.from, to: c.to, section, title: `Join ${span(prevNew.from, c.to)}`, detail: "The last two chunks back to back, so the seam holds.", listen: false, read: false, pass: PASS.join });
       prevNew = c;
     }
     const from = Math.min(...group.map((c) => c.from));
     const to = Math.max(...group.map((c) => c.to));
-    // a found part that only repeats music already learned is reviewed chunk by chunk, not again whole
-    if (anyNew || (marked && group.length > 1)) {
+    // a found part that only repeats music already learned is reviewed chunk by chunk, not again
+    // whole; a section with very few notes gets no card of its own (its units cover it)
+    const sectionNotes = tl.targets.filter((x) => x.slot >= from && x.slot <= to).length;
+    if ((anyNew || (marked && group.length > 1)) && sectionNotes >= MIN_SECTION_NOTES) {
       steps.push({ kind: "section", from, to, section, title: `${section} in time`, detail: `The whole of ${section}, repeats and endings included.`, listen: true, read: false, pass: PASS.section });
       if (anyNew)
         steps.push({ kind: "memory", from, to, section, title: `${section} from memory`, detail: "Page, bar-start landmarks, then hidden notes. Chords remain; the page can return at any time.", listen: false, read: false, pass: PASS.memory });
@@ -264,4 +245,43 @@ export function chordLandings(sheet: LeadSheet, tl: Timeline, step: Pick<Step, "
     if (out.length >= 8) break;
   }
   return out;
+}
+
+// ---------- is this part a melody? ----------
+
+export interface PartDensity {
+  notes: number;
+  bars: number;
+  perBar: number; // notes per bar
+  restShare: number; // share of the part's beats that are rests
+  longestGap: number; // bars in a row without a note
+  thin: boolean; // mostly rests, sparse, or silent for long stretches: probably not the melody
+}
+
+/**
+ * Whether an imported part looks like a melody worth learning. A part that is mostly rests, very
+ * sparse, or silent for long stretches is flagged in the Library and kept out of learning until
+ * the player confirms it (docs/SESSION_CONTENT_PLAN.md §4.11).
+ */
+export function partDensity(sheet: Pick<LeadSheet, "bars">): PartDensity {
+  let notes = 0;
+  let beats = 0;
+  let rests = 0;
+  let gap = 0;
+  let longestGap = 0;
+  for (const bar of sheet.bars) {
+    const sounding = bar.notes.filter((n) => !n.rest).length;
+    notes += sounding;
+    for (const n of bar.notes) {
+      beats += n.durationBeats;
+      if (n.rest) rests += n.durationBeats;
+    }
+    gap = sounding ? 0 : gap + 1;
+    longestGap = Math.max(longestGap, gap);
+  }
+  const bars = sheet.bars.length;
+  const perBar = bars ? notes / bars : 0;
+  const restShare = beats > 0 ? rests / beats : 1;
+  const thin = bars > 0 && (perBar < 1.5 || restShare >= 0.6 || (bars >= 8 && longestGap >= Math.max(4, Math.round(bars * 0.25))));
+  return { notes, bars, perBar: Math.round(perBar * 100) / 100, restShare: Math.round(restShare * 100) / 100, longestGap, thin };
 }

@@ -141,6 +141,17 @@ describe("MusicXML interpreted for practice", () => {
     expect(sheet.bars[0].beats).toBe(4);
     expect(sheet.bars[0].notes.map((n) => [n.rest, n.startBeat, n.durationBeats])).toEqual([[false, 0, 1], [true, 1, 2], [false, 3, 1]]);
     expect(buildTimeline(sheet).targets.map((target) => target.t)).toEqual([0, 3, 6]);
+
+    // Odd silence gaps (e.g. 2.5 beats between two 8ths) split cleanly into exact standard rests
+    const div2 = '<attributes><divisions>2</divisions><key><fifths>0</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>';
+    const eighth = (step: string) => `<note><pitch><step>${step}</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type></note>`;
+    const sparse = parseMusicXml(score(`<measure number="1">${div2}${eighth("C")}<forward><duration>6</duration></forward>${eighth("G")}</measure>`));
+    expect(sparse.bars[0].notes.map((n) => [n.rest, n.duration, n.durationBeats])).toEqual([
+      [false, "8", 0.5],
+      [true, "h", 2],
+      [true, "q", 1],
+      [false, "8", 0.5],
+    ]);
   });
 
   it("tracks the document cursor through other voices and backup movements", () => {

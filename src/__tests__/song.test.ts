@@ -10,7 +10,7 @@ import { analyze, makeScale, parseChord } from "../song/harmony";
 import { applyResult, planSession, type Store } from "../song/leitner";
 import { seeded } from "../song/rand";
 import { isolateRhythm, rhythmSheet } from "../song/rhythm";
-import { entrySubdivision } from "../tunes/usePlayback";
+import { entrySubdivision, phraseGrid } from "../tunes/usePlayback";
 import { parsePassageId, passageId, passageLabel, passageOccurrences, passageTimeline } from "../tunes/passage";
 
 const note = (midi: number, startBeat: number): ReadingNote => ({
@@ -195,6 +195,12 @@ describe("the card box", () => {
     expect(entrySubdivision(0.75)).toBe(4);
     expect(entrySubdivision(1 / 3)).toBe(3);
   });
+
+  it("fills slow beats down to the phrase's own grid: 8ths by default, triplets, or 16ths", () => {
+    expect(phraseGrid([{ t: 4, dur: 1 }, { t: 5, dur: 0.5 }, { t: 5.5, dur: 0.5 }], 4)).toBe(2);
+    expect(phraseGrid([{ t: 0, dur: 1 / 3 }, { t: 1 / 3, dur: 1 / 3 }, { t: 2 / 3, dur: 1 / 3 }], 0)).toBe(3);
+    expect(phraseGrid([{ t: 8, dur: 0.75 }, { t: 8.75, dur: 0.25 }], 8)).toBe(4);
+  });
 });
 
 describe("the selected phrase's rhythm", () => {
@@ -298,11 +304,7 @@ describe("phrase-aware melody chunking & 3-stage anchored song curriculum", () =
     fret: 0,
   });
 
-  it("cuts chunks at 2–3 bars on rests or sustained notes and extends up to 4 bars without boundaries", () => {
-    // 8 bars in section A:
-    // Bars 0–1 end with a 2-beat sustained note on bar 1 -> natural 2-bar phrase [0..1]
-    // Bars 2–4 have a leading 1-beat rest on bar 5 -> natural 3-bar phrase [2..4]
-    // Bars 5–7 are remaining 3 bars -> [5..7]
+  it("cuts new material into 2-bar units, merges a unit too thin for a card, and gives a thin section none", () => {
     const makeBar = (i: number, notes: ReadingNote[], section?: string): ReadingBar => ({
       barIndex: i,
       chordSymbols: [i % 2 === 0 ? "Am" : "Dm7"],
@@ -313,10 +315,9 @@ describe("phrase-aware melody chunking & 3-stage anchored song curriculum", () =
     });
     const qBar = (i: number, baseMidi: number, section?: string) =>
       makeBar(i, [0, 1, 2, 3].map((k) => note(baseMidi + k, i * 4 + k)), section);
-
-    const phrased: LeadSheet = {
-      id: "phrased",
-      title: "Phrased",
+    const base: LeadSheet = {
+      id: "units",
+      title: "Units",
       composer: "",
       keySignature: "Am",
       timeSignature: "4/4",
@@ -324,30 +325,24 @@ describe("phrase-aware melody chunking & 3-stage anchored song curriculum", () =
       barNumbers: Array.from({ length: 8 }, (_, i) => String(i + 1)),
       comp: [],
       chordsFromVoicings: false,
-      bars: [
-        qBar(0, 60, "A"),
-        makeBar(1, [note(62, 4), note(64, 5), { ...note(65, 6), duration: "h", durationBeats: 2 }]), // ends on 2-beat note
-        qBar(2, 64),
-        qBar(3, 62),
-        qBar(4, 60),
-        makeBar(5, [rest(20, 1), note(67, 21), note(65, 22), note(64, 23)]), // starts with 1-beat rest
-        qBar(6, 62),
-        qBar(7, 60),
-      ],
-    };
-    const plan = buildPlan(phrased, buildTimeline(phrased));
-    expect(plan[0].kind).toBe("hear"); // kept in buildPlan for optional on-demand listening
-    const newSteps = plan.filter((s) => s.kind === "new");
-    expect(newSteps.map((s) => [s.from, s.to])).toEqual([[0, 1], [2, 4], [5, 7]]);
-
-    // Without phrase boundaries, straight 8-bar section chunks into two 4-bar phrases instead of four 2-bar slices
-    const unbroken: LeadSheet = {
-      ...phrased,
-      id: "unbroken",
       bars: Array.from({ length: 8 }, (_, i) => qBar(i, 57 + i, i === 0 ? "A" : undefined)),
     };
-    const unbrokenNew = buildPlan(unbroken, buildTimeline(unbroken)).filter((s) => s.kind === "new");
-    expect(unbrokenNew.map((s) => [s.from, s.to])).toEqual([[0, 3], [4, 7]]);
+    const plan = buildPlan(base, buildTimeline(base));
+    expect(plan[0].kind).toBe("hear"); // kept in buildPlan for optional on-demand listening
+    expect(plan.filter((s) => s.kind === "new").map((s) => [s.from, s.to])).toEqual([[0, 1], [2, 3], [4, 5], [6, 7]]);
+    expect(plan.find((s) => s.kind === "new")).toMatchObject({ listen: true, read: false }); // slow in time first, own pace when needed
+
+    // bars 3–4 hold a single held note and a rest: too thin for a card, so they join the next unit
+    const thin: LeadSheet = {
+      ...base,
+      id: "thin",
+      bars: base.bars.map((b, i) => (i === 2 ? makeBar(2, [{ ...note(64, 8), duration: "w", durationBeats: 4 }]) : i === 3 ? makeBar(3, [rest(12, 4)]) : b)),
+    };
+    expect(buildPlan(thin, buildTimeline(thin)).filter((s) => s.kind === "new").map((s) => [s.from, s.to])).toEqual([[0, 1], [2, 5], [6, 7]]);
+
+    // a part with only a couple of notes gets no section card of its own
+    const sparse: LeadSheet = { ...base, id: "sparse", barNumbers: ["1", "2"], bars: [makeBar(0, [{ ...note(60, 0), duration: "w", durationBeats: 4 }], "A"), makeBar(1, [{ ...note(62, 4), duration: "w", durationBeats: 4 }])] };
+    expect(buildPlan(sparse, buildTimeline(sparse)).some((s) => s.kind === "section")).toBe(false);
   });
 
   it("anchors Stage 2 harmony & ear cards to section melodies and unlocks Stage 3 improv proposals", () => {
@@ -364,10 +359,10 @@ describe("phrase-aware melody chunking & 3-stage anchored song curriculum", () =
       expect(card.why.toLowerCase()).toContain("a section");
     }
 
-    // Stage 2 ear:tune:* unlocks early (after ear:int, not ear:2) and carries actual section chord harmony
+    // Stage 2 ear:tune:* is a fragment of its own, never a gate, and carries actual section chord harmony
     const earTune = deck.cards.find((c) => c.id.startsWith("ear:tune:"))!;
     expect(earTune.stage).toBe(2);
-    expect(earTune.needs).toBe("ear:int");
+    expect(earTune.needs).toBeUndefined();
     expect(earTune.anchor).toBe(secMel.id);
     expect(earTune.context.some((ctx) => ctx?.chord !== null)).toBe(true);
     expect(earTune.tl.comp.length).toBeGreaterThan(0);

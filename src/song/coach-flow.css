@@ -1067,3 +1067,125 @@
 }
 
 .ss-tune-skip:hover { opacity: 1; }
+
+/* The contextual key (stay on it · push · keep at it): never the dedicated Next. */
+.ss .ss-trail-act button {
+  border-color: color-mix(in srgb, var(--good) 38%, transparent);
+  color: var(--good);
+}
+.ss-tempo-lift.is-ahead {
+  border-style: dashed;
+  background: transparent;
+}
+/* A long fight: the next item fades in, so curiosity, not instruction, pulls the player on. */
+.ss-next-preview {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--ink-faint);
+  font-size: 12px;
+  opacity: 0;
+  animation: ss-next-in 2.4s ease 0.4s forwards;
+}
+.ss-next-preview b { color: var(--ink-soft, var(--ink)); font-weight: 500; }
+@keyframes ss-next-in { to { opacity: 0.85; } }
+@media (prefers-reduced-motion: reduce) {
+  .ss-next-preview { animation: none; opacity: 0.85; }
+}
+
+/* Echo by ear: dark beads light as notes are found; distance is a shape and a colour, never a name. */
+.ss-echo {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  padding: 28px 0 12px;
+}
+.ss-echo-beads {
+  display: flex;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ss-echo-beads li {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border: 1px solid color-mix(in srgb, var(--ink) 22%, transparent);
+  border-radius: 50%;
+  background: rgba(4, 10, 20, 0.72);
+  transition: background 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+.ss-echo-beads li.is-now {
+  border-color: color-mix(in srgb, var(--fam, var(--good)) 70%, transparent);
+  animation: ss-bead-breathe 1.8s ease-in-out infinite;
+}
+.ss-echo-beads li.is-found {
+  border-color: transparent;
+  background: var(--good);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--good) 55%, transparent);
+}
+.ss-echo-beads em {
+  position: absolute;
+  inset: auto 0 -16px;
+  color: var(--ink-faint);
+  font: 500 10px/1 var(--font-mono);
+  font-style: normal;
+  text-align: center;
+}
+@keyframes ss-bead-breathe { 50% { box-shadow: 0 0 10px color-mix(in srgb, var(--fam, var(--good)) 45%, transparent); } }
+.ss-hint { display: inline-flex; width: 30px; height: 50px; }
+.ss-hint svg { width: 100%; height: 100%; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.ss-hint svg circle { fill: currentColor; stroke: none; }
+.ss-hint.is-near { color: #e8b25c; }
+.ss-hint.is-mid { color: #8fc4d8; }
+.ss-hint.is-far { color: #6f8fe0; }
+.ss-hint svg path { stroke: currentColor; }
+.ss-echo-count { min-height: 1.2em; margin: 0; color: var(--ink-faint); font-size: 12px; }
+.ss-echo.is-revealed { gap: 10px; padding-top: 6px; }
+.ss-echo-path { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 0; padding: 0; list-style: none; font: 500 12px/1 var(--font-mono); }
+.ss-echo-path li { padding: 3px 7px; border-radius: 999px; }
+.ss-echo-path li.is-hit { color: var(--good); background: color-mix(in srgb, var(--good) 12%, transparent); }
+.ss-echo-path li.is-miss { color: var(--ink-faint); text-decoration: line-through; text-decoration-thickness: 1px; }
+@media (prefers-reduced-motion: reduce) { .ss-echo-beads li.is-now { animation: none; } }
+
+/* Notes on a string: the note on the staff, then a map of the string that fills in as notes are found. */
+.ss-string { display: grid; justify-items: center; gap: 14px; padding: 12px 0; }
+.ss-string-prompt { display: grid; justify-items: center; gap: 4px; animation: ss-rise 0.25s ease-out both; }
+.ss-string-staff { width: min(260px, 70vw); }
+.ss-string-name { font: 600 28px/1 var(--font-display, inherit); transition: opacity 0.3s ease; }
+.ss-string-name.is-faint { opacity: 0.35; }
+.ss-string-name.is-hidden { opacity: 0; }
+.ss-string-prompt > span { color: var(--ink-faint); font-size: 12px; }
+.ss-string-map {
+  display: grid;
+  grid-template-columns: repeat(16, minmax(0, 1fr));
+  width: min(720px, 94vw);
+  margin: 0;
+  padding: 0;
+  border-top: 2px solid color-mix(in srgb, var(--ink) 30%, transparent);
+  list-style: none;
+}
+.ss-string-map li {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding-top: 6px;
+  border-right: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+}
+.ss-string-map li:first-child { border-right-width: 3px; }
+.ss-string-map li span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font: 600 11px/1 var(--font-mono);
+}
+.ss-string-map li.is-found span { background: color-mix(in srgb, var(--good) 22%, rgba(5, 14, 28, 0.84)); color: var(--good); animation: ss-rise 0.25s ease-out both; }
+.ss-string-map.is-done li.is-quick span { background: color-mix(in srgb, var(--good) 34%, transparent); color: var(--ink); }
+.ss-string-map.is-done li.is-steady span { background: color-mix(in srgb, #e8b25c 30%, transparent); color: var(--ink); }
+.ss-string-map.is-done li.is-slow span { background: color-mix(in srgb, #d8735c 34%, transparent); color: var(--ink); }
+.ss-string-map li i { color: var(--ink-faint); font: 500 9.5px/1 var(--font-mono); font-style: normal; }
+.ss-string-map li.is-inlay i { color: var(--ink-soft, var(--ink)); }

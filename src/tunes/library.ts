@@ -13,6 +13,7 @@ export interface TuneEntry {
   partId?: string;
   voice?: string;
   octaveShift?: number;
+  thinOk?: boolean; // the player confirmed this part although it has few notes (learn.ts partDensity)
 }
 
 interface StoredTuneEntry extends Omit<TuneEntry, "xml"> {

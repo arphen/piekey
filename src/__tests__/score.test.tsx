@@ -4,7 +4,8 @@ import { createRoot } from "react-dom/client";
 import { expect, it } from "vitest";
 import { getKey, getTune, positionsFor } from "../core";
 import type { ReadingLevel } from "../core/contract";
-import { Score } from "../components/Score";
+import { Score, barBeams } from "../components/Score";
+import { StaveNote } from "vexflow";
 import { generateReading } from "../reading";
 
 // jsdom has no layout: give VexFlow text measurement and ResizeObserver something to work with.
@@ -90,4 +91,26 @@ it("draws the flowing score with one marked note per flow note, the repeat on ne
   expect(host.querySelectorAll(".vf-stavenote.is-hit")[0]?.getAttribute("data-note")).toBe("0");
   expect(host.querySelector(".vf-stavenote.is-active")?.getAttribute("data-note")).toBe(String(flow.notesOf[1][0]));
   act(() => root.unmount());
+});
+
+it("does not beam across silent gaps, rests, or beat boundaries in sparse bars", () => {
+  const mk = (startBeat: number, duration: "8" | "q" | "h", durationBeats: number, rest = false, dotted = false) => ({
+    rest, midi: rest ? 0 : 60, vexKey: rest ? "b/4" : "c/5", accidental: null, duration, dotted, startBeat, durationBeats, string: 0, fret: 0,
+  });
+  const toSn = (notes: ReturnType<typeof mk>[]) =>
+    notes.map((n) => new StaveNote({ keys: [n.rest ? "b/4" : n.vexKey], duration: n.dotted ? `${n.duration}d` : n.duration, type: n.rest ? "r" : undefined, auto_stem: !n.rest }));
+
+  // Two 8ths separated by a gap (even without an explicit rest) must never beam across the bar
+  const gapped = [mk(0, "8", 0.5), mk(3.5, "8", 0.5)];
+  expect(barBeams({ barIndex: 0, chordSymbols: [], notes: gapped }, toSn(gapped), "4/4")).toHaveLength(0);
+
+  // Two 8ths with a rest between them must not beam across the rest
+  const withRest = [mk(0, "8", 0.5), mk(0.5, "h", 2, true), mk(2.5, "q", 1, true), mk(3.5, "8", 0.5)];
+  expect(barBeams({ barIndex: 0, chordSymbols: [], notes: withRest }, toSn(withRest), "4/4")).toHaveLength(0);
+
+  // Dotted quarter (1.5 beats) + three 8ths: beat-2.5 8th stands alone, beats 3 & 3.5 beam together
+  const dotted = [mk(0, "q", 1.5, false, true), mk(1.5, "8", 0.5), mk(2, "8", 0.5), mk(2.5, "8", 0.5)];
+  const beams = barBeams({ barIndex: 0, chordSymbols: [], notes: dotted }, toSn(dotted), "4/4");
+  expect(beams).toHaveLength(1);
+  expect(beams[0].getNotes()).toHaveLength(2);
 });

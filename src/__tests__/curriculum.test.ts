@@ -372,3 +372,24 @@ describe("unified curriculum, sync, backup, and planning", () => {
     host.remove();
   });
 });
+
+describe("foundations follow the curriculum", () => {
+  it("builds only the selected foundations into a song deck, never locking one behind a track left out", async () => {
+    const { familyStartBpm, techniqueFamily } = await import("../song/technique");
+    const sheet = parseTuneEntry(BLUE_HOUR_ENTRY);
+    const tl = buildTimeline(sheet);
+    const tech = (foundations?: readonly string[]) => buildDeck(sheet, tl, { foundations }).cards.filter((c) => c.family === "technique");
+    expect(tech([])).toHaveLength(0);
+    expect(tech(undefined).length).toBeGreaterThanOrEqual(9); // a focused technique mode, the browser
+    const picked = tech(["tech:spider:4321", "tech:pyramid:core"]);
+    expect(picked.map((c) => c.id).sort()).toEqual(["tech:pyramid:core", "tech:spider:4321"]);
+    expect(picked.find((c) => c.id === "tech:spider:4321")?.needs).toBeUndefined();
+    expect(tech(["tech:spider:1234", "tech:spider:4321"]).find((c) => c.id === "tech:spider:4321")?.needs).toBe("tech:spider:1234");
+
+    // spider permutations are one family: a newly met one starts near the family's best
+    expect(techniqueFamily("tech:spider:1423")).toBe("tech:spider");
+    expect(techniqueFamily("tech:pyramid:core")).toBe("tech:pyramid:core");
+    expect(familyStartBpm("tech:spider:1324", 60, { "tech:spider:1234": { bestCleanBpm: 132 } })).toBe(106);
+    expect(familyStartBpm("tech:pyramid:core", 52, { "tech:spider:1234": { bestCleanBpm: 132 } })).toBe(52);
+  });
+});

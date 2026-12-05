@@ -55,8 +55,8 @@ vi.mock("../components/Score", () => ({
 }));
 vi.mock("../components/SongCoach", () => ({
   openPractice: browser.openPractice,
-  SongCoach: ({ sheet, initialCardId, onClose, onTune }: { sheet: LeadSheet; initialCardId?: string; onClose(): void; onTune?(id: string): void }) => (
-    <div data-coach={sheet.id} data-card={initialCardId}><button onClick={onClose}>Return to Songs</button><button onClick={() => onTune?.(browser.nextTune)}>Choose another tune</button></div>
+  SongCoach: ({ sheet, initialCardId, skipSongs, onClose, onTune }: { sheet: LeadSheet; initialCardId?: string; skipSongs?: ReadonlySet<string>; onClose(): void; onTune?(id: string): void }) => (
+    <div data-coach={sheet.id} data-card={initialCardId} data-skip={skipSongs ? [...skipSongs].join(",") : ""}><button onClick={onClose}>Return to Songs</button><button onClick={() => onTune?.(browser.nextTune)}>Choose another tune</button></div>
   ),
 }));
 
@@ -117,21 +117,21 @@ it("selects a score phrase without autoplay, listens to its range, and launches 
   await mount();
   await press("Score bar 3");
   expect(browser.play).not.toHaveBeenCalled();
-  expect(host.querySelector('[aria-label="Selected phrase"]')?.textContent).toContain("bars 1–4");
-  expect(host.querySelector("[data-score]")?.getAttribute("data-marked")).toBe('{"start":0,"end":3}');
+  expect(host.querySelector('[aria-label="Selected phrase"]')?.textContent).toContain("bars 3–4");
+  expect(host.querySelector("[data-score]")?.getAttribute("data-marked")).toBe('{"start":2,"end":3}');
 
   await press("Listen to phrase");
-  expect(browser.play).toHaveBeenLastCalledWith(0, 3, false);
+  expect(browser.play).toHaveBeenLastCalledWith(2, 3, false);
   await press("Loop");
   await press("Listen to phrase");
-  expect(browser.play).toHaveBeenLastCalledWith(0, 3, true);
+  expect(browser.play).toHaveBeenLastCalledWith(2, 3, true);
 
   await press("Clear phrase selection");
   await press("Listen to piece");
   expect(browser.play).toHaveBeenLastCalledWith(0, undefined, false);
   await press("Score bar 3");
   await press("Practise phrase");
-  expect(browser.startPractice).toHaveBeenLastCalledWith(STARTER_ENTRY.id, "mel:new:0-3");
+  expect(browser.startPractice).toHaveBeenLastCalledWith(STARTER_ENTRY.id, "mel:new:2-3");
 });
 
 it("listens to a bundled demo when the library cannot save it", async () => {
@@ -157,6 +157,36 @@ it("keeps the Play room's coach mounted when choosing another tune, and opens th
   await press("Choose another tune");
   expect(host.querySelector("[data-coach]")).toBe(coach);
   expect(coach?.getAttribute("data-coach")).toBe(BLUE_HOUR_ENTRY.id);
+});
+
+it("flags thin parts in Library until confirmed and passes unconfirmed thin songs as skipSongs to SongCoach", async () => {
+  const thinXml = `<score-partwise><work><work-title>Sparse Part</work-title></work><part-list><score-part id="P1"><part-name>Hits</part-name></score-part></part-list><part id="P1">
+    <measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes><note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note><note><rest/><duration>3</duration><type>half</type><dot/></note></measure>
+    <measure number="2"><note><rest measure="yes"/><duration>4</duration></note></measure>
+    <measure number="3"><note><rest measure="yes"/><duration>4</duration></note></measure>
+    <measure number="4"><note><rest measure="yes"/><duration>4</duration></note></measure>
+  </part></score-partwise>`;
+  const thinEntry: TuneEntry = { id: "thin-part-1", name: "Sparse Part", xml: thinXml };
+  browser.library = [thinEntry, STARTER_ENTRY];
+  await mount();
+  expect(host.textContent).toContain("This part has few notes. Choose another part?");
+  await press("Keep this part");
+  expect(browser.save).toHaveBeenCalledWith([{ ...thinEntry, thinOk: true }, STARTER_ENTRY]);
+  expect(host.textContent).not.toContain("This part has few notes. Choose another part?");
+
+  // Unconfirmed thin part is passed to SongCoach in skipSongs; confirmed part is not.
+  await act(async () => root?.unmount());
+  browser.library = [STARTER_ENTRY, thinEntry];
+  root = createRoot(host);
+  const handle = { current: null };
+  await act(async () => root!.render(<PracticeRoom input={input} launch={{ serial: 1, tuneId: null }} parked={false} handle={handle} onClose={vi.fn()} onLive={vi.fn()} onOpenLibrary={vi.fn()} />));
+  expect(host.querySelector("[data-coach]")?.getAttribute("data-skip")).toBe("thin-part-1");
+
+  await act(async () => root?.unmount());
+  browser.library = [STARTER_ENTRY, { ...thinEntry, thinOk: true }];
+  root = createRoot(host);
+  await act(async () => root!.render(<PracticeRoom input={input} launch={{ serial: 2, tuneId: null }} parked={false} handle={handle} onClose={vi.fn()} onLive={vi.fn()} onOpenLibrary={vi.fn()} />));
+  expect(host.querySelector("[data-coach]")?.getAttribute("data-skip")).toBe("");
 });
 
 it("selects exact repeat occurrences, cancels edits, and preserves the range after practice", async () => {

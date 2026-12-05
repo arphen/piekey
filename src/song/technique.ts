@@ -377,3 +377,44 @@ export function densityStartBpm(notes: readonly Pick<LineNote, "t" | "dur">[], g
   const raw = Math.round((goalBpm * factor) / 2) * 2;
   return Math.max(floor, Math.min(goalBpm, raw));
 }
+
+// ---------- families: variants that share one level ----------
+
+/**
+ * Foundations group into families whose variants rotate and share progress: the four spider
+ * permutations are one family, and future spider variants (string-skipping, diagonal) join it
+ * rather than becoming new buckets. The other foundations are each a family of their own.
+ */
+export function techniqueFamily(id: string): string {
+  const parts = id.split(":");
+  return parts[0] === "tech" && parts[1] === "spider" ? "tech:spider" : id;
+}
+
+export const FAMILY_START = 0.8; // a newly met variant starts near the family's level
+
+/** The family's level: the best clean tempo on any of its variants (0 when none yet). */
+export function familyBest(id: string, cards: Readonly<Record<string, { bestCleanBpm?: number } | undefined>>): number {
+  const family = techniqueFamily(id);
+  if (family === id) return 0;
+  let best = 0;
+  for (const [other, state] of Object.entries(cards)) if (techniqueFamily(other) === family) best = Math.max(best, state?.bestCleanBpm ?? 0);
+  return best;
+}
+
+/** Where a newly met variant starts: about 80% of the family's best, never under its own start. */
+export function familyStartBpm(id: string, ownBpm: number, cards: Readonly<Record<string, { bestCleanBpm?: number } | undefined>>): number {
+  const best = familyBest(id, cards);
+  return best > 0 ? Math.max(ownBpm, Math.round((best * FAMILY_START) / 2) * 2) : ownBpm;
+}
+
+/**
+ * The foundations a deck builds: the curriculum is the switch. `selected` undefined builds every
+ * foundation (a focused technique mode, the browser); otherwise only the selected ones, each one's
+ * prerequisite kept only when it is selected too, so a chosen track is never locked behind one
+ * that was left out.
+ */
+export function selectedTracks(selected: readonly string[] | undefined): TechniqueMeta[] {
+  if (!selected) return [...TECHNIQUE_TRACKS];
+  const wanted = new Set(selected);
+  return TECHNIQUE_TRACKS.filter((t) => wanted.has(t.id)).map((t) => (t.needs && !wanted.has(t.needs) ? { ...t, needs: undefined } : t));
+}

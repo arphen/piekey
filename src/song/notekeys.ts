@@ -22,6 +22,7 @@ export const KEY_HOMES: Record<string, number[]> = {
   time: [43, 79, 78], // G2
   next: [44, 79, 77], // G♯2
   prev: [42, 77, 78], // F♯2
+  act: [77, 78, 74], // F5: the contextual key (stay on it, push, keep at it), never the dedicated Next
 };
 
 /** Every pitch a card sounds, its own notes and the band's: none of them can be a key. */

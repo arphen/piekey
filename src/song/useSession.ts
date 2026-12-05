@@ -3,6 +3,10 @@ import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
 import { createSupport } from "./support";
 import { useFollower } from "../follow/useFollower";
+import { useSearch } from "../follow/useSearch";
+import { searchSummary, type SearchOptions } from "../follow/search";
+import { loadEcho, recordCall, saveEcho } from "./echoStats";
+import { loadNeck, recordSet, saveNeck } from "./neckStats";
 import { midiOf } from "../listen/pitch";
 import type { InputApi } from "../listen/useInput";
 import type { NoteResult } from "../core/contract";
@@ -20,13 +24,17 @@ import { noteName } from "./deck";
 import { finishTake, record } from "../audio/recorder";
 import { keepPracticeWrite } from "../platform/practiceWindow";
 import { createEvidence, type EvidenceLog } from "./evidence";
-import { applyResult, carryOver, excludeCard, headStart, isExcluded, loadStores, logAttempt, planExtra, planSession, restoreCard, saveStores, today, type AttemptConditions, type LoopMode, type Result, type Settings, type Store } from "./leitner";
+import { applyResult, carryOver, excludeCard, headStart, isExcluded, loadStores, logAttempt, planExtra, planSession, restoreCard, saveStores, seedUnits, today, unlocked as isUnlocked, type AttemptConditions, type LoopMode, type Result, type Settings, type Store } from "./leitner";
+import { absoluteId, saveCarry } from "./carry";
 import { assignNoteKeys, commandMidis } from "./notekeys";
 import { createTrouble, spotCard, spotOf, type Spot } from "./spot";
 import { meanShare } from "./stats";
 import { useChordFollower } from "./useChordFollower";
 import { isShared, tuneOf } from "./ids";
 import type { SessionSnapshot } from "./resume";
+import { familyBest, familyStartBpm } from "./technique";
+import { barsHeard, createBreakdown, passageCeiling, updateBars, weakBars, type BarBook } from "./bars";
+import { afterPause, enoughBpm, keepAtIt, startPush, startVisit, stay, visitPass, type VisitConfig, type VisitState } from "./visit";
 
 // Runs a practice session without touching the computer. Each card goes
 //   intro → (listen) → (at your own pace) → in time with the band → result
@@ -37,11 +45,13 @@ import type { SessionSnapshot } from "./resume";
 // notes back) is followed, not punished: only finished takes count, and a take is clean when
 // (nearly) every note landed first time. The tempo the notes come at is measured.
 //
-// In time, the click starts a little under that tempo, so the player settles down onto it, and
-// only clean passes raise it, up to the tempo this visit is heading for. Passes that fall short
-// bring it down; passes that are mostly wrong notes send the band away until a take at the
-// player's own pace is clean again. A pass with nothing heard doesn't count; a few of those in a
-// row and the band stops and waits for a note.
+// In time, the tempo follows the rules in visit.ts: a clean pass closes part of the gap to the
+// player's ceiling (their best on this card, or the song's tempo for new material), a rough pass
+// holds, falling apart twice steps down, mostly wrong twice sends the band away until a take at the
+// player's own pace is clean again. Missing never ends an exercise: the first passes of a visit
+// are orientation, a long fight only suggests moving on, and the player leaves when they want. A
+// brand-new phrase starts slow in time (♩40) and, once it holds up, has had enough for today. A
+// pass with nothing heard doesn't count; a few of those in a row and the band waits for a note.
 //
 // A long piece that keeps falling apart in the same bar has that bar taken out (spot.ts): heard
 // once, then at the player's own pace with fingering and note names showing, a couple of clean
@@ -61,20 +71,16 @@ const START_TIME_MS = 450;
 const RESULT_MS = 1500; // used only when ending ("Finish after this pass")
 const SKIPPED_MS = 500;
 const WAKE_GUARD_MS = 280; // brief ringout guard before a played note dismisses intro
-const MAX_UNCLEAN = 4; // finished takes that weren't clean before the band takes over anyway
+const MAX_UNCLEAN = 4; // an echo or a set of notes on the neck: finished takes that weren't clean before it is done
 const PULSE_NOTES = 4; // notes in a row that must come evenly for the player to have a tempo
 const PULSE_SPREAD = 0.35; // how far apart the slowest and fastest of them may be (share of the beat)
 const UNDER = 0.88; // the click starts this far under the player's own tempo
 const WARM_IN = 0.92; // returning cards start ~8% under prior best so the hands warm in before climbing
-const STEP_UP = 4; // bpm a clean pass earns
-const STEP_UP_FAR = 8; // while the tempo is far below where it is heading, after a steady pass
-const STEP_DOWN = 4; // as gentle as a step up: two short passes cost one clean one
-const MAX_CLIMBS = 6; // enough headroom to warm in, pass prior best, and ride up smoothly
-const MIN_BPM = 40;
+const WARM_STEP = 4; // ... and at least this far under it
+const MIN_BPM = 40; // every new phrase starts here, in time
 const MAX_BPM = 240;
-const MAX_MISSED_PASSES = 7;
-const UNTIMED_PASSES = 3; // right notes this often without their timing caught (a tune's: or even): the exercise is ok, and moves on
-const MESSY = 0.5; // a pass under this share is mostly wrong notes: tempo is not the problem
+const OPEN_TOP = 1.15; // a tune's material may be pushed this far past the song's tempo; drills are open-ended
+const BACK_IN = 0.8; // after going back to the player's own pace the band comes in this far under where it was
 const SILENT_PASSES = 3; // then the band waits for you
 const HEARD_FRAMES = 6; // frames with a pitch for a pass to count as played
 const IDLE_MS = 12000; // without a note for this long, the session's clock stands still
@@ -92,17 +98,37 @@ const RUN_CLEAN = 0.9;
 const GAP_BARS = 2; // bars with the band, then bars without it (when opt-in gap click is enabled)
 
 const EMPTY: Timeline = { slots: [], targets: [], comp: [], total: 0 };
-const KEY_IDS = ["hear", "pace", "time", "next"];
-const KEY_IDS_WITH_PREV = ["hear", "pace", "time", "next", "prev"];
+/** `localStorage["guitar-debug-neck"] = "1"` logs what the detector heard on string cards. */
+const neckDebug = () => {
+  try {
+    return localStorage.getItem("guitar-debug-neck") === "1";
+  } catch {
+    return false;
+  }
+};
+const NO_VISIT: VisitConfig = { learning: false, climbs: false, ceiling: 80, enough: null, floor: MIN_BPM, top: MAX_BPM, canPace: false, drill: false };
+/** A first visit to a phrase of a tune: it is learnt today and consolidates overnight. */
+const LEARNING_STEPS = new Set(["new", "review", "join", "section"]);
+const MAX_GROWN = 4; // frontier units a tune's plan may grow by in one session
+const BAR_START = 0.8; // a bar broken down out of a unit starts this far under the unit's tempo
+const BAR_HOLDS = 0.9; // ... and holds once it lands clean at this share of it
+const REJOIN = 0.95; // it rejoins the unit just under where the unit was working
+// "act" is the contextual key (stay on it, push, keep at it); "next" stays dedicated and unconditional
+const KEY_IDS = ["hear", "pace", "time", "next", "act"];
+const KEY_IDS_WITH_PREV = ["hear", "pace", "time", "next", "prev", "act"];
 const even = (bpm: number) => Math.round(bpm / 2) * 2;
 
 export interface PassEntry {
   share: number;
-  settle?: boolean; // Pass 1 warm-in grace: did not penalize or skew profile
+  settle?: boolean; // orientation: did not penalize or skew profile
   clean?: boolean;
-  reason?: "clean" | "settle" | "timing" | "notes";
+  push?: boolean; // played during a push above tempo: counts for nothing
+  reason?: "clean" | "settle" | "timing" | "notes" | "push";
   bpm?: number;
 }
+
+/** What the contextual key does right now, if anything. */
+export type ActKind = "push" | "stay" | "keep";
 
 export interface Outcome {
   id: string;
@@ -162,7 +188,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   boxes.current = tuneIds;
   const boxesKey = tuneIds.join("|");
   const saveStore = useCallback((s: Store) => saveStores(boxes.current, s), []);
-  const [store, setStore] = useState<Store>(() => loadStores(tuneIds));
+  const [store, setStore] = useState<Store>(() => seedUnits(deck, loadStores(tuneIds)));
   const storeRef = useRef(store);
   storeRef.current = store;
   const initQueue = options.initialQueue?.length ? [...options.initialQueue] : null;
@@ -189,7 +215,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   const [target, setTarget] = useState(() => initTempo); // the tempo this visit is heading for
   const [priorBest, setPriorBest] = useState<number | null>(null);
   const [bankedBpm, setBankedBpm] = useState<number | null>(null);
-  const [freeRide, setFreeRide] = useState(false); // clean pass banked: riding the groove upward
+  const [freeRide, setFreeRide] = useState(false); // the day's target reached: the room shifts, nothing stops
   const [suggestedSpot, setSuggestedSpot] = useState<Spot | null>(null); // quiet bar-drill offer without yanking
   const [decay, setDecay] = useState(0); // 0..1 decorative tension/decay signal for atmosphere & pool
   const [missSerial, setMissSerial] = useState(0); // increments on missed note/pass for decorative decay ripple
@@ -200,6 +226,13 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   const [settling, setSettling] = useState(false); // true briefly after a forgiven Pass 1 settle-in
   const [loopLocked, setLoopLocked] = useState(false); // adaptive loop tightens to continuous once a pass lands cleanly
   const [tempoLift, setTempoLift] = useState<{ from: number; to: number; key: number } | null>(null);
+  const [suggestion, setSuggestion] = useState<{ reason: "stall" | "fatigue"; bpm: number } | null>(null); // moving on, suggested, never forced
+  const [pushOffer, setPushOffer] = useState(false); // stable: a push above tempo is there to take
+  const [pushing, setPushing] = useState<{ from: number; to: number } | null>(null);
+  const [wrapUp, setWrapUp] = useState(false); // a new phrase has had enough for today: it ends after this pass unless the player stays
+  const [learning, setLearning] = useState(false); // a first visit to a phrase
+  const [handTempo, setHandTempo] = useState(false); // the last change was by hand: it lands at once, not at the loop
+  const [heardBpm, setHeardBpm] = useState<number | null>(null); // the tempo the last pass was actually played at
   const [silent, setSilent] = useState(0);
   const [slowed, setSlowed] = useState(0);
   const [backed, setBacked] = useState(0); // times the band stepped back to the player's own pace
@@ -233,17 +266,19 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   selfGuidedRef.current = selfGuided;
   const recorded = useRef({ outcomes: 0, ms: 0 }); // already written to the session history
   const timeStarts = useRef(0); // in-time loops started for this card
-  const passCount = useRef(0); // timed passes heard for this card (Pass 0 gets free settle-in grace if rough)
-  const climbs = useRef(0); // clean tempo bumps earned in this visit
+  const visitCfg = useRef<VisitConfig>(NO_VISIT);
+  const visit = useRef<VisitState>(startVisit(NO_VISIT, 0));
+  const backFrom = useRef<number | null>(null); // the tempo the band stepped away at
+  const parking = useRef(false); // leaving a long fight: it comes back a few exercises later
+  const grown = useRef(new Map<string, number>()); // frontier units added to the plan this session, per tune
+  const barBook = useRef<BarBook>({}); // the bar picture as this visit leaves it, written with its attempt
+  const checked = useRef(false); // the visit's first pass has checked what settled overnight
+  const unit = useRef<{ bpm: number; visit: VisitState; cfg: VisitConfig } | null>(null); // where a unit was, while one bar works alone
+  const holds = useRef(0); // clean passes of a broken-down bar near the unit's tempo
   const priorBestRef = useRef<number | null>(null);
   const startBpmRef = useRef(initTempo);
   const bankedRef = useRef<{ bpm: number; share: number; conditions: AttemptConditions } | null>(null);
-  const rideMisses = useRef(0); // misses after banking a clean pass in Free Ride
-  const ceilingHits = useRef(0); // clean passes landed at the tempo ceiling
   const runBars = useRef<Outcome["bars"]>(undefined); // the last run-through, bar by bar
-  const missRun = useRef(0); // passes in a row that fell short
-  const rhythmMisses = useRef(0); // right pitches without a steady pulse do not earn a faster click
-  const untimed = useRef(0); // right pitches with too few attacks caught to time them (or, in a tune, uneven)
   const returnTo = useRef<Phase | null>(null); // where a "hear it again" goes back to
   const lostInput = useRef(false);
   const ownTempo = useRef<number | null>(null); // the last steady tempo at the player's own pace
@@ -256,10 +291,20 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   const clock = useRef({ active: 0, card: 0, heard: initQueue ? performance.now() : 0, event: initQueue ? performance.now() : 0, nudges: 0 });
 
   useEffect(() => {
-    setStore(loadStores(boxes.current));
-  }, [boxesKey]);
+    setStore(seedUnits(deck, loadStores(boxes.current)));
+  }, [boxesKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a deck with new unit ids (2-bar units) inherits the progress of the units they replace
+  useEffect(() => {
+    const seeded = seedUnits(deck, storeRef.current);
+    if (seeded !== storeRef.current) {
+      storeRef.current = seeded;
+      setStore(seeded);
+    }
+  }, [deck]);
 
   const byId = useMemo(() => new Map(deck.cards.map((c) => [c.id, c])), [deck]);
+  const byIdRef = useRef(byId);
+  byIdRef.current = byId;
   const whole: Card | undefined = running && !finished ? byId.get(queue[pos]) : undefined;
   const cardKey = whole ? `${pos}:${whole.id}` : "";
   const spot = spotState && spotState.key === cardKey ? spotState : null;
@@ -267,6 +312,10 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   const card = useMemo(() => (whole && spot ? spotCard(whole, spot) : whole), [whole, spot]);
   const memoryExercise = Boolean(whole?.memory && whole.family === "melody" && whole.view === "score");
   const trouble = useMemo(() => (whole ? createTrouble(whole) : null), [cardKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const breakdown = useMemo(() => (whole ? createBreakdown(whole) : null), [cardKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const barTune = whole && whole.tuneId !== tuneIds[0] ? whole.tuneId : undefined;
+  // the bars the picture says were weak last time: the first pass checks whether they still are
+  const checkFirst = useMemo(() => (whole ? weakBars(storeRef.current.bars, whole, barTune) : []), [cardKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const state = card ? store.cards[card.id] : undefined;
   const box = state?.box ?? 0; // 0: new
   // a new exercise whose relatives are already under the fingers needs less leading in
@@ -345,11 +394,25 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     [card],
   );
   const pacing = phase === "pace" && !inactive && Boolean(card) && !selfGuided;
-  const follow = useFollower(midis, sessionInput, pacing && card?.view !== "chords", !card?.exact, ignore);
+  // an echo, or notes on a string: searched for, one by one, never pushed on by a wrong note
+  const searching = Boolean(card && !spot && (card.family === "ear" || (card.family === "fretboard" && card.kind === "onstring")));
+  const searchOpts = useMemo((): SearchOptions => {
+    if (!card || card.family === "ear") return { anyOctave: true, accept: (played, i) => mod(played) === mod(midis[i] ?? -1) };
+    // on a string: the exact note, or an octave up on the E and A strings, where the detector often
+    // hears high (so an octave-higher note on an upper string matches too: the string itself is not heard)
+    const low = (i: number) => {
+      const string = card.steps[card.first + i]?.string;
+      return string === 5 || string === 4;
+    };
+    return { anyOctave: false, accept: (played, i) => played === midis[i] || (low(i) && played === midis[i] + 12), stable: (i) => (low(i) ? 3 : 2) };
+  }, [card, midis]);
+  const search = useSearch(midis, sessionInput, pacing && searching, searchOpts, ignore);
+  const follow = useFollower(midis, sessionInput, pacing && card?.view !== "chords" && !searching, !card?.exact, ignore);
   const chords = useChordFollower(goals, sessionInput, pacing && card?.view === "chords");
   // both hand out a new object every render; these two are the same functions throughout
   const restartFollow = follow.restart;
   const restartChords = chords.restart;
+  const restartSearch = search.restart;
 
   const guideMelody = settings.guide && card?.family === "melody" && !memoryExercise;
   // Adaptive shadow melody: for new/low-box melody & harmony cards (never fresh sight-reading or memory),
@@ -391,6 +454,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     countIn: true,
     bass: true,
     guide: !memoryExercise || phase === "listen",
+    tempoOnLoop: !handTempo, // a decided change is announced and lands where the loop comes round
   };
   // Opt-in gap click: only drop out the band on scale/technique drills when the player explicitly
   // turns on "Band dropouts on scales" in Settings. By default the full band and beat stay on.
@@ -449,6 +513,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       setAway(false);
       lostInput.current = false;
       setLog([]);
+      grown.current = new Map();
       recorded.current = { outcomes: 0, ms: 0 };
       const now = performance.now();
       clock.current = { active: 0, card: 0, heard: now, event: now, nudges: 0 };
@@ -465,6 +530,19 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     hush();
     setFinished(true);
     setEnding(false);
+    // what this session did not reach comes first next time; a session played through leaves nothing
+    {
+      const q = queueRef.current;
+      const p = posRef.current;
+      const doneNow = Boolean(outcomeRef.current && outcomeRef.current.at === p && phaseRef.current === "result");
+      const played = new Set(logRef.current.filter((o) => o.result !== "skip").map((o) => o.id));
+      if (doneNow && outcomeRef.current) played.add(outcomeRef.current.id);
+      const left = q.slice(doneNow ? p + 1 : p).filter((id) => !played.has(id)).flatMap((id) => {
+        const c = byIdRef.current.get(id);
+        return c && !c.once ? [absoluteId(c)] : [];
+      });
+      if (q.length) saveCarry(left, today());
+    }
     const fresh = logRef.current.slice(recorded.current.outcomes).filter((o) => o.result !== "skip");
     const ms = clock.current.active - recorded.current.ms;
     recorded.current = { outcomes: logRef.current.length, ms: clock.current.active };
@@ -610,14 +688,13 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     if (!card) return;
     stop();
     timeStarts.current = 0;
-    passCount.current = 0;
-    climbs.current = 0;
     bankedRef.current = null;
-    rideMisses.current = 0;
-    ceilingHits.current = 0;
-    missRun.current = 0;
-    rhythmMisses.current = 0;
-    untimed.current = 0;
+    backFrom.current = null;
+    parking.current = false;
+    barBook.current = storeRef.current.bars ?? {};
+    checked.current = false;
+    unit.current = null;
+    holds.current = 0;
     returnTo.current = null;
     ownTempo.current = null;
     memoryVisit.current = cardKey;
@@ -642,6 +719,12 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     setBankedBpm(null);
     setFreeRide(false);
     setSuggestedSpot(null);
+    setSuggestion(null);
+    setPushOffer(false);
+    setPushing(null);
+    setWrapUp(false);
+    setHandTempo(false);
+    setHeardBpm(null);
     setDecay(0);
     setSilent(0);
     setSlowed(0);
@@ -657,34 +740,62 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     const prior = cardState?.bestCleanBpm ?? null;
     priorBestRef.current = prior;
     setPriorBest(prior);
+    const day = today();
+    // a tempo reached today is a known ceiling: a re-climb is quick
+    const todayBest = (storeRef.current.history ?? []).reduce((top, a) => (a.id === card.id && a.day === day && a.result === "clean" && a.conditions?.source !== "self" ? Math.max(top, a.bpm) : top), 0);
+    const known = Math.max(prior ?? 0, todayBest);
+    const climbs = card.goalBpm > card.bpm && !card.run;
+    const isLearning = Boolean(card.family === "melody" && card.step && LEARNING_STEPS.has(card.step.kind) && !cardState && !memoryExercise);
     const restored = cardState?.bpm ?? card.bpm;
-    const canWarmIn = Boolean(!card.run && !memoryExercise && prior && card.goalBpm > card.bpm);
-    const warmStart = canWarmIn
-      ? Math.max(minTempo, card.bpm, Math.min(prior! - STEP_UP, even(prior! * WARM_IN)))
-      : restored;
-    const tempo = Math.min(maxTempo, Math.max(minTempo, warmStart));
-    const goal = canWarmIn
-      ? Math.min(maxTempo, Math.max(tempo, restored, prior!))
-      : tempo;
+    const canWarmIn = Boolean(climbs && !memoryExercise && known > 0);
+    // a spider permutation met for the first time starts near the family's level, not at its own start
+    const family = card.family === "technique" ? familyBest(card.id, storeRef.current.cards) : 0;
+    const start = isLearning
+      ? MIN_BPM // every new phrase starts slow, in time; a clean first pass moves it up quickly anyway
+      : canWarmIn
+        ? Math.max(card.bpm, Math.min(known - WARM_STEP, even(known * WARM_IN)))
+        : !cardState && family > 0
+          ? familyStartBpm(card.id, card.bpm, storeRef.current.cards)
+          : restored;
+    const tempo = Math.min(maxTempo, Math.max(minTempo, start));
+    // a passage never played clean: its real ceiling is its weakest bar, once every bar has held up
+    const real = known > 0 || card.family !== "melody" ? null : passageCeiling(storeRef.current.bars, card, card.tuneId !== tuneIds[0] ? card.tuneId : undefined);
+    const ceiling = Math.min(maxTempo, Math.max(tempo, known > 0 ? known : real ?? (family > 0 ? family : card.goalBpm)));
+    const drill = card.family === "scales" || card.family === "technique";
+    const cfg: VisitConfig = {
+      learning: isLearning,
+      climbs,
+      ceiling,
+      enough: isLearning ? Math.min(maxTempo, Math.max(minTempo, enoughBpm(card.goalBpm))) : null,
+      floor: minTempo,
+      top: drill ? maxTempo : Math.min(maxTempo, Math.max(ceiling, even(card.goalBpm * OPEN_TOP))),
+      canPace: !card.run && card.kind !== "improv",
+      drill,
+    };
+    visitCfg.current = cfg;
+    visit.current = startVisit(cfg, performance.now());
+    setLearning(isLearning);
     startBpmRef.current = tempo;
     setBpm(tempo);
-    setTarget(goal);
+    setTarget(ceiling);
     if (storeRef.current.settings.voice) say(card.title);
   }, [cardKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Into the band. A player who came in with a tempo of their own gets a click a little under it
-   * (never past the exercise's goal), to settle onto; from there clean passes take it up to where
-   * this visit is heading. Without one, the click is the tempo kept from last time.
+   * (never past the exercise's goal), to settle onto; back from a fall to their own pace, it comes
+   * in a little under where it was. From there clean passes close the gap to the ceiling.
    */
   const enterTime = useCallback(() => {
     const own = ownTempo.current;
+    const back = backFrom.current;
+    backFrom.current = null;
     if (own && card) {
       const start = Math.max(minTempo, Math.min(card.goalBpm, maxTempo, even(own * UNDER)));
-      setBpm(start);
+      setBpm(back !== null ? Math.min(start, back) : start);
       if (start > target) setTarget(start);
-    } else setBpm(target);
-    missRun.current = 0;
+    } else if (back !== null) setBpm(Math.max(minTempo, even(back * BACK_IN)));
+    setHandTempo(false);
     setPhase("time");
   }, [target, card, minTempo, maxTempo]);
 
@@ -747,6 +858,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       };
       if (result !== "skip") {
         let n: Store = self ? before : { ...before, cards: { ...before.cards, [card.id]: nextState } };
+        if (!self && barBook.current !== (before.bars ?? {}) && Object.keys(barBook.current).length) n = { ...n, bars: barBook.current };
         if (used) n = { ...n, credit: { ...n.credit, [card.id]: (n.credit?.[card.id] ?? 0) - used } };
         if (!self && result === "clean") {
           const carried = carryOver(n, deck, card, day);
@@ -763,14 +875,34 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       setBankedBpm(null);
       setFreeRide(false);
       setSuggestedSpot(null);
+      setSuggestion(null);
+      setPushOffer(false);
+      setPushing(null);
+      setWrapUp(false);
       setLog((l) => [...l, o]);
       setOutcome(o);
       setPhase("result");
-      // a miss comes round once more this session, a few cards later — never immediately back-to-back
-      if (result === "fail" && pos + 1 < queue.length && !queue.slice(pos + 1).includes(card.id) && queue.filter((id) => id === card.id).length < 2)
+      // A phrase cleared while being learnt: the next frontier unit of its tune follows in this same
+      // session (the plan grows), a few at most — the rest consolidates overnight.
+      if (result === "clean" && !self && learning && card.step && LEARNING_STEPS.has(card.step.kind) && !spot) {
+        const after = storeRef.current;
+        const count = grown.current.get(card.tuneId) ?? 0;
+        const upcoming = new Set(queue.slice(pos + 1));
+        const frontier = count < MAX_GROWN ? deck.cards.find((c) => c.family === "melody" && c.tuneId === card.tuneId && c.step && c.step.kind !== "hear" && !c.once && !c.run
+          && !after.cards[c.id] && !upcoming.has(c.id) && c.id !== card.id && isUnlocked(c, after)) : undefined;
+        if (frontier) {
+          grown.current.set(card.tuneId, count + 1);
+          setQueue((q) => [...q.slice(0, pos + 1), frontier.id, ...q.slice(pos + 1)]);
+        }
+      }
+      // Set aside, not failed: a miss, a fall back to the player's own pace, or a long fight left by the
+      // player comes round once more this session, a few cards later — never immediately back-to-back.
+      const comesBack = result === "fail" || (result !== "clean" && !self && (backed > 0 || parking.current));
+      parking.current = false;
+      if (comesBack && pos + 1 < queue.length && !queue.slice(pos + 1).includes(card.id) && queue.filter((id) => id === card.id).length < 2)
         setQueue((q) => [...q.slice(0, pos + 4), card.id, ...q.slice(pos + 4)]);
     },
-    [card, bpm, saveStore, stop, queue, pos, deck, spotted, evidence, selfGuided, phase, memoryExercise, memoryStage, spot, guideMelody, nudge, follow.take, mix.shadow, options.arrangementFingerprint, options.arrangementFingerprints, tuneIds],
+    [card, bpm, saveStore, stop, queue, pos, deck, spotted, evidence, selfGuided, phase, memoryExercise, memoryStage, spot, guideMelody, nudge, follow.take, mix.shadow, options.arrangementFingerprint, options.arrangementFingerprints, tuneIds, backed, learning],
   );
 
   // ---------- a part taken out ----------
@@ -796,30 +928,87 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     [stop, cardKey, memoryExercise],
   );
 
+  /**
+   * Breaking down: one bar of a unit alone with the band, lower, by the same gap rule; once it
+   * holds it rejoins the unit just under where the unit was working.
+   */
+  const startBandSpot = useCallback((sp: Spot) => {
+    const at = bpm;
+    unit.current = { bpm: at, visit: visit.current, cfg: visitCfg.current };
+    const cfg: VisitConfig = { learning: false, climbs: true, ceiling: at, enough: null, floor: minTempo, top: at, canPace: true, drill: false };
+    visitCfg.current = cfg;
+    visit.current = { ...startVisit(cfg, performance.now()), graceUntil: 1 };
+    holds.current = 0;
+    returnTo.current = null;
+    spotFrom.current = "time";
+    setSuggestedSpot(null);
+    setSuggestion(null);
+    setPushOffer(false);
+    setSpot({ ...sp, band: true, key: cardKey });
+    setSpotted((n) => n + 1);
+    setTakes({ clean: 0, unclean: 0 });
+    setLastTake(null);
+    setWaiting(false);
+    setHandTempo(false);
+    setBpm(Math.max(minTempo, even(at * BAR_START)));
+    clock.current.event = performance.now();
+    setPhase("time");
+    setLoopKey((k) => k + 1);
+    if (memoryExercise) memorySeen.current.add("page");
+  }, [bpm, minTempo, cardKey, memoryExercise]);
+
+  /** A bar working alone gives the unit back its own tempo rules (asking for the whole of it, again). */
+  const restoreUnit = () => {
+    const back = unit.current;
+    unit.current = null;
+    if (!back) return;
+    visitCfg.current = back.cfg;
+    visit.current = afterPause(back.visit);
+    setBpm(Math.max(minTempo, even(back.bpm * REJOIN)));
+  };
+
   /** Back into the piece, where it was left. */
   const endSpot = useCallback(() => {
     stop();
+    const back = unit.current;
+    unit.current = null;
+    if (back) {
+      // a bar that worked alone rejoins the unit just under where it was working
+      visitCfg.current = back.cfg;
+      visit.current = afterPause(back.visit);
+      setHandTempo(false);
+      setBpm(Math.max(minTempo, even(back.bpm * REJOIN)));
+      setSpot(null);
+      setTakes({ clean: 0, unclean: 0 });
+      setLastTake(null);
+      clock.current.event = performance.now();
+      setPhase("time");
+      setLoopKey((k) => k + 1);
+      return;
+    }
     setSpot(null);
     setTakes({ clean: 0, unclean: 0 });
     setLastTake(null);
-    missRun.current = 0;
+    visit.current = afterPause(visit.current);
     clock.current.event = performance.now();
     setPhase(spotFrom.current);
-  }, [stop]);
+  }, [stop, minTempo]);
 
   /** By hand: take these bars of the exercise out (slots of its timeline). */
   const spotAt = useCallback(
     (from: number, to: number) => {
       const sp = whole && phase !== "result" ? spotOf(whole, Math.max(whole.from, from), Math.min(whole.to, to)) : null;
-      if (sp) startSpot({ ...sp, asked: true }, phase === "time" ? "time" : "pace");
+      if (sp && phase === "time" && !spot && !selfGuided) startBandSpot({ ...sp, asked: true });
+      else if (sp) startSpot({ ...sp, asked: true }, phase === "time" ? "time" : "pace");
     },
-    [whole, phase, startSpot],
+    [whole, phase, startSpot, startBandSpot, spot, selfGuided],
   );
 
   const acceptSpot = useCallback(() => {
     if (!suggestedSpot || phase === "result") return;
-    startSpot({ ...suggestedSpot, asked: true }, phase === "time" ? "time" : "pace");
-  }, [suggestedSpot, phase, startSpot]);
+    if (phase === "time" && !spot && !selfGuided) startBandSpot({ ...suggestedSpot, asked: true });
+    else startSpot({ ...suggestedSpot, asked: true }, phase === "time" ? "time" : "pace");
+  }, [suggestedSpot, phase, startSpot, startBandSpot, spot, selfGuided]);
 
   const dismissSpot = useCallback(() => setSuggestedSpot(null), []);
 
@@ -898,6 +1087,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       follow.wrongAt.forEach((m, i) => (heardAt[card.first + i] = m));
       evidence.notes(card.tl.targets.map((t) => t.midi), card.steps, abs, heardAt, card.first, card.last);
     }
+    barBook.current = updateBars(barBook.current, barsHeard(card, abs), { bpm: null, day: today(), tune: barTune });
     const sp = !spot && !clean && spotted < MAX_SPOTS ? trouble?.pass(abs) ?? null : null;
     afterTake.current = () => {
       if (ending) {
@@ -905,8 +1095,10 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
         else finish();
         return;
       }
-      // being here at all asks for one clean take; past a few that weren't, the band decides
-      if (next.clean >= Math.max(1, needClean) || next.unclean >= MAX_UNCLEAN) {
+      // being here at all asks for one clean take; it takes as long as it takes (an echo or a set of
+      // notes on the neck is done after a few unclean ones: there is no band to play it with)
+      const searching = card.family === "ear" || card.family === "fretboard";
+      if (next.clean >= Math.max(1, needClean) || (searching && next.unclean >= MAX_UNCLEAN)) {
         // an echo, or a set of notes found on the neck, is done once played: no band to play it in time with
         if ((card.family === "ear" || card.family === "fretboard") && !spot) {
           const done = next.clean >= Math.max(1, needClean);
@@ -915,7 +1107,13 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
           const sh = takeShare(follow.results);
           conclude(done ? (slow ? "ok" : "clean") : "fail", sh.total ? sh.hit / sh.total : null);
         }
-        else (spot ? endSpot : enterTime)();
+        else if (spot?.band) {
+          // the bar is clean at the player's own pace: back with the band from the slowest tempo
+          visit.current = afterPause(visit.current);
+          setHandTempo(false);
+          setBpm(minTempo);
+          setPhase("time");
+        } else (spot ? endSpot : enterTime)();
       }
       // at the player's own pace there is no band to keep going: the bars that keep going wrong come out now
       else if (sp) startSpot(sp, "pace");
@@ -935,12 +1133,39 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     return () => { afterTake.current = null; };
   }, [phase, chords.done]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Keep the completed take, but defer its next action while a menu owns the guitar.
+  // A search found to its last note: counted, never punished. The stats travel with the player.
   useEffect(() => {
-    if (phase !== "pace" || inactive || !(card?.view === "chords" ? chords.done : follow.done)) return;
+    if (phase !== "pace" || !card || !searching || !search.done) return;
+    assessment.current = conditionsFor("own-pace");
+    assessedBpm.current = bpm;
+    exposed.current = true;
+    const sum = searchSummary(search);
+    // on the neck it is also about speed: the time allowed a note shrinks as the box rises
+    const slow = card.family === "fretboard" && sum.ms / Math.max(1, sum.notes) / 1000 > PROMPT_SECS[Math.min(box, PROMPT_SECS.length - 1)];
+    const result: Result = sum.clean && !slow ? "clean" : "ok";
+    if (card.kind === "onstring" && neckDebug()) {
+      // low-string detection, logged for checking by ear before anything changes (plan §3.8)
+      console.info("[neck]", { string: card.steps[card.first]?.string, targets: midis, path: search.path, tries: search.tries, found: search.found });
+    }
+    if (card.family === "ear") saveEcho(recordCall(loadEcho(), { targets: midis, tries: search.tries, found: search.found }));
+    else saveNeck(recordSet(loadNeck(), midis.map((_, i) => {
+      const step = card.steps[card.first + i];
+      return { string: step?.string ?? 0, fret: step?.fret ?? 0, ms: search.found[i], wrong: search.tries[i] };
+    })));
+    estimator.take(result === "clean");
+    feel();
+    if (result === "clean") glint();
+    afterTake.current = () => conclude(result, sum.notes / Math.max(1, sum.notes + sum.wrong));
+    return () => { afterTake.current = null; };
+  }, [phase, search.done]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Keep the completed take, but defer its next action while a menu owns the guitar.
+  const takeDone = searching ? search.done : card?.view === "chords" ? chords.done : follow.done;
+  useEffect(() => {
+    if (phase !== "pace" || inactive || !takeDone) return;
     const id = window.setTimeout(() => afterTake.current?.(), NEXT_TAKE_MS);
     return () => window.clearTimeout(id);
-  }, [phase, inactive, card?.view, follow.done, chords.done]);
+  }, [phase, inactive, takeDone]);
 
   // Gentle ear-memory reinforcement: in own-pace mode on non-ear, non-fresh cards, if the player
   // misses the same note twice (repeated wrong pitch), quietly sound the target pitch once so
@@ -1097,12 +1322,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     if (!stableTempo) assessment.current.uninterrupted = false;
     exposed.current = true;
     if (p.heard < HEARD_FRAMES) {
-      // Stopped playing after banking a clean pass in Free Ride: bank peak clean BPM cleanly!
-      if (bankedRef.current) {
-        const b = bankedRef.current;
-        conclude("clean", b.share, undefined, { bpm: b.bpm, conditions: b.conditions });
-        return;
-      }
+      // nothing heard: not an attempt. A few of those and the band waits for a note; nothing ends.
       const n = silent + 1;
       setSilent(n);
       if (n >= SILENT_PASSES) {
@@ -1112,6 +1332,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       return;
     }
     setSilent(0);
+    setHeardBpm(assessedBpm.current);
     const score = p.hit / p.total;
     if (card.run) {
       if (card.view === "score" || card.view === "fretboard") evidence.notes(card.tl.targets.map((t) => t.midi), card.steps, p.results, p.wrong, card.first, card.last);
@@ -1146,22 +1367,58 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       trusted: isTimingTrusted(input.timingSource),
     });
     const onTime = (card.view === "chords" && card.kind !== "comping") || card.kind === "improv" || timing.steeringPass;
+    const pushPass = pushing !== null;
     if (ending) {
       if (bankedRef.current) {
-        const b = score >= card.pass && onTime && assessedBpm.current >= bankedRef.current.bpm
+        const b = !pushPass && score >= card.pass && onTime && assessedBpm.current >= bankedRef.current.bpm
           ? { bpm: assessedBpm.current, share: score, conditions: assessment.current! }
           : bankedRef.current;
         conclude("clean", b.share, undefined, { bpm: b.bpm, conditions: b.conditions });
-      } else if (score >= card.pass && onTime) conclude("ok", score);
+      } else if (score >= card.pass && onTime && !pushPass) conclude("ok", score);
       else finish();
       return;
     }
-    // First-run grace (Settle-In Pass): players frequently stumble on Pass 1 while getting their
-    // hands into position. If Pass 1 is clean, award immediate credit; if rough, forgive it without
-    // penalizing `missed`, `missRun`, tempo, or profile evidence, while letting the adaptive shadow wake up.
-    const isFirstSettle = passCount.current === 0 && !(memoryExercise && memoryStage === "hidden");
-    passCount.current++;
-    if (isFirstSettle && !(score >= card.pass && onTime)) {
+    // A new phrase that has had enough for today ends after the pass that followed, unless the
+    // player chose to stay on it.
+    if (wrapUp) {
+      const b = bankedRef.current;
+      if (b) conclude("clean", b.share, undefined, { bpm: b.bpm, conditions: b.conditions });
+      else conclude("ok", score);
+      return;
+    }
+
+    const step = visitPass(visitCfg.current, visit.current, {
+      share: score, pass: card.pass, onTime, timingMeasured: timing.measured,
+      bpm: assessedBpm.current, pending: bpm, now: performance.now(),
+    });
+    visit.current = step.state;
+    // noodling: the player isn't attempting it yet; it is not scored at all
+    if (step.quality === "noodle") return;
+
+    // the next visit checks first: the whole unit once, then a bar that is still weak goes alone
+    if (!checked.current && !spot && !step.push) {
+      checked.current = true;
+      const weak = !selfGuided && phase === "time" ? breakdown?.check(p.results, checkFirst) ?? null : null;
+      if (weak) {
+        startBandSpot(weak);
+        return;
+      }
+    }
+
+    // a push above tempo: mistakes count for nothing, and its passes never set a best
+    if (step.push) {
+      setPassLog((prev) => [...prev, { share: score, push: true, reason: "push", bpm: assessedBpm.current }]);
+      if (step.action.kind === "tempo") {
+        setPushing(null);
+        setHandTempo(false);
+        setBpm(step.action.to);
+        setTempoLift({ from: assessedBpm.current, to: step.action.to, key: Date.now() });
+      }
+      return;
+    }
+
+    // orientation: the first passes of a visit (and after a pause) count for nothing unless clean
+    if (step.action.kind === "settle") {
       setPassLog((prev) => [...prev, { share: score, settle: true, reason: "settle", bpm: assessedBpm.current }]);
       setSettling(true);
       setDecay(0.15);
@@ -1170,19 +1427,30 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     setSettling(false);
     if (card.view === "score" || card.view === "fretboard") evidence.notes(card.tl.targets.map((t) => t.midi), card.steps, p.results, p.wrong, card.first, card.last);
     evidence.timing(p.at.slice(card.first, card.last + 1));
-    const all = [...passes, score];
-    setPasses(all);
+    // the bar picture: how each bar landed, its timing once that can be trusted, the tempo it held at
+    const timedOk = timing.trusted && timing.fit && timing.limitMs > 0
+      ? p.at.map((off) => (off === null || off === undefined ? null : Math.abs(off - timing.fit!.offset) <= timing.limitMs))
+      : undefined;
+    barBook.current = updateBars(barBook.current, barsHeard(card, p.results, timedOk), { bpm: onTime ? assessedBpm.current : null, day: today(), tune: barTune });
+    // breaking down a short unit: one bar that keeps failing while the rest holds goes alone
+    const broken = !spot ? breakdown?.pass(p.results) ?? null : null;
+    if (broken && step.quality !== "clean") {
+      setPasses((prev) => [...prev, score]);
+      setPassLog((prev) => [...prev, { share: score, clean: false, reason: "notes", bpm: assessedBpm.current }]);
+      startBandSpot(broken);
+      return;
+    }
+    setPasses((prev) => [...prev, score]);
     estimator.pass(score, timing.fit ? Math.max(timing.fit.spread, Math.abs(timing.fit.drift)) : null, beatMs);
     feel();
     const sp = !spot && spotted < MAX_SPOTS && card.kind !== "improv" ? trouble?.pass(p.results) ?? null : null;
 
-    if (score >= card.pass && onTime) {
+    if (step.quality === "clean") {
       setPassLog((prev) => [...prev, { share: score, clean: true, reason: "clean", bpm: assessedBpm.current }]);
       setLoopLocked(true);
       setSuggestedSpot(null);
+      setSuggestion(null);
       setDecay(0);
-      missRun.current = 0;
-      rideMisses.current = 0;
       // Memory cards step cleanly through page → landmarks → hidden and finish when hidden lands.
       if (memoryExercise && !spot) {
         if (memoryStage !== "hidden") {
@@ -1192,88 +1460,56 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
         conclude("clean", score);
         return;
       }
-      // Bank the highest clean pass from this visit so the player can keep riding tempo safely.
-      if (!bankedRef.current || assessedBpm.current >= bankedRef.current.bpm) {
-        bankedRef.current = { bpm: assessedBpm.current, share: score, conditions: assessment.current! };
-        setBankedBpm(assessedBpm.current);
-      }
-      const rideCeiling = Math.min(maxTempo, Math.max(target, card.goalBpm + 16, (priorBestRef.current ?? card.bpm) + 20));
-      const canClimb = card.goalBpm > card.bpm && assessedBpm.current < rideCeiling && climbs.current < MAX_CLIMBS;
-      if (!canClimb) {
-        // Already at ceiling or climb cap: confirm 1 groove rep at ceiling if we haven't climbed yet, else bank clean.
-        if (climbs.current === 0 && card.goalBpm > card.bpm && ceilingHits.current === 0 && assessedBpm.current >= maxTempo) {
-          ceilingHits.current++;
-          setFreeRide(true);
-          glint();
+      // a bar working alone: once it lands clean near the unit's tempo twice, it rejoins the unit
+      if (spot?.band && unit.current) {
+        if (assessedBpm.current >= unit.current.bpm * BAR_HOLDS - 1e-9 && ++holds.current >= 2) {
+          endSpot();
           return;
         }
-        const b = bankedRef.current;
-        conclude("clean", b.share, undefined, { bpm: b.bpm, conditions: b.conditions });
-        return;
+      } else if (!spot) {
+        // Bank the highest clean pass of this visit: pushing on never costs it.
+        if (!bankedRef.current || assessedBpm.current >= bankedRef.current.bpm) {
+          bankedRef.current = { bpm: assessedBpm.current, share: score, conditions: assessment.current! };
+          setBankedBpm(assessedBpm.current);
+        }
+        // the day's target reached: the room shifts, but nothing stops
+        if (visitCfg.current.climbs && assessedBpm.current >= target) setFreeRide(true);
+        if (step.offerPush) setPushOffer(true);
       }
-      // Warm-in → Climb → Free ride: never kick the player out on the first clean pass!
-      const belowTarget = assessedBpm.current < target;
-      const far = target - assessedBpm.current > 12;
-      const step = belowTarget && far ? STEP_UP_FAR : STEP_UP;
-      const nextBpm = belowTarget ? Math.min(target, assessedBpm.current + step) : Math.min(rideCeiling, assessedBpm.current + STEP_UP);
-      climbs.current++;
-      if (assessedBpm.current >= target) setFreeRide(true);
-      setBpm(nextBpm);
-      setTempoLift({ from: assessedBpm.current, to: nextBpm, key: Date.now() });
-      lift();
-      return;
+    } else {
+      const timingOnly = score >= card.pass && !onTime;
+      setPassLog((prev) => [...prev, { share: score, clean: false, reason: timingOnly ? "timing" : "notes", bpm: assessedBpm.current }]);
+      setDecay((d) => (timingOnly ? Math.max(d, 0.28) : step.quality === "minor" ? Math.max(0.12, d * 0.8) : Math.min(0.85, Math.max(0.36, d + 0.20))));
+      setMissSerial((n) => n + 1);
+      if (step.quality !== "minor") setPushOffer(false);
+      if (sp) setSuggestedSpot(sp); // a quiet offer; the groove stays alive
     }
 
-    // Non-clean pass: distinguish timing drift (amber/yellowing) from missed notes (ochre/browning).
-    const timingOnly = score >= card.pass && !onTime;
-    setPassLog((prev) => [...prev, { share: score, clean: false, reason: timingOnly ? "timing" : "notes", bpm: assessedBpm.current }]);
-    setDecay((d) => (timingOnly ? Math.max(d, 0.28) : Math.min(0.85, Math.max(0.36, d + 0.20))));
-    setMissSerial((n) => n + 1);
-
-    // Already reached/passed target in Free Ride: allow 1 retry at the faster tempo, then bank peak cleanly!
-    // Never count detection-gap untimed passes (`timingOnly && !timing.measured`) as a Free Ride miss.
-    if (bankedRef.current && freeRide && !(timingOnly && !timing.measured)) {
-      rideMisses.current++;
-      if (rideMisses.current >= 2) {
-        const b = bankedRef.current;
-        conclude("clean", b.share, undefined, { bpm: b.bpm, conditions: b.conditions });
-      }
-      return;
-    }
-
-    // the right notes with too few attacks caught to time them, or a tune's notes right with the time
-    // not yet even: the tempo holds and nothing is held against it. Slowing a tune whose notes are
-    // there teaches nothing; its time settles with playing it, and the timing strip shows it.
-    if (timingOnly && (!timing.measured || card.family === "melody")) {
-      missRun.current = 0;
-      if (++untimed.current >= UNTIMED_PASSES) conclude("ok", score);
-      return;
-    }
-    if (timingOnly) rhythmMisses.current++;
-    const missed = all.filter((s) => s < card.pass).length + rhythmMisses.current;
-    missRun.current++;
-    if (sp) setSuggestedSpot(sp); // quiet non-yanking drill offer; groove stays alive
-    if (missed >= MAX_MISSED_PASSES) conclude("fail", Math.max(...all));
-    else if (score < MESSY && missRun.current >= 2 && card.pace) {
-      // mostly wrong notes: the band steps back until the notes are there again
-      missRun.current = 0;
+    const action = step.action;
+    if (action.kind === "tempo") {
+      setHandTempo(false);
+      setBpm(action.to);
+      setTempoLift({ from: assessedBpm.current, to: action.to, key: Date.now() });
+      if (action.why === "down") setSlowed((n) => n + 1);
+      else lift();
+    } else if (action.kind === "pace") {
+      // mostly wrong notes: the band steps back until the notes are there again; the card comes
+      // round once more later in the session
+      backFrom.current = assessedBpm.current;
       stop();
       follow.restart();
       chords.restart();
       setTakes({ clean: 0, unclean: 0 });
       setLastTake(null);
       setBacked((n) => n + 1);
+      setPushOffer(false);
       clock.current.event = performance.now();
       setPhase("pace");
-    } else if (missRun.current >= 2 && bpm > minTempo) {
-      // falling short at this tempo: it comes down a step. The first time, where this visit is
-      // heading stays put and clean passes earn the way back; after that it comes down too, so the
-      // exercise can end where the playing is.
-      missRun.current = 0;
-      const slower = Math.max(minTempo, bpm - STEP_DOWN);
-      setBpm(slower);
-      if (slowed >= 1) setTarget(slower);
-      setSlowed((s) => s + 1);
+    } else if (action.kind === "enough") {
+      setWrapUp(true);
+      setPushOffer(false);
+    } else if (action.kind === "suggest") {
+      setSuggestion({ reason: action.reason, bpm: action.bpm });
     }
   }, [playback.lastPass]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1290,6 +1526,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       if (run >= 4) {
         setSilent(0);
         setWaiting(false);
+        visit.current = afterPause(visit.current);
         setLoopKey((k) => k + 1);
       }
     });
@@ -1351,6 +1588,14 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     if (memoryExercise && !spot && memoryStage !== "page") return; // recall stays quiet until help is requested
     const c = clock.current;
     const still = now - Math.max(c.heard, c.event);
+    // an echo is never given away note by note: after a long silence the call is played again
+    if (card.family === "ear") {
+      if (still >= NUDGE_MS + REPLAY_MS) {
+        c.event = now;
+        hear();
+      }
+      return;
+    }
     if (c.nudges >= NUDGES) {
       // a whole tune stays where the player left it: the score never jumps back to the top by itself
       if (still >= REPLAY_MS && !card.run && card.step?.kind !== "tune") {
@@ -1404,6 +1649,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       last = m;
       if (run < 4) return;
       clock.current.event = f.now;
+      visit.current = afterPause(visit.current);
       setAway(false);
       setPaused(false);
       setLoopKey((k) => k + 1);
@@ -1422,6 +1668,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     } else if (listening && lostInput.current) {
       lostInput.current = false;
       clock.current.event = performance.now();
+      visit.current = afterPause(visit.current);
       setPaused(false);
       setLoopKey((k) => k + 1);
     }
@@ -1437,6 +1684,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     } else {
       lostInput.current = false;
       clock.current.event = performance.now();
+      visit.current = afterPause(visit.current);
       if (phase === "time") setLoopKey((k) => k + 1);
     }
     setAway(false);
@@ -1457,11 +1705,14 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       if (bankedRef.current) {
         const b = bankedRef.current;
         conclude("clean", b.share, undefined, { bpm: b.bpm, conditions: b.conditions });
+      } else if (!selfGuided && passes.length >= 2) {
+        parking.current = suggestion !== null;
+        conclude("ok", Math.max(...passes));
       } else conclude("skip");
     }
     else if (pos + 1 < queue.length) setPos(pos + 1);
     else finish();
-  }, [card, phase, nextPhase, stop, conclude, pos, queue.length, finish, enterTime, spot, endSpot]);
+  }, [card, phase, nextPhase, stop, conclude, pos, queue.length, finish, enterTime, spot, endSpot, selfGuided, passes, suggestion]);
 
   /** Step back to the previous exercise in this session. */
   const prev = useCallback(() => {
@@ -1488,6 +1739,13 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
         conclude("clean", b.share, undefined, { bpm: b.bpm, conditions: b.conditions });
         return;
       }
+      // leaving a visit that was really played: it stays in its box and, after a long fight, it is
+      // set aside to come back a few exercises later. Nothing is a failure.
+      if (!selfGuided && phase === "time" && passes.length >= 2) {
+        parking.current = suggestion !== null;
+        conclude("ok", Math.max(...passes));
+        return;
+      }
       let recordingId: string | undefined;
       if (selfGuided && card.run) {
         const rec = take.current;
@@ -1499,7 +1757,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     }
     else if (pos + 1 < queue.length) setPos(pos + 1);
     else finish();
-  }, [card, phase, conclude, pos, queue.length, finish, selfGuided, bpm, options.arrangementFingerprint, options.arrangementFingerprints, tuneIds, guideMelody, nudge, follow.take, mix.shadow]);
+  }, [card, phase, conclude, pos, queue.length, finish, selfGuided, bpm, options.arrangementFingerprint, options.arrangementFingerprints, tuneIds, guideMelody, nudge, follow.take, mix.shadow, passes, suggestion]);
 
   /**
    * Explicitly accept this piece as done and exclude it from future sessions/scoring.
@@ -1607,6 +1865,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       setPaused(false);
       setAway(false);
       setWaiting(false);
+      restoreUnit();
       setSpot(null); // asking for the whole of it ends a part taken out
       clock.current.event = performance.now();
       if (to === "pace") {
@@ -1637,28 +1896,67 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     setLoopLocked(false);
     setTempoLift(null);
     bankedRef.current = null;
-    rideMisses.current = 0;
-    ceilingHits.current = 0;
     setBankedBpm(null);
     setFreeRide(false);
     setSuggestedSpot(null);
+    setSuggestion(null);
+    setPushOffer(false);
+    setPushing(null);
+    setWrapUp(false);
     setDecay(0);
-    passCount.current = 0;
-    climbs.current = 0;
+    restoreUnit();
+    visit.current = startVisit(visitCfg.current, performance.now());
     setSilent(0);
     setSpot(null);
     restartFollow();
     restartChords();
+    restartSearch();
     setPhase("intro");
-  }, [card, stop, restartFollow, restartChords]);
+  }, [card, stop, restartFollow, restartChords, restartSearch]);
 
   /** By hand: the tempo moves at once (the band doesn't stop), and so does where this visit is heading. */
   const tempo = useCallback((delta: number) => {
     const next = Math.min(maxTempo, Math.max(minTempo, bpm + delta));
     if (phase === "time" && next !== bpm) manualTempoChanged.current = true;
+    setHandTempo(true);
     setBpm(next);
     setTarget((t) => Math.min(maxTempo, Math.max(minTempo, t + delta)));
   }, [minTempo, maxTempo, bpm, phase]);
+
+  /** A push about 10% above the stable tempo for about 30 seconds; then back to exactly here. */
+  const push = useCallback(() => {
+    if (phase !== "time" || pushing || selfGuided) return;
+    const started = startPush(visitCfg.current, visit.current, bpm, performance.now());
+    visit.current = started.state;
+    setPushOffer(false);
+    setSuggestion(null);
+    setPushing({ from: bpm, to: started.to });
+    setHandTempo(false);
+    setBpm(started.to);
+    setTempoLift({ from: bpm, to: started.to, key: Date.now() });
+  }, [phase, pushing, selfGuided, bpm]);
+
+  /** Stay on a new phrase past "enough for today": it becomes open-ended. */
+  const stayOn = useCallback(() => {
+    if (!wrapUp) return;
+    visitCfg.current = stay(visitCfg.current);
+    setLearning(false);
+    setWrapUp(false);
+  }, [wrapUp]);
+
+  /** Keep at a long fight: no suggestion for a while. */
+  const keepAt = useCallback(() => {
+    visit.current = keepAtIt(visit.current);
+    setSuggestion(null);
+  }, []);
+
+  // the contextual key: one action at a time, never the dedicated Next
+  const actKind: ActKind | null = phase !== "time" || selfGuided ? null : wrapUp ? "stay" : pushOffer && !pushing ? "push" : suggestion ? "keep" : null;
+  const act = useCallback(() => {
+    if (actKind === "stay") stayOn();
+    else if (actKind === "push") push();
+    else if (actKind === "keep") keepAt();
+  }, [actKind, stayOn, push, keepAt]);
 
   useEffect(() => () => hush(), []);
 
@@ -1667,6 +1965,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   const results = useMemo((): NoteResult[] => {
     if (!card) return [];
     if (selfGuided) return card.tl.targets.map(() => null);
+    if (phase === "pace" && searching) return card.tl.targets.map((_, i) => (i >= card.first && i - card.first < search.index ? "hit" : null));
     if (phase === "pace" && card.view !== "chords") {
       const out: NoteResult[] = card.tl.targets.map(() => null);
       follow.results.forEach((r, i) => (out[card.first + i] = r));
@@ -1675,20 +1974,23 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     if (phase === "pace") return card.tl.targets.map((_, i) => (i >= card.first && i < card.first + chords.index ? "hit" : null));
     if (phase === "time") return playback.results.map((r, i) => (i >= card.first && i <= card.last ? r : null));
     return card.tl.targets.map(() => null);
-  }, [card, phase, follow.results, chords.index, playback.results, selfGuided]);
+  }, [card, phase, follow.results, chords.index, playback.results, selfGuided, searching, search.index]);
 
   /** The pitch played in place of each missed note: drawn as a shadow next to it. */
   const shadows = useMemo((): (number | null)[] => {
     if (!card || card.view === "chords" || selfGuided) return [];
     const out: (number | null)[] = [];
+    if (searching) return out; // a search shows distance, never the note a wrong one stood for
     if (phase === "pace") follow.wrongAt.forEach((m, i) => (out[card.first + i] = follow.results[i] === "miss" ? m : null));
     else if (phase === "time") playback.wrong.forEach((m, i) => (out[i] = playback.results[i] === "miss" ? m : null));
     return out;
-  }, [card, phase, follow.wrongAt, follow.results, playback.wrong, playback.results, selfGuided]);
+  }, [card, phase, follow.wrongAt, follow.results, playback.wrong, playback.results, selfGuided, searching]);
 
   const active = !card
     ? -1
-    : phase === "pace"
+    : phase === "pace" && searching
+      ? search.done ? -1 : card.first + search.index
+      : phase === "pace"
       ? card.view === "chords"
         ? chords.done
           ? -1
@@ -1746,6 +2048,18 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     setLoopMode,
     loopLocked,
     tempoLift,
+    // a decided tempo that has not landed yet: shown a pass ahead
+    tempoAhead: phase === "time" && heardBpm !== null && heardBpm !== bpm && !handTempo ? bpm : null,
+    learning,
+    wrapUp,
+    suggestion,
+    pushOffer,
+    pushing,
+    actKind,
+    act,
+    push,
+    stayOn,
+    keepAt,
     breathing: playback.breathing,
     reentry: playback.reentry,
     slowed,
@@ -1758,6 +2072,8 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     whole,
     follow,
     chords,
+    search,
+    searching,
     playback: selfGuided ? { ...playback, lastPass: null, drift: null } : playback,
     beat: playback.beat,
     results,

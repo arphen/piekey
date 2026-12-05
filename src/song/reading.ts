@@ -39,6 +39,22 @@ export const KNOWN: Known[] = [
   { title: "Pachelbel's Canon", minor: false, bars: ["3':2 2':2", "1':2 7:2", "6:2 5:2", "6:2 7:2"] },
 ];
 
+/**
+ * The motif library: openings of classical works long in the public domain, transcribed for this
+ * project as scale degrees (provenance in ASSETS.md). Played in the key of the tune that asks for
+ * them, so between them and the tunes above every key comes round.
+ */
+export const MOTIFS: Known[] = [
+  { title: "Beethoven · Symphony No. 5", minor: true, bars: ["r:.5 5:.5 5:.5 5:.5 3:2", "r:.5 4:.5 4:.5 4:.5 2:2"] },
+  { title: "Mozart · Symphony No. 40", minor: true, bars: ["6:.5 5:.5 5 6:.5 5:.5 5", "6:.5 5:.5 5 3':2", "3':.5 2':.5 1' 1':.5 7:.5 6", "6:.5 5:.5 4 4:2"] },
+  { title: "Mozart · Rondo alla turca", minor: true, bars: ["2:.25 1:.25 #7,:.25 1:.25 3 4:.25 3:.25 2:.25 3:.25 5", "6:.25 5:.25 #4:.25 5:.25 2':.25 1':.25 #7:.25 1':.25 2':.25 1':.25 #7:.25 1':.25 3'"] },
+  { title: "Haydn · Surprise Symphony", minor: false, bars: ["1 1 3 3", "5 5 3:2", "4 4 2 2", "7, 7, 5,:2"] },
+  { title: "Dvořák · New World Largo", minor: false, bars: ["3:1.5 5:.5 5:2", "3:1.5 2:.5 1:2", "2 3 5 3", "2:4"] },
+];
+
+/** Everything a "tune you know" card draws from: the tunes, then the motif library. */
+export const READING_LIBRARY: readonly Known[] = [...KNOWN, ...MOTIFS];
+
 const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 const MINOR = [0, 2, 3, 5, 7, 8, 10];
 
@@ -84,7 +100,7 @@ export function knownLine(tune: Known, tonic: number, w: Window, maxBars?: numbe
 
 /** Which known tune this visit: all of them once, in an order of the player's own, before any comes again. */
 export function pickKnown(order: () => number, visit: number): Known {
-  return shuffled(KNOWN, order)[visit % KNOWN.length];
+  return shuffled([...READING_LIBRARY], order)[visit % READING_LIBRARY.length];
 }
 
 // ---------- the melody, with notes moved ----------
