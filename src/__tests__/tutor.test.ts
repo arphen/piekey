@@ -18,7 +18,8 @@ import { createEvidence, timingOf, type Evidence } from "../song/evidence";
 import { boxCounts, excludeCard, NEVER, planSession, restoreCard, unlocked, type Attempt, type Store } from "../song/leitner";
 import { buildProfile } from "../song/profile";
 import { cardTrend } from "../song/stats";
-import { arrangementIdentity, createGoal, getGoals, GOALS_KEY, goalDeck, goalProgress, loadActiveGoal, saveGoal, setActiveGoal } from "../song/goals";
+import { arrangementIdentity } from "../tunes/arrangement";
+import { createGoal, getGoals, GOALS_KEY, goalDeck, goalProgress, loadActiveGoal, saveGoal, setActiveGoal } from "../song/goals";
 
 const step = (string: number, fret: number): PatternStep => ({ string, fret, pc: 0, midi: 0, startBeat: 0, durationBeats: 1 });
 

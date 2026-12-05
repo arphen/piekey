@@ -1,5 +1,6 @@
 import { clearStorageError, getStoredItem, reportStorageError, setStoredItem } from "../storage";
 import { validGoalData } from "../sync/model";
+import { arrangementIdentity, type ArrangementIdentity } from "../tunes/arrangement";
 import type { LeadSheet } from "../tunes/musicxml";
 import type { Card, Deck } from "./deck";
 import type { Store } from "./leitner";
@@ -9,7 +10,7 @@ export interface Goal {
   v: 1;
   id: string;
   tuneId: string;
-  arrangement: { version: 1; fingerprint: string };
+  arrangement: ArrangementIdentity;
   kind: GoalKind;
   tempo: { minBpm: number; targetBpm: number };
   essentialTasks: { cardId: string; targetBpm: number }[];
@@ -29,25 +30,6 @@ const listeners = new Set<() => void>();
 let cachedRaw: string | null | undefined;
 let snapshot = EMPTY;
 let valid = true;
-
-/** A versioned musical change detector, independent of display position and chosen fingering. */
-export function arrangementIdentity(sheet: LeadSheet): Goal["arrangement"] {
-  const music = JSON.stringify([
-    sheet.keySignature, sheet.timeSignature, sheet.tempo, sheet.source?.partId ?? null, sheet.source?.voice ?? null,
-    sheet.barNumbers,
-    sheet.bars.map((bar) => [bar.barIndex, bar.beats, bar.chordSymbols, bar.chordBeats, bar.repeatStart, bar.repeatEnd,
-      bar.volta, bar.section, bar.tempo, bar.keyChange, bar.timeChange, bar.jumps,
-      bar.notes.map(({ string: _string, fret: _fret, ...note }) => note)]),
-    sheet.comp.map((event) => [event.bar, event.beat, event.dur, event.midis]),
-  ]);
-  let a = 2166136261;
-  let b = 5381;
-  for (let i = 0; i < music.length; i++) {
-    a = Math.imul(a ^ music.charCodeAt(i), 16777619);
-    b = Math.imul(b, 33) ^ music.charCodeAt(i);
-  }
-  return { version: 1, fingerprint: `${(a >>> 0).toString(16)}-${(b >>> 0).toString(16)}-${music.length}` };
-}
 
 function route(deck: Deck, kind: GoalKind): Card[] {
   const byId = new Map(deck.cards.map((card) => [card.id, card]));

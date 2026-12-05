@@ -642,7 +642,10 @@ stop-and-save. Take conditions/fingerprints survive transfer manifests and file 
 
 Small records stay in `localStorage`; large imported XML uses IndexedDB (`guitar-tune-files`).
 Practice/library persistence goes through `src/storage.ts`: failures appear in `SaveNotice`,
-pending writes are read through on remount, and retries/backups can rescue them. Store versions
+pending writes are read through on remount, and retries/backups can rescue them. `storage.ts`
+imports nothing: the sync journal registers its recorder with `setStorageChangeRecorder` when it
+loads, and `main.tsx` imports the journal first, so every journaled write is recorded. (Storage once
+imported the journal directly, which tied every feature store into one import cycle with sync.) Store versions
 and existing key names stay compatible. There is no general migration framework.
 
 Imported scores are persistent browser data, separate from repository files and the production

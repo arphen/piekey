@@ -125,8 +125,9 @@ Run from the repository root. Prefer quiet forms and redirect long output.
 | Tests | `make test` (quiet summary; full log on failure); `npm test` for the full Vitest reporter |
 | Preview | `make preview` (port 4173) |
 | Repo map | `make map-update` / `make map-check` |
-| Full gate | `make check` (typecheck + map freshness + tests) |
-| Git hooks | `make hooks` (also run by `make install`): pre-commit = typecheck + map, pre-push = `make check`; tracked in `.githooks/` |
+| Import cycles | `make cycles` (runtime cycles in `src/`; type-only imports are exempt) |
+| Full gate | `make check` (typecheck + map freshness + import cycles + tests) |
+| Git hooks | `make hooks` (also run by `make install`): pre-commit = typecheck + map + cycles, pre-push = `make check`; tracked in `.githooks/` |
 | Publish | `make publish [MSG="..."]`: commits any changes, prints the delta and unmerged branches, runs `make check` + build, pushes `HEAD` to `main` (deploys Pages). `SKIP=1` skips the build; `make report` is the read-only report |
 
 `npm run build` runs `tsc` then Vite; `npm run typecheck` is the fast feedback loop. Unit and
@@ -147,6 +148,10 @@ every push to `main`, then deploys Pages; `make check` is the same gate locally.
 
 ## Architecture rules
 
+- No runtime import cycles in `src/` (`make cycles`, part of `make check`). `storage.ts` sits below
+  sync: the journal registers with it through `setStorageChangeRecorder`, so never import `sync/*`
+  from `storage.ts`. Pure identities live with their data (`tunes/arrangement.ts`), not with the
+  stores that use them.
 - Keep `src/core/` pure: no React, DOM, browser APIs, or audio. It is the shared music domain and is
   consumed by UI, audio, tutor, reading and song modules.
 - Put stateful/browser behavior in hooks (`use*.ts`), presentational UI in `src/components/`, and
@@ -252,7 +257,7 @@ explicitly redistributable, with provenance.
   Check existing coverage first; avoid duplicate happy paths, copy checks and internal call counts.
   Reuse the existing suites, run the targeted test file while iterating, and run the full suite
   once before handing off.
-- Before handing off: run `make check` (quiet typecheck + map freshness + tests); regenerate the map
+- Before handing off: run `make check` (quiet typecheck + map freshness + import cycles + tests); regenerate the map
   if files moved.
 - Keep runs concise: use `build:quiet` and `make test` (summary only, bounded failure tail);
   redirect long logs and read the tail. Use `git status --short` / `git diff --stat` instead of

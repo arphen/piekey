@@ -1,5 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+// The sync journal registers with storage on load; import it before anything can write.
+import "./sync/journal";
 import App from "./App";
 import { initCalibration } from "./listen/calibration";
 import { registerOfflineShell } from "./pwa";

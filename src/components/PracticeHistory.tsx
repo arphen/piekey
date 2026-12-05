@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import { FAMILY_LABEL, type Deck } from "../song/deck";
-import { arrangementIdentity } from "../song/goals";
+import { arrangementIdentity } from "../tunes/arrangement";
 import type { Attempt, AttemptConditions } from "../song/leitner";
 import type { ExerciseHistory, PracticeTempoPoint } from "../song/practiceHistory";
 import { familyOf } from "../song/stats";

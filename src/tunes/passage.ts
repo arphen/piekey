@@ -1,4 +1,4 @@
-import { arrangementIdentity } from "../song/goals";
+import { arrangementIdentity } from "./arrangement";
 import type { LeadSheet } from "./musicxml";
 import type { Timeline } from "./order";
 

@@ -2,7 +2,7 @@ SHELL := /bin/bash
 NPM_REGISTRY ?= https://registry.npmjs.org
 PORT ?= 5173
 
-.PHONY: install run build preview stop test test-file test-related typecheck quick lint map-update map-check check hooks publish report
+.PHONY: install run build preview stop test test-file test-related typecheck quick lint cycles map-update map-check check hooks publish report
 
 install:
 	npm install --registry $(NPM_REGISTRY)
@@ -76,12 +76,16 @@ map-update:
 map-check:
 	@node scripts/generate-repo-map.mjs --check
 
-check: typecheck map-check test
+# Runtime import cycles in src/ (type-only imports are exempt).
+cycles:
+	@node scripts/check-cycles.mjs
 
-# Point git at the tracked hooks: pre-commit (typecheck + map) and pre-push (full check).
+check: typecheck map-check cycles test
+
+# Point git at the tracked hooks: pre-commit (typecheck + map + cycles) and pre-push (full check).
 hooks:
 	@git config core.hooksPath .githooks
-	@echo "git hooks installed from .githooks (pre-commit: typecheck + map, pre-push: make check)"
+	@echo "git hooks installed from .githooks (pre-commit: typecheck + map + cycles, pre-push: make check)"
 
 # One command to ship: commit whatever changed, run the full gate and a build, push to main (which
 # deploys GitHub Pages via .github/workflows/pages.yml). Never forced; fails if main moved elsewhere.

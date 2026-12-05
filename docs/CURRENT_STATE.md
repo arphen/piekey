@@ -713,7 +713,7 @@ These modules remain in the source. Review their consumers before removing them.
 npm run typecheck        # strict TypeScript check
 make test                # focused unit/component suites
 make map-check           # generated repo-map freshness
-make check               # typecheck + map freshness + tests
+make check               # typecheck + map freshness + import cycles + tests
 ```
 
 For runtime verification, start `make run`, open the Vite URL, and exercise each tab with a guitar

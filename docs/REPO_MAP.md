@@ -146,6 +146,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 
 ## scripts
 
+- `scripts/check-cycles.mjs`
 - `scripts/generate-repo-map.mjs`
 
 ## src
@@ -261,7 +262,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/SessionSummary.tsx` — `SessionSummary:88`
 - `src/components/ShapesView.tsx` — `ShapesView:16`
 - `src/components/SkillTree.tsx` — `SkillTree:18`
-- `src/components/SongCoach.tsx` — `RoomSurface:106`, `RoomRequest:108`, `RoomHandle:113`, `openPractice:267`, `SongCoach:337`, `SongCoachRoom:345`
+- `src/components/SongCoach.tsx` — `RoomSurface:107`, `RoomRequest:109`, `RoomHandle:114`, `openPractice:268`, `SongCoach:338`, `SongCoachRoom:346`
 - `src/components/SongMap.tsx` — `SongMap:138`
 - `src/components/SpotifyRepertoirePanel.tsx` — `SpotifyRepertoirePanel:27`
 - `src/components/Transport.tsx` — `Transport:18`
@@ -370,7 +371,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/freeplay.ts` — `Onset:25`, `createOnsets:39`, `KeyGuess:105`, `guessKey:128`, `Pattern:156`, `PATTERN_LABEL:157`, `guessPattern:162`, `Division:189`, `DIVISION_LABEL:190`, `Grid:195`, `readGrid:205`, `steadyGap:236`, `CLICK_MIN:243`, `CLICK_MAX:244`, `clickFor:249`, `Mood:260` (+14 more)
 - `src/song/fretboard.ts` — `Prompt:11`, `STRING_NAMES:18`, `stringPrompts:27`, `thirdPrompts:51`, `tonePrompts:68`
 - `src/song/goalEvidence.ts` — `GoalEvidence:5`, `projectGoalEvidence:9`
-- `src/song/goals.ts` — `GoalKind:7`, `Goal:8`, `GoalStore:18`, `GOAL_LABELS:22`, `GOALS_KEY:25`, `LOCAL_GOAL_LIMIT:26`, `arrangementIdentity:34`, `createGoal:75`, `getGoals:90`, `subscribeGoals:115`, `saveGoal:134`, `setActiveGoal:146`, `goalMatches:153`, `loadActiveGoal:157`, `goalDeck:163`, `goalProgress:173`
+- `src/song/goals.ts` — `GoalKind:8`, `Goal:9`, `GoalStore:19`, `GOAL_LABELS:23`, `GOALS_KEY:26`, `LOCAL_GOAL_LIMIT:27`, `createGoal:57`, `getGoals:72`, `subscribeGoals:97`, `saveGoal:116`, `setActiveGoal:128`, `goalMatches:135`, `loadActiveGoal:139`, `goalDeck:145`, `goalProgress:155`
 - `src/song/harmony.ts` — `ChordKind:15`, `Chord:17`, `parseChord:53`, `isDominant:108`, `isMinorType:109`, `pretty:114`, `ScaleKind:125`, `Scale:139`, `Mode:148`, `Key:149`, `nice:163`, `makeScale:171`, `makeKey:179`, `spellIn:191`, `ChordEvent:200`, `KeyCentre:212` (+4 more)
 - `src/song/ids.ts` — `GLUE:6`, `isShared:9`, `glue:11`, `localId:14`, `tuneOf:20`
 - `src/song/judge.ts` — `takeShare:11`, `cleanTake:16`
@@ -416,11 +417,11 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/useThemePicker.ts` — `useThemePicker:14`
 - `src/song/visit.ts` — `PassQuality:15`, `GAP_CLEAN:17`, `GAP_MINOR:18`, `ABOVE_STEP:19`, `MAX_STEP:20`, `MAX_STEP_SHARE:21`, `DOWN_SHARE:22`, `ORIENTATION:23`, `AFTER_PAUSE:24`, `STALL_PASSES:25`, `STALL_MS:26`, `PUSH_SHARE:27`, `PUSH_MS:28`, `ENOUGH_SHARE:29`, `ENOUGH_SLOW_BPM:30`, `ENOUGH_PASSES:31` (+15 more)
 - `src/song/voicings.ts` — `VoicingNote:10`, `Voicing:17`, `voiceChords:75`
-- `src/storage.ts` — `StorageIssue:4`, `pendingStorageWrites:14`, `getStoredItem:15`, `storedKeys:18`, `retryStorageWrites:32`, `getStorageIssues:38`, `subscribeStorageIssues:39`, `reportStorageError:44`, `clearStorageError:53`, `setStoredItem:59`, `removeStoredItem:74`
+- `src/storage.ts` — `setStorageChangeRecorder:7`, `StorageIssue:12`, `pendingStorageWrites:22`, `getStoredItem:23`, `storedKeys:26`, `retryStorageWrites:40`, `getStorageIssues:46`, `subscribeStorageIssues:47`, `reportStorageError:52`, `clearStorageError:61`, `setStoredItem:67`, `removeStoredItem:82`
 - `src/styles.css`
 - `src/sync/devices.ts` — `RememberedDevice:3`, `DevicePreferences:4`, `loadDevicePreferences:7`, `saveDevicePreferences:20`
 - `src/sync/exchange.ts` — `RecordingDescriptor:12`, `ExchangeProgress:25`, `ExchangeResult:26`, `parseRecordingManifest:36`, `recordingHash:57`, `exchangeState:96`, `createTransferFile:155`, `importTransferFile:168`
-- `src/sync/journal.ts` — `SyncTransaction:4`, `syncableStorageKey:5`, `SyncState:17`, `getSyncState:27`, `subscribeSyncState:28`, `recordStorageChange:169`, `recordLibraryChange:175`, `recordLibraryRemoval:190`, `bootstrapStorage:195`, `bootstrapLibrary:198`, `withSyncSuppressed:202`, `flushSyncJournal:212`, `readSyncJournal:218`, `PracticeTransactionRead:237`, `readPracticeTransactions:242`, `importSyncTransactions:272`
+- `src/sync/journal.ts` — `SyncTransaction:5`, `syncableStorageKey:6`, `SyncState:18`, `getSyncState:28`, `subscribeSyncState:29`, `recordStorageChange:170`, `recordLibraryChange:176`, `recordLibraryRemoval:191`, `bootstrapStorage:196`, `bootstrapLibrary:199`, `withSyncSuppressed:203`, `flushSyncJournal:213`, `readSyncJournal:219`, `PracticeTransactionRead:238`, `readPracticeTransactions:243`, `importSyncTransactions:273`
 - `src/sync/merge.ts` — `Projection:315`, `projectTransactions:318`
 - `src/sync/model.ts` — `SyncTransaction:12`, `SyncSnapshot:30`, `SyncConflict:38`, `MergeResult:45`, `syncableStorageKey:55`, `isRecord:59`, `canonical:64`, `parseValue:70`, `validTune:75`, `validAttemptConditions:96`, `validGoalData:175`, `parseSyncSnapshot:236`, `addedRows:268`, `compactValues:280`, `unionTransactions:311`
 - `src/sync/state.ts` — `MergeResult:7`, `SyncConflict:7`, `SyncSnapshot:7`, `SyncTransaction:7`, `parseSyncSnapshot:8`, `flushSyncJournal:9`, `getSyncState:9`, `subscribeSyncState:9`, `initializeSyncJournal:15`, `captureSnapshot:29`, `mergeSnapshot:94`
@@ -439,6 +440,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/triads/triads.ts` — `Quality:14`, `Mode:15`, `Ask:16`, `Inversion:17`, `TriadKey:19`, `TRIAD_KEYS:29`, `MINOR_KEYS:35`, `RINGS:40`, `FIGURE:47`, `LAYERS:50`, `Triad:59`, `TriadCard:67`, `Choice:78`, `pcOf:89`, `invert:105`, `degreeTriad:114` (+15 more)
 - `src/triads/useTriads.ts` — `PLAY_BOX:26`, `TriadAnswer:29`, `useTriads:38`
 - `src/tunes/agentPrompt.ts` — `MUSICXML_AGENT_PROMPT:2`
+- `src/tunes/arrangement.ts` — `ArrangementIdentity:4`, `arrangementIdentity:7`
 - `src/tunes/backup.ts` — `PracticeBackup:17`, `createBackup:88`, `parseBackup:104`, `restoreBackup:166`
 - `src/tunes/campfire.css`
 - `src/tunes/campfire.ts` — `CampfireBar:7`, `CampfireSection:16`, `CampfireChord:22`, `CampfireSheet:27`, `transposeKey:49`, `transposeChord:62`, `buildCampfireSheet:78`

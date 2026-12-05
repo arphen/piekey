@@ -1,4 +1,12 @@
-import { recordStorageChange } from "./sync/journal";
+// Storage sits below sync: the journal registers its recorder here (sync/journal.ts) instead of this
+// module importing the journal. Importing it closed a cycle through sync/model and every feature
+// store that persists through this module. main.tsx imports the journal before anything can write.
+type ChangeRecorder = (key: string, before: string | null, after: string | null) => void;
+let recordChange: ChangeRecorder | null = null;
+
+export function setStorageChangeRecorder(recorder: ChangeRecorder | null): void {
+  recordChange = recorder;
+}
 
 // A failed browser write must stay visible after the component that made it has gone away.
 export interface StorageIssue {
@@ -59,7 +67,7 @@ export function clearStorageError(area: string): void {
 export function setStoredItem(key: string, value: string, journal = true): boolean {
   let before: string | null = null;
   try { before = getStoredItem(key); } catch { /* The journal keeps the pending value below. */ }
-  if (journal) recordStorageChange(key, before, value);
+  if (journal) recordChange?.(key, before, value);
   try {
     localStorage.setItem(key, value);
     pending.delete(key);
@@ -74,7 +82,7 @@ export function setStoredItem(key: string, value: string, journal = true): boole
 export function removeStoredItem(key: string, journal = true): boolean {
   let before: string | null = null;
   try { before = getStoredItem(key); } catch { /* The journal keeps the pending removal below. */ }
-  if (journal) recordStorageChange(key, before, null);
+  if (journal) recordChange?.(key, before, null);
   try {
     localStorage.removeItem(key);
     pending.delete(key);

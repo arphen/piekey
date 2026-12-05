@@ -185,7 +185,7 @@ make test-file   # one test file: make test-file FILE=src/__tests__/song.test.ts
 make test        # quiet Vitest summary (full log on failure)
 make typecheck   # fast TypeScript feedback
 make preview     # serve the production build on port 4173
-make check       # handoff gate: typecheck + repo-map freshness + tests
+make check       # handoff gate: typecheck + repo-map freshness + import cycles + tests
 ```
 
 ## Documentation

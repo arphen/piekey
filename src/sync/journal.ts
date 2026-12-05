@@ -1,3 +1,4 @@
+import { setStorageChangeRecorder } from "../storage";
 import type { TuneEntry } from "../tunes/library";
 import { canonical, compactValues, syncableStorageKey, unionTransactions, type SyncTransaction } from "./model";
 
@@ -302,3 +303,6 @@ export async function importSyncTransactions(incoming: readonly SyncTransaction[
     tx.onerror = tx.onabort = () => reject(failure ?? tx.error ?? new Error("The incoming exchange could not be saved."));
   });
 }
+
+// Every journaled browser write is recorded from the moment this module loads (see storage.ts).
+setStorageChangeRecorder((key, before, after) => recordStorageChange(key, before, after));
