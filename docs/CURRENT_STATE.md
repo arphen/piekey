@@ -100,8 +100,8 @@ delivery notes there, newest first, and change this file only where a feature's 
 
 ## Product direction
 
-[SOL_OPINION.md](../SOL_OPINION.md) is the comprehensive product review and proposed roadmap. It
-separates the current engine from longer-term design, curriculum, assessment, reliability,
+[SOL_OPINION.md](archive/SOL_OPINION.md) (archived) is the 2026-11-18 product review and proposed
+roadmap. It separates the current engine from longer-term design, curriculum, assessment, reliability,
 platform and agent-bridge proposals. [SOL_IMPLEMENTATION.md](SOL_IMPLEMENTATION.md) records
 which engineering slices are implemented and which validation/content work remains.
 

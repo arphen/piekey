@@ -9,7 +9,7 @@ second version.
 
 ## The student
 
-Taken from [PLAN.md](../../PLAN.md), the saved preferences, and what the library holds:
+Taken from [PLAN.md](../archive/PLAN.md), the saved preferences, and what the library holds:
 
 - Acoustic guitar through a Scarlett 2i2. Frets 0–10 by default; the whole neck is opt-in.
 - Knows the major scale in several positions and the routine scale → thirds → triads → 7ths.

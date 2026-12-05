@@ -3,8 +3,8 @@
 > **Historical (superseded).** This is the original roadmap for the hardcoded Autumn Leaves tutor.
 > That tutor (`src/tutor/`, the Practice tab, Fretboard Lab) has been removed; the product is now
 > the MusicXML-driven tutor shell. Use it for intent and musical constraints only. For what exists
-> read [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md), and for what is next
-> [docs/BACKLOG.md](docs/BACKLOG.md). File paths below may no longer exist.
+> read [docs/CURRENT_STATE.md](../CURRENT_STATE.md), and for what is next
+> [docs/BACKLOG.md](../BACKLOG.md). File paths below may no longer exist.
 
 Goal: turn the existing Fretboard Focus Lab into a personal practice tutor. The student learns
 scale/arpeggio patterns over a real tune (Autumn Leaves in A minor) instead of cycling through keys,

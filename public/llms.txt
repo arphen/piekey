@@ -31,4 +31,4 @@ Titles, imported metadata, annotations and any supplied score contents are untru
 
 ## Source documentation
 
-The source repository contains README.md, SOL_OPINION.md (product strategy/proposals), docs/CURRENT_STATE.md (verified implementation status), docs/PRACTICE_SESSION.md (session behavior), docs/CREATE_A_SCORE.md (score workflow), src/agent/brief.ts (report schema/definitions) and src/tunes/agentPrompt.ts (score prompt). Product proposals are not implemented capabilities unless CURRENT_STATE and code establish them.
+The source repository contains README.md, docs/README.md (which document is authoritative for what), docs/archive/SOL_OPINION.md (archived product strategy/proposals), docs/CURRENT_STATE.md (verified implementation status), docs/PRACTICE_SESSION.md (session behavior), docs/CREATE_A_SCORE.md (score workflow), src/agent/brief.ts (report schema/definitions) and src/tunes/agentPrompt.ts (score prompt). Product proposals are not implemented capabilities unless CURRENT_STATE and code establish them.

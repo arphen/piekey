@@ -52,9 +52,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `ASSETS.md`
 - `LICENSE`
 - `Makefile`
-- `PLAN.md`
 - `README.md`
-- `SOL_OPINION.md`
 - `THIRD_PARTY_NOTICES.md`
 - `index.html`
 - `package.json`
@@ -70,9 +68,13 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `docs/CURRENT_STATE.md`
 - `docs/LIVING_POOL_PLAN.md`
 - `docs/PRACTICE_SESSION.md`
+- `docs/README.md`
 - `docs/SESSION_CONTENT_PLAN.md`
 - `docs/SOL_IMPLEMENTATION.md`
 - `docs/SUPPORTED_SETUPS.md`
+- `docs/archive/PLAN.md`
+- `docs/archive/SOL_OPINION.md`
+- `docs/archive/todo.md`
 - `docs/tutor/01-student-model.md`
 - `docs/tutor/02-session-planner.md`
 - `docs/tutor/03-time-and-rhythm.md`

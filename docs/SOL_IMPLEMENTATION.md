@@ -1,6 +1,6 @@
 # Sol implementation ledger
 
-Updated 2026-11-18. This records delivery against [SOL_OPINION.md](../SOL_OPINION.md),
+Updated 2026-11-18. This records delivery against [SOL_OPINION.md](archive/SOL_OPINION.md),
 not a declaration that its research, curriculum and platform acceptance gates are complete.
 The existing React, shared audio/input, deck, full-screen coach and transaction journal remain
 the application’s foundation.

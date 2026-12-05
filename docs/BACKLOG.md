@@ -8,7 +8,7 @@
 > chords, fretboard/ear, improvisation, repertoire) is in [tutor/README.md](tutor/README.md). Those
 > plans reference the `T*` items they overlap; finish or update the item rather than duplicating it.
 
-Triage of the root [`todo`](../todo) file against the code as of **2026-11-16**. The original text
+Triage of the root [`todo`](archive/todo.md) file against the code as of **2026-11-16**. The original text
 is informal and groups several ideas per paragraph; this document assigns one ID per coherent
 request (`T1`–`T22`), records what already exists, and states the remaining work. Product context
 and current behavior live in [CURRENT_STATE.md](CURRENT_STATE.md); implementation details live in
@@ -88,7 +88,7 @@ A score-creation prompt and explicit read-only practice-brief export bridge to a
 T16/T21 timing now separates bounded constant alignment from scatter/drift in timed passes and
 Free play; phase alone does not penalize the profile or tempo. Raw evidence/calibration remain
 unchanged. Browser/audio/physical timing verification remains open. The broader proposal is
-[SOL_OPINION.md](../SOL_OPINION.md); its unimplemented ideas do not change this backlog's status.
+[SOL_OPINION.md](archive/SOL_OPINION.md); its unimplemented ideas do not change this backlog's status.
 
 **Reliability update (2026-11-18):** direct daily-session/card entry and standalone Free play are
 built. Import now previews part/voice and handles forward/backup timing, durable identities,

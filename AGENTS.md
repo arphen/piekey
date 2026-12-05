@@ -9,8 +9,10 @@ and ear training. Practice is local; preferences and progress live in `localStor
 scores, recordings and the sync journal use IndexedDB. Optional manual device exchange uses PeerJS
 signaling and encrypted WebRTC; there is no app-data backend.
 
-Read `PLAN.md` for the product intent and musical constraints. It is the original roadmap; much of
-it is now implemented, so verify features against the code rather than assuming a phase is missing.
+Start at `docs/README.md`: it says which document is authoritative for what and where new
+writing goes. The original roadmap (`docs/archive/PLAN.md`) and the 2026-11-18 product review
+(`docs/archive/SOL_OPINION.md`) are archived; read them for intent and musical constraints only,
+and verify features against the code rather than assuming a phase is missing.
 
 There is one learning system: **Tunes** (`src/tunes/*`, `src/song/*`, `SongCoach` in the Play tab) with
 arbitrary MusicXML, mic-scored sessions and guitar-driven gestures. The tutor shell (`src/overview/*`,
@@ -85,7 +87,9 @@ exact phrases in `SongCoach`; do not restore an inline Learn flow. Ear (`src/ear
 Read `docs/CURRENT_STATE.md` for verified feature status and known gaps, then
 `docs/ARCHITECTURE.md` for layers, data flow and extension recipes. `docs/CHANGELOG.md` holds the
 dated delivery notes; read an entry only when you need the history of an area. `docs/BACKLOG.md` is the
-triage of the root `todo` (`T1`–`T22`); check an item's status there before starting work on it.
+triage of the original wish list (`docs/archive/todo.md`, `T1`–`T22`); check an item's status there
+before starting work on it. Hand off unfinished work in `docs/HANDOFF.md` (tracked, one file, replaced
+by each handoff) rather than in ignored scratch folders, so the next session sees it.
 `docs/PRACTICE_SESSION.md` is authoritative for the guitar-driven session behavior.
 
 Read `docs/REPO_MAP.md` before searching code. It is a bounded path/symbol index, not source

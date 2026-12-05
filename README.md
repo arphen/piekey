@@ -190,25 +190,26 @@ make check       # handoff gate: typecheck + repo-map freshness + tests
 
 ## Documentation
 
+[docs/README.md](docs/README.md) says which document is authoritative for what. The main ones:
+
 - [docs/SOL_IMPLEMENTATION.md](docs/SOL_IMPLEMENTATION.md) — delivered implementation slices,
   evidence limits and remaining product work.
-- [SOL_OPINION.md](SOL_OPINION.md) — comprehensive product critique, design direction, learning
-  strategy, agent bridge, staged delivery plan and acceptance gates. Proposals are distinct from
-  implemented features.
 - [docs/CREATE_A_SCORE.md](docs/CREATE_A_SCORE.md) — using your chosen agent to prepare a personal
   MusicXML score, with import and musical verification guidance.
 - [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md) — verified snapshot of what is implemented,
   partially implemented and unfinished, plus storage keys, health status and cleanup candidates.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — layers, tune/session models, data flow,
   transaction sync, session state machine, and extension recipes.
-- [docs/BACKLOG.md](docs/BACKLOG.md) — triage of the root `todo` (`T1`–`T22`), what remains for each
-  item, and a prioritized next-ten list.
+- [docs/CHANGELOG.md](docs/CHANGELOG.md) — dated delivery notes, newest first.
+- [docs/BACKLOG.md](docs/BACKLOG.md) — triage of the original `todo` (`T1`–`T22`), what remains for
+  each item, and a prioritized next-ten list.
 - [AGENTS.md](AGENTS.md) — contributor/agent workflow, architecture rules and boundaries.
 - [docs/REPO_MAP.md](docs/REPO_MAP.md) — generated path/symbol index. Refresh with
   `make map-update` after moving files; verify with `make map-check`.
 - [docs/PRACTICE_SESSION.md](docs/PRACTICE_SESSION.md) — how the practice session reacts to the
   player: guitar gestures, tempo rules, the card box and its curriculum, free play.
-- [PLAN.md](PLAN.md) — product intent, musical source material and phased roadmap.
+- [docs/archive/](docs/archive/) — the original roadmap (`PLAN.md`), the 2026-11-18 product
+  review (`SOL_OPINION.md`) and the original wish list (`todo.md`). History, not status.
 
 ## License
 

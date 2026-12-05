@@ -30,7 +30,6 @@ const ROOT_FILES = [
   "ASSETS.md",
   "LICENSE",
   "Makefile",
-  "PLAN.md",
   "README.md",
   "THIRD_PARTY_NOTICES.md",
   "index.html",

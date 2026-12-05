@@ -4,9 +4,9 @@
 
 This is an opinionated proposal, grounded in the current application and the owner's stated
 preferences. It is a plan for decisions and work, not a claim that the proposed features exist.
-[CURRENT_STATE](docs/CURRENT_STATE.md) remains the feature inventory;
-[PRACTICE_SESSION](docs/PRACTICE_SESSION.md) defines the current session behavior.
-The older [PLAN](PLAN.md) and [tutor plans](docs/tutor/README.md) contain valuable intent, but some
+[CURRENT_STATE](../CURRENT_STATE.md) remains the feature inventory;
+[PRACTICE_SESSION](../PRACTICE_SESSION.md) defines the current session behavior.
+The older [PLAN](PLAN.md) and [tutor plans](../tutor/README.md) contain valuable intent, but some
 of their descriptions of missing features predate the implementation.
 
 The review used source inspection and independent reviews of the engineering, audio and learning
@@ -15,7 +15,7 @@ market research. Hardware and learning claims below therefore have explicit vali
 The accompanying demo/onboarding and timing work should be assessed separately from the longer
 roadmap; their final status belongs in CURRENT_STATE.
 
-> Implementation ledger: [docs/SOL_IMPLEMENTATION.md](docs/SOL_IMPLEMENTATION.md) records the
+> Implementation ledger: [docs/SOL_IMPLEMENTATION.md](../SOL_IMPLEMENTATION.md) records the
 > delivered engineering slices and remaining physical, content and product acceptance work.
 
 ## Contents
@@ -97,23 +97,23 @@ that work and develop its strongest connections.
 | Data ownership | Browser persistence, full transfer files and transactional device exchange | Recovery from damaged entries, a clear backup policy and proven mobile lifecycle behavior |
 | Atmosphere | Shared water/leaf textures, audio-clock pulse and slowly revealed colour | A consistent visual system, clear intensity control and physical performance/battery checks |
 
-Relevant implementation anchors include [App](src/App.tsx), [TuneView](src/components/TuneView.tsx),
-[SongCoach](src/components/SongCoach.tsx), [the planner](src/song/planner.ts),
-[the profile](src/song/profile.ts), [tune milestones](src/overview/progress.ts), and
-[device exchange](src/sync/exchange.ts). This table describes code-supported foundations, not
+Relevant implementation anchors include [App](../../src/App.tsx), [TuneView](../../src/components/TuneView.tsx),
+[SongCoach](../../src/components/SongCoach.tsx), [the planner](../../src/song/planner.ts),
+[the profile](../../src/song/profile.ts), [tune milestones](../../src/overview/progress.ts), and
+[device exchange](../../src/sync/exchange.ts). This table describes code-supported foundations, not
 proof that the full experience has been validated with students.
 
 ### Four issues to address before stronger promises
 
 These are concrete observations from this review, rather than speculative redesign complaints:
 
-- [Local recording saves](src/audio/recorder.ts) can return or catch an error without reporting a
+- [Local recording saves](../../src/audio/recorder.ts) can return or catch an error without reporting a
   failed save. A completed performance and a durably saved recording need separate visible states.
-- [Library loading](src/tunes/library.ts) rejects the whole asynchronous load if one referenced
+- [Library loading](../../src/tunes/library.ts) rejects the whole asynchronous load if one referenced
   score is missing. A damaged entry needs a repair state while healthy repertoire remains usable.
-- [Play-along calibration](src/audio/latency.ts) estimates an effective offset that includes the
+- [Play-along calibration](../../src/audio/latency.ts) estimates an effective offset that includes the
   player's consistency relative to the clicks. It does not independently isolate hardware latency.
-- [Progress derivation](src/overview/progress.ts) can recognize a historical clean performance near
+- [Progress derivation](../../src/overview/progress.ts) can recognize a historical clean performance near
   the target tempo. That is useful evidence of an achievement; it does not by itself prove delayed
   recall, transfer, or current readiness.
 
@@ -619,7 +619,7 @@ explicit relationship to its source, and its performance evidence needs the corr
 
 ### Bridge the agent/import gap without becoming a score-acquisition service
 
-Provide a copyable prompt and a short [score-creation guide](docs/CREATE_A_SCORE.md). The user
+Provide a copyable prompt and a short [score-creation guide](../CREATE_A_SCORE.md). The user
 specifies a source they can provide or access, the desired melody/part, standard guitar setup and
 the intended difficulty. Their chosen agent can help prepare an importable MusicXML file. The
 prompt should describe the app's actual supported subset and ask for duration/pitch verification.
