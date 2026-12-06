@@ -13,7 +13,7 @@ import { noteName as spelled, type Card } from "../../song/deck";
 import { rhythmSheet } from "../../song/rhythm";
 import { isCurriculumStudyId } from "../../song/curriculum";
 import { isCustomExerciseId } from "../../song/customExercises";
-import { lineSheet, signatureFor } from "../../song/notation";
+import { lineSheet, nameOfVexKey, signatureFor } from "../../song/notation";
 import { nice, pretty } from "../../song/harmony";
 import { ECHO_LEVELS, loadEcho } from "../../song/echoStats";
 import { fingerFor } from "../../song/spot";
@@ -54,7 +54,18 @@ export function LineStage({ card, session: s, sheet, labels }: { card: Card; ses
   // the line as notation: printed note k is target card.first + k
   const cardKeySig = useMemo(() => {
     const scale = card.context[card.first]?.scale;
-    if (scale && (isCustomExerciseId(card.id) || isCurriculumStudyId(sheet.id))) return signatureFor(scale);
+    if (
+      scale &&
+      (isCustomExerciseId(card.id) ||
+        isCurriculumStudyId(sheet.id) ||
+        card.family === "scales" ||
+        card.family === "technique" ||
+        card.family === "ear" ||
+        card.id.startsWith("cad:"))
+    ) {
+      return signatureFor(scale);
+    }
+    if (scale && sheet.keySignature === "C" && signatureFor(scale) !== "C") return signatureFor(scale);
     return sheet.keySignature;
   }, [card, sheet.id, sheet.keySignature]);
   const written = useMemo(() => lineSheet(card, cardKeySig), [card, cardKeySig]);
@@ -64,7 +75,7 @@ export function LineStage({ card, session: s, sheet, labels }: { card: Card; ses
   const degrees = useMemo(
     () =>
       card.spot
-        ? heads.map((_, k) => spelled(card, card.first + k))
+        ? heads.map((h, k) => nameOfVexKey(h.vexKey) || spelled(card, card.first + k))
         : card.kind === "spider"
           ? heads.map((_, k) => {
               const st = card.steps[card.first + k];
@@ -86,14 +97,14 @@ export function LineStage({ card, session: s, sheet, labels }: { card: Card; ses
           midi,
           want: card.tl.targets[i].midi,
           vexKey: heads[k].vexKey,
-          name: playedName(card.context[i], midi),
-          wantName: spelled(card, i),
+          name: playedName(card.context[i], midi, cardKeySig),
+          wantName: nameOfVexKey(heads[k].vexKey) || spelled(card, i),
           spot: card.steps[i] ?? null,
           degree: degreeOf(card.family, card.context[i], mod(card.tl.targets[i].midi)),
         });
     }
     return out;
-  }, [s.shadows, s.results, card, heads]);
+  }, [s.shadows, s.results, card, heads, cardKeySig]);
   const host = useRef<HTMLDivElement>(null);
   const playingBar = s.playback.playing ? (card.tl.slots[s.playback.activeSlot] ? s.playback.activeSlot - card.from : -1) : -1;
   // in time, a faint line follows the music being heard: from one printed note toward the next
@@ -163,7 +174,7 @@ export function LineStage({ card, session: s, sheet, labels }: { card: Card; ses
             playhead={playhead}
             zoom={zoom}
           />
-          <ScoreShadows host={host} wrong={wrong} keySignature={sheet.keySignature} />
+          <ScoreShadows host={host} wrong={wrong} keySignature={cardKeySig} />
           <ScoreGlints host={host} results={results} reset={`${card.id}:${s.phase}`} />
         </div>
         <div className="ss-score-zoom">
@@ -171,7 +182,7 @@ export function LineStage({ card, session: s, sheet, labels }: { card: Card; ses
           <button type="button" onClick={() => scoreZoom.step(1)} aria-label="Larger score">+</button>
         </div>
       </div>
-      <MistakeFlash wrong={wrong} keySignature={sheet.keySignature} />
+      <MistakeFlash wrong={wrong} keySignature={cardKeySig} />
       <div className={`ss-board ss-board--aside ${neck === "away" ? "is-away" : ""} ${card.spot ? "is-spot" : ""}`}>
         <Fretboard
           notes={notes}
@@ -334,7 +345,14 @@ export function FlowStage({ card, session: s, sheet: source }: { card: Card; ses
       const n = flow.notesOf[i - card.first]?.[0];
       const t = card.tl.targets[i];
       if (midi == null || n === undefined || !t || results[n] !== "miss" || !heads[n]) return;
-      out.push({ n, midi, want: t.midi, vexKey: heads[n].vexKey, name: playedName(card.context[i], midi), wantName: spelled(card, i) });
+      out.push({
+        n,
+        midi,
+        want: t.midi,
+        vexKey: heads[n].vexKey,
+        name: playedName(card.context[i], midi, flow.exercise.keySignature),
+        wantName: nameOfVexKey(heads[n].vexKey) || spelled(card, i),
+      });
     });
     return out;
   }, [s.shadows, flow, card, results, heads]);
@@ -380,14 +398,17 @@ export function MelodyStage({ card, session: s, sheet: source }: { card: Card; s
   const local = useMemo(() => bars.map((b) => b - cut.from), [bars, cut.from]);
   const memoryBars = useMemo(() => cut.exercise.bars.map((_, index) => index), [cut]);
   const gaps = local.length < cut.exercise.bars.length; // bars in between that this card doesn't play
+  const heads = useMemo(() => sheet.bars.flatMap((b) => b.notes.filter((n) => !n.rest)), [sheet]);
   const labels = useMemo(() => {
     const degrees = over.degree.slice(cut.offset, cut.offset + cut.count);
     if (!card.spot) return degrees;
-    // a part taken out: every note by name
+    // a part taken out: every note by name, matching the printed staff spelling
     const names: (string | null)[] = degrees.map(() => null);
-    for (let i = card.first; i <= card.last; i++) for (const n of card.tl.targets[i].notes.slice(0, 1)) names[n - cut.offset] = spelled(card, i);
+    for (let i = card.first; i <= card.last; i++)
+      for (const n of card.tl.targets[i].notes.slice(0, 1))
+        names[n - cut.offset] = (heads[n] && nameOfVexKey(heads[n].vexKey)) || spelled(card, i);
     return names;
-  }, [over, cut, card]);
+  }, [over, cut, card, heads]);
   const cursor = Math.max(card.first, s.active);
   const printed = useMemo(() => printedResults(card.tl, s.results, cursor), [card, s.results, cursor]);
   const results = useMemo(() => Array.from({ length: cut.count }, (_, k) => printed[cut.offset + k] ?? null), [printed, cut]);
@@ -399,7 +420,6 @@ export function MelodyStage({ card, session: s, sheet: source }: { card: Card; s
   const ctx = card.context[Math.max(card.first, Math.min(card.last, s.active))];
   const host = useRef<HTMLDivElement>(null);
   // shadow notes: what was played instead, written next to the note at its own height
-  const heads = useMemo(() => sheet.bars.flatMap((b) => b.notes.filter((n) => !n.rest)), [sheet]);
   const wrong = useMemo(() => {
     const out: WrongNote[] = [];
     s.shadows.forEach((midi, i) => {
@@ -411,14 +431,14 @@ export function MelodyStage({ card, session: s, sheet: source }: { card: Card; s
         midi,
         want: t.midi,
         vexKey: heads[n].vexKey,
-        name: playedName(card.context[i], midi),
-        wantName: spelled(card, i),
+        name: playedName(card.context[i], midi, cut.exercise.keySignature),
+        wantName: nameOfVexKey(heads[n].vexKey) || spelled(card, i),
         spot: card.steps[i] ?? null,
         degree: degreeOf(card.family, card.context[i], mod(t.midi)),
       });
     });
     return out;
-  }, [s.shadows, printed, card, heads, cut.offset]);
+  }, [s.shadows, printed, card, heads, cut.offset, cut.exercise.keySignature]);
   const scoreZoom = useScoreZoom(s.box);
   const zoom = useLineZoom(cut.exercise.bars.length, scoreZoom.scale);
   return (
@@ -559,7 +579,8 @@ export function StringStage({ card, session: s, sheet }: { card: Card; session: 
   const at = card.first + Math.min(found, n - 1);
   const string = card.steps[card.first]?.string ?? 0;
   const slot = card.tl.targets[at]?.slot ?? card.from;
-  const one = useMemo(() => lineSheet({ ...card, from: slot, to: slot, first: at, last: at }, sheet.keySignature), [card, at, slot, sheet.keySignature]);
+  const stringKeySig = card.context[at]?.scale ? signatureFor(card.context[at]!.scale) : sheet.keySignature;
+  const one = useMemo(() => lineSheet({ ...card, from: slot, to: slot, first: at, last: at }, stringKeySig), [card, at, slot, stringKeySig]);
   const naming = s.box <= 1 ? "is-shown" : s.box === 2 ? "is-faint" : "is-hidden";
   const map = new Map<number, { name: string; ms: number | null }>();
   for (let j = 0; j < found; j++) {
@@ -636,7 +657,7 @@ export function EchoStage({ card, session: s, sheet, labels }: { card: Card; ses
       <div className="ss-echo is-revealed">
         {path.length ? (
           <ol className="ss-echo-path" aria-label="the path taken">
-            {path.map((step, i) => <li key={i} className={step.hit ? "is-hit" : "is-miss"}>{playedName(card.context[card.first] ?? null, step.midi)}</li>)}
+            {path.map((step, i) => <li key={i} className={step.hit ? "is-hit" : "is-miss"}>{playedName(card.context[card.first] ?? null, step.midi, sheet.keySignature)}</li>)}
           </ol>
         ) : null}
         <LineStage card={card} session={s} sheet={sheet} labels={labels} />

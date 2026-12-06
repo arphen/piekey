@@ -305,7 +305,7 @@ export const ScoreShadows = memo(function ScoreShadows({ host, wrong, keySignatu
           width = head.width;
           height = head.height;
         }
-        const info = analyzeWrongNote(w.midi, w.want, w.vexKey, keySignature);
+        const info = analyzeWrongNote(w.midi, w.want, w.vexKey, keySignature, w.name);
         return [
           {
             key: `${w.n}:${w.midi}`,
@@ -373,7 +373,7 @@ export const ScoreShadows = memo(function ScoreShadows({ host, wrong, keySignatu
 export function MistakeFlash({ wrong, keySignature }: { wrong: WrongNote[]; keySignature: string }) {
   const latest = wrong[wrong.length - 1];
   if (!latest) return null;
-  const info = analyzeWrongNote(latest.midi, latest.want, latest.vexKey, keySignature);
+  const info = analyzeWrongNote(latest.midi, latest.want, latest.vexKey, keySignature, latest.name);
   const delta = mistakeDeltaText(latest.midi, latest.want);
   // Micro-staff geometry: 5 main staff lines at positions 0, 2, 4, 6, 8 (each diatonic step = 3.2px)
   const stepPx = 3.2;

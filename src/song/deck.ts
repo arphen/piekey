@@ -6,7 +6,7 @@ import type { LeadSheet } from "../tunes/musicxml";
 import type { Target, Timeline, Voice } from "../tunes/order";
 import { parsePassageId, passageId, passageLabel, passageTimeline, validPassage } from "../tunes/passage";
 import { chooseWindow, fingerLine, fitWindow, MAX_FRET, notesIn, windowAt, type Window } from "./fingering";
-import { analyze, makeScale, nice, parseChord, pretty, romanOf, spellIn, type Cadence, type Chord, type ChordEvent, type Harmony, type Scale } from "./harmony";
+import { analyze, makeScale, nice, parseChord, pretty, relativeKey, romanOf, spellForContext, spellIn, type Cadence, type Chord, type ChordEvent, type Harmony, type Scale } from "./harmony";
 import { echoOfTune, earPhrase } from "./ear";
 import { ECHO_LEVELS, START_LEVEL } from "./echoStats";
 import { stringPrompts, thirdPrompts, tonePrompts, STRING_NAMES, type Prompt } from "./fretboard";
@@ -292,7 +292,7 @@ const MAX_READ_SECTIONS = 4;
 
 /** What a scale exercise in a chosen shape does: where it turns round, in the scale's own spelling. */
 function shapeDetail(drill: ScaleDrill, scale: Scale, option: ShapeOption, notes: LineNote[]): string {
-  const name = (midi: number) => scale.names[scale.pcs.indexOf(mod(midi))] ?? pitchClassToName(midi);
+  const name = (midi: number) => spellIn(scale, midi);
   const midis = notes.map((n) => n.midi);
   const top = name(Math.max(...midis));
   const low = Math.min(...midis);
@@ -426,11 +426,14 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
   // Stage 1 — melody: the learning plan's phrases, joins, sections, memory, whole tune, and run-through.
   // Built before section harmony/ear/improv so Stage 2 and Stage 3 cards can anchor directly to
   // each section's melody card.
+  const home = harmony.home;
+  const homeScale = makeScale(home.tonic, home.mode === "minor" ? "naturalMinor" : "major", home.tonicName);
+  const homeFallback: Context = { chord: null, scale: homeScale, next: null, roman: "" };
   const plan = buildPlan(sheet, tl);
   const melodyTl: Timeline = fromFile ? tl : { ...tl, comp: songComp, bass: songBass };
   const melodyContext: (Context | null)[] = tl.targets.map((x) => {
     const s = allSpans.find((sp) => x.t >= sp.t - 1e-6 && x.t < sp.t + sp.dur - 1e-6);
-    return s ? { chord: s.chord, scale: s.scale, next: s.next, roman: s.roman } : null;
+    return s ? { chord: s.chord, scale: s.scale, next: s.next, roman: s.roman } : homeFallback;
   });
   // Each step of the plan builds on the one before it, except the opening section's first two
   // chunks, which are both open so the first session can work through them before joining.
@@ -847,15 +850,14 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
   const reading: Card[] = [];
   const seen = (id: string) => opts.seen?.[id] ?? 0;
   const rand = (id: string) => seeded(`${sheet.id}:${id}:${opts.round ?? ""}:${seen(id)}`);
-  const home = harmony.home;
   const readBase = { ...base, family: "reading" as const, stage: 2 as const, fresh: true, pass: 0.8, group: "Reading" };
   const knownCard = (n: number, bars: number): Card | null => {
     const id = `read:known:${n}`;
     const tune = pickKnown(seeded(`${sheet.id}:known:${n}`), seen(id));
-    // in the tune's own signature: its key, or the relative one
-    const tonic = tune.minor === (home.mode === "minor") ? home.tonic : mod(home.tonic + (tune.minor ? 9 : 3));
-    const scale = makeScale(tonic, tune.minor ? "naturalMinor" : "major");
-    const notes = knownLine(tune, tonic, w, bars);
+    // in the tune's own signature: its key, or the relative one preserving flat/sharp spelling
+    const rk = relativeKey(home, tune.minor);
+    const scale = makeScale(rk.tonic, tune.minor ? "naturalMinor" : "major", rk.tonicName);
+    const notes = knownLine(tune, rk.tonic, w, bars);
     if (!notes.length) return null;
     const slots = synthSlots(notes[notes.length - 1].t + notes[notes.length - 1].dur);
     const ctx: Context = { chord: null, scale, next: null, roman: "" };
@@ -899,7 +901,7 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
       steps: stepsFor(notes, fit, tl.slots[from].start),
       context: notes.map((n) => {
         const s = allSpans.find((sp) => n.t >= sp.t - 1e-6 && n.t < sp.t + sp.dur - 1e-6);
-        return s ? { chord: s.chord, scale: s.scale, next: s.next, roman: s.roman } : null;
+        return s ? { chord: s.chord, scale: s.scale, next: s.next, roman: s.roman } : homeFallback;
       }),
     };
   };
@@ -948,7 +950,6 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
   // brings a new phrase. Song fragments of about three notes are calls of their own, never a gate.
   const earDeck: Card[] = [];
   {
-    const homeScale = makeScale(home.tonic, home.mode === "minor" ? "naturalMinor" : "major", home.tonicName);
     const lo = Math.max(w.low, OPEN_MIDI[4] + w.p);
     const hi = OPEN_MIDI[0] + w.p + 3;
     const rootMidi = 48 + mod(home.tonic - 48);
@@ -989,7 +990,7 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
         pass: 0.8,
         bpm: 76,
         goalBpm: 76,
-        secret: notes.map((n) => spellIn(scale, n.midi)).join(" "),
+        secret: notes.map((n, k) => spellForContext(context[k], n.midi)).join(" "),
         tl: { slots, targets: toTargets({ slots }, notes), comp, ...(bass ? { bass } : {}), total: slots.length * 4 },
         from: 0,
         to: slots.length - 1,
@@ -1122,7 +1123,6 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
   // Answered by playing, new prompts every visit, fast once known (the session times them).
   const fretDeck: Card[] = [];
   {
-    const homeScale = makeScale(home.tonic, home.mode === "minor" ? "naturalMinor" : "major", home.tonicName);
     const name = (m: number) => spellIn(homeScale, m);
     const fretCard = (id: string, kind: Kind, prompts: Prompt[], text: Pick<Card, "title" | "detail" | "why" | "needs">, exact: boolean, steps?: PatternStep[]): Card | null => {
       if (prompts.length < 4) return null;
@@ -1414,11 +1414,10 @@ function cadenceSpans(cad: Cadence): Spanned[] {
   });
 }
 
-/** Spelled name of a target's note, in the harmony under it. */
+/** Spelled name of a target's note, in the chord and scale harmony under it. */
 export function noteName(card: Card, i: number): string {
   const midi = card.tl.targets[i]?.midi ?? 0;
-  const ctx = card.context[i];
-  return ctx ? spellIn(ctx.scale, midi) : nice(["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"][mod(midi)]);
+  return spellForContext(card.context[i], midi);
 }
 
 /**

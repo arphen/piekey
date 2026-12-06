@@ -2,7 +2,7 @@
 // Keeps the rest of the app (parsing, IndexedDB, sync journal, backups, fingerprints) unified on MusicXML.
 
 import { mod } from "../musicTheory";
-import { parseChord } from "../song/harmony";
+import { inferKeyFromNotes, parseChord, scaleFromKeySignature, spellInChord, type Chord } from "../song/harmony";
 import { nameVoicing } from "./chordName";
 
 const DIV = 96; // quarter note divisions: exact for 16ths, 32nds, dots, triplets (3/2) and sextuplets (6/4)
@@ -351,7 +351,27 @@ const SHARP_TO_FLAT_ROOT: Record<string, string> = {
   "G#": "Ab",
   "A#": "Bb",
 };
-function respellChordFlats(name: string): string {
+const MAJOR_KEYS_BY_FIFTHS = ["Cb", "Gb", "Db", "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#"];
+const MINOR_KEYS_BY_FIFTHS = ["Abm", "Ebm", "Bbm", "Fm", "Cm", "Gm", "Dm", "Am", "Em", "Bm", "F#m", "C#m", "G#m", "D#m", "A#m"];
+const GP_STEP_PC: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+function keySpecOf(fifths: number, mode: "major" | "minor"): string {
+  const idx = Math.max(0, Math.min(14, fifths + 7));
+  return (mode === "minor" ? MINOR_KEYS_BY_FIFTHS : MAJOR_KEYS_BY_FIFTHS)[idx];
+}
+
+function spellWrittenMidi(name: string, writtenMidi: number): { step: string; alter: number; octave: number } {
+  const step = name[0].toUpperCase();
+  let alter = 0;
+  for (const ch of name.slice(1)) {
+    if (ch === "#" || ch === "♯") alter++;
+    else if (ch === "b" || ch === "♭") alter--;
+  }
+  const octave = Math.round((writtenMidi - (GP_STEP_PC[step] ?? 0) - alter) / 12) - 1;
+  return { step, alter, octave };
+}
+
+export function respellChordFlats(name: string): string {
   return name.replace(/(^|\/)([ACDFG]#)/g, (_, pre: string, sharp: string) => `${pre}${SHARP_TO_FLAT_ROOT[sharp] ?? sharp}`);
 }
 
@@ -636,6 +656,36 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
         }
       }
     }
+  } else if (allDefaultKey) {
+    // Chordless GP files also leave key at default C major; infer from pitched tracks when unambiguously non-C.
+    const songMidis: number[] = [];
+    for (const track of allTracks) {
+      if (track.isDrum || !track.noteBeats) continue;
+      const hint = { tuningPitches: track.tuningPitches, capo: track.capo, isGuitar: track.isGuitar };
+      masterBars.forEach((mb) => {
+        const barIds = clean(childText(mb, "Bars")).split(/\s+/);
+        const bar = barsById.get(barIds[track.index]);
+        if (!bar) return;
+        const vid = clean(childText(bar, "Voices")).split(/\s+/).find((v) => v && v !== "-1");
+        const voice = vid ? voicesById.get(vid) : undefined;
+        if (!voice) return;
+        for (const bid of clean(childText(voice, "Beats")).split(/\s+/)) {
+          const beat = beatsById.get(bid);
+          const notesStr = clean(childText(beat ?? null, "Notes"));
+          if (!notesStr) continue;
+          for (const nid of notesStr.split(/\s+/)) {
+            const noteEl = notesById.get(nid);
+            if (!noteEl) continue;
+            const resolved = resolveGpNote(noteEl, hint);
+            if (resolved) songMidis.push(resolved.midi);
+          }
+        }
+      });
+    }
+    const guess = inferKeyFromNotes(songMidis);
+    if (songMidis.length >= 6 && guess.fifths !== 0 && guess.fit >= 0.85 && guess.fit - guess.cFit >= 0.18) {
+      inferredKey = { fifths: guess.fifths, mode: guess.key.mode };
+    }
   }
 
   // Keep pitched, non-empty tracks; sort Lead/Solo Guitars -> Other Guitars -> Lead Vocals -> Backing Vocals -> Other -> Bass
@@ -672,6 +722,7 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
     let prevKey = "";
     let prevTime = "";
     let lyricCursor = 0;
+    let activeChord: Chord | null = null;
 
     masterBars.forEach((mb, mi) => {
       out.push(`<measure number="${mi + 1}">`);
@@ -744,7 +795,7 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
         out.push("</direction>");
       }
 
-      const spellTable = fifths < 0 ? FLAT_SPELL : SHARP_SPELL;
+      const measureScale = scaleFromKeySignature(keySpecOf(fifths, mode));
       const barChords = songChords.get(mi);
       const emittedChords = new Set<number>();
 
@@ -776,6 +827,7 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
             for (const [cpos, cname] of [...barChords.entries()].sort((a, b) => a[0] - b[0])) {
               if (cpos < pos + r.divs && !emittedChords.has(cpos)) {
                 emittedChords.add(cpos);
+                activeChord = parseChord(cname);
                 out.push(harmonyXml(cname, Math.max(0, cpos - pos)));
               }
             }
@@ -806,8 +858,8 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
             resolvedNotes.forEach((n, ni) => {
               // Written pitch is +12 above sounding MIDI to match ordinary treble-clef guitar MusicXML convention
               const writtenMidi = n.midi + track.octaveShift + 12;
-              const [step, alter] = spellTable[((writtenMidi % 12) + 12) % 12];
-              const octave = Math.floor(writtenMidi / 12) - 1;
+              const spelled = spellInChord(activeChord, measureScale, writtenMidi, fifths < 0);
+              const { step, alter, octave } = spellWrittenMidi(spelled, writtenMidi);
               const chordTag = ni > 0 ? "<chord/>" : "";
               const alterTag = alter ? `<alter>${alter}</alter>` : "";
               const ties = `${n.tieStop ? '<tie type="stop"/>' : ""}${n.tieStart ? '<tie type="start"/>' : ""}`;

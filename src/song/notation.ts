@@ -7,8 +7,17 @@ import { spellIn, type Scale } from "./harmony";
 
 export const KEY_FIFTHS: Record<string, number> = {
   C: 0, G: 1, D: 2, A: 3, E: 4, B: 5, "F#": 6, "C#": 7, F: -1, Bb: -2, Eb: -3, Ab: -4, Db: -5, Gb: -6, Cb: -7,
-  Am: 0, Em: 1, Bm: 2, "F#m": 3, "C#m": 4, "G#m": 5, "D#m": 6, Dm: -1, Gm: -2, Cm: -3, Fm: -4, Bbm: -5, Ebm: -6,
+  Am: 0, Em: 1, Bm: 2, "F#m": 3, "C#m": 4, "G#m": 5, "D#m": 6, "A#m": 7, Dm: -1, Gm: -2, Cm: -3, Fm: -4, Bbm: -5, Ebm: -6, Abm: -7,
 };
+
+/** Display note name directly from a VexFlow key ("g#/4" -> "G♯", "bb/4" -> "B♭"), so labels always match the printed staff. */
+export function nameOfVexKey(vexKey: string): string {
+  const m = /^([a-g])([#b]*)\//i.exec(vexKey.trim());
+  if (!m) return "";
+  const letter = m[1].toUpperCase();
+  const acc = m[2].replace(/#/g, "♯").replace(/b/g, "♭");
+  return `${letter}${acc}`;
+}
 
 const LETTERS = "cdefgab";
 const NATURAL_PC = [0, 2, 4, 5, 7, 9, 11];

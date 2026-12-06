@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { nameOfVexKey } from "../song/notation";
 import { analyzeWrongNote, mistakeDeltaText, writtenStaffPos } from "../song/staffShadow";
 
 describe("staffShadow — engraved wrong-note geometry & ledger helpers", () => {
@@ -54,5 +55,23 @@ describe("staffShadow — engraved wrong-note geometry & ledger helpers", () => 
     expect(oct.octaveOff).toBe(true);
     expect(mistakeDeltaText(62, 50)).toBe("1 octave high ↓");
     expect(mistakeDeltaText(38, 50)).toBe("1 octave low ↑");
+  });
+
+  it("aligns ghost notehead position & accidental with contextual playedSpelling and formats VexFlow keys", () => {
+    // Playing C# against C5 in Dm: with explicit "C♯", draws on C5 with ♯ (instead of D♭)
+    const leading = analyzeWrongNote(61, 60, "c/5", "Dm", "C♯");
+    expect(leading.ghostPos).toBe(5); // C5
+    expect(leading.steps).toBe(0);
+    expect(leading.acc).toBe("♯");
+
+    // Playing B♭ against G4 in C major: with explicit "B♭", draws on B4 with ♭ (instead of A♯)
+    const flatSeven = analyzeWrongNote(58, 55, "g/4", "C", "B♭");
+    expect(flatSeven.ghostPos).toBe(4); // B4
+    expect(flatSeven.acc).toBe("♭");
+
+    expect(nameOfVexKey("g#/4")).toBe("G♯");
+    expect(nameOfVexKey("ab/4")).toBe("A♭");
+    expect(nameOfVexKey("bb/4")).toBe("B♭");
+    expect(nameOfVexKey("c/5")).toBe("C");
   });
 });

@@ -6,6 +6,18 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Key-consistent song exercises & context-aware enharmonic spelling (2026-12-06)
+
+- **Context-aware enharmonic spelling (`src/song/harmony.ts`, `src/song/notation.ts`, `src/song/staffShadow.ts`, `src/components/coach/shared.ts`, `src/components/coach/stages.tsx`, `src/components/coach/marks.tsx`)**:
+  - Added `spellInChord` / `spellForContext` and upgraded `spellIn` so chord tones spell from their chord root (`A♭`/`E♭` on `Fm7`, `C♯` on `A7`, `B♭`/`A♭` on `B♭7`, `G♭` on `Cm7♭5`) and minor leading tones spell as raised 7ths (`C♯` in D minor, `F♯` in G minor) instead of falling back to mismatched flat/sharp tables.
+  - Added `nameOfVexKey` so `wantName` labels under missed notes and spot cards always match the exact enharmonic spelling printed on the staff (eliminating contradictions like `A♭` printed under `G♯` or `B♭` under `A♯`).
+  - Updated `analyzeWrongNote` to accept contextual `playedSpelling` so coral ghost noteheads, `MistakeFlash` micro-staves, and `"Played ..."` labels agree enharmonically.
+- **Song-wide key consistency & unset-key normalization (`src/song/harmony.ts`, `src/song/deck.ts`, `src/tunes/guitarpro.ts`, `src/tunes/musicxml.ts`, `src/components/coach/stages.tsx`)**:
+  - Fixed `analyze()` on chordless songs to infer `home` from `sheet.keySignature` and melody notes (via `inferKeyFromNotes`) rather than hardcoding C major, populated fallback `homeScale` context on melody/reading cards, and used circle-of-fifths-preserving `relativeKey` on `read:known:*` cards.
+  - Updated `LineStage` (and `StringStage` / `ScoreShadows` / `MistakeFlash`) so scale, cadence, ear, foundation, and unset-C cards engrave in the exercise's actual key signature instead of clashing with an unset or mismatched `sheet.keySignature`.
+  - Extended Guitar Pro import and `parseMusicXml` to infer the true key and respell sharp-only notes cleanly when a file left its header at unset default 0-accidental C major (with or without chords), fixing already-imported library tunes on load too.
+- **Verified:** `make check` (new tests in `song.test.ts`, `musicxml.test.ts`, `guitarpro.test.ts`, `staff-shadow.test.ts`; full Vitest suite, typecheck, map-check, cycle check, hooks lint) and `npm run --silent build:quiet`.
+
 ## Crisp dark-mode score engraving, visible ledger lines & larger default score size (2026-12-06)
 
 - **Staff lines, ledger lines & unstroked noteheads (`src/components/Score.tsx`, `src/components/ScoreFlow.tsx`, `src/practice.css`, `src/song/score-flow.css`, `src/song/song.css`)**:

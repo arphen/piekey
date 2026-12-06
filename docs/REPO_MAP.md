@@ -278,8 +278,8 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/coach/Ready.tsx` — `RoomInstruments:72`, `ReadySongChip:85`, `Ready:96`
 - `src/components/coach/Running.tsx` — `Running:104`
 - `src/components/coach/marks.tsx` — `BoxPips:14`, `NotationGuide:24`, `ResultMark:68`, `Harm:164`, `WrongNote:181`, `StageBeatRail:222`, `ScoreShadows:276`, `MistakeFlash:373`, `ScoreGlints:439`
-- `src/components/coach/shared.ts` — `FRET_COUNT:11`, `READY_KEYS:17`, `RoomTool:19`, `NECK_MS:21`, `IV_LABEL:23`, `ghostSpot:44`, `playedName:64`, `degreeOf:67`, `boardNotes:77`, `segmentOf:110`, `shapeOf:125`, `pitchClassesOf:141`, `useLately:146`, `passName:173`, `playableShapes:180`, `flows:187`
-- `src/components/coach/stages.tsx` — `LineStage:30`, `ShapePicker:280`, `FlowStage:313`, `MelodyStage:370`, `ChordStage:460`, `PromptStage:513`, `StringStage:554`, `EchoStage:623`, `ImprovStage:665`
+- `src/components/coach/shared.ts` — `FRET_COUNT:11`, `READY_KEYS:17`, `RoomTool:19`, `NECK_MS:21`, `IV_LABEL:23`, `ghostSpot:44`, `playedName:64`, `degreeOf:67`, `boardNotes:77`, `segmentOf:109`, `shapeOf:124`, `pitchClassesOf:140`, `useLately:145`, `passName:172`, `playableShapes:179`, `flows:186`
+- `src/components/coach/stages.tsx` — `LineStage:30`, `ShapePicker:291`, `FlowStage:324`, `MelodyStage:388`, `ChordStage:480`, `PromptStage:533`, `StringStage:574`, `EchoStage:644`, `ImprovStage:686`
 - `src/components/goal-chooser.css`
 - `src/components/keyContext.ts` — `KeyContext:4`, `useKey:6`, `RomanContext:13`
 - `src/components/volume-control.css`
@@ -369,7 +369,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/curriculum.css`
 - `src/song/curriculum.ts` — `CURRICULUM_KEY:16`, `CURRICULUM_STUDY_ID:17`, `CurriculumConfig:19`, `EMPTY_CURRICULUM:29`, `validCurriculumConfig:40`, `loadCurriculum:75`, `saveCurriculum:79`, `subscribeCurriculum:83`, `useCurriculum:88`, `addCurriculumCustom:92`, `removeCurriculumCustom:97`, `toggleCurriculumCustom:102`, `toggleCurriculumScale:108`, `addCurriculumScale:114`, `toggleCurriculumFoundation:119`, `isCurriculumStudyId:125` (+8 more)
 - `src/song/customExercises.ts` — `CUSTOM_EXERCISES_KEY:18`, `MAX_CUSTOM_EXERCISES:19`, `MAX_CUSTOM_NOTES:20`, `CustomFamily:22`, `CustomMeter:23`, `CaptureGrid:24`, `CustomNote:26`, `CustomExercise:36`, `CustomExerciseBook:55`, `EMPTY_CUSTOM_BOOK:60`, `HUB_OPTIONS:72`, `SHAPE_TAGS:83`, `DURATION_CHOICES:85`, `isCustomExerciseId:96`, `newCustomExerciseId:100`, `scaleForHub:107` (+22 more)
-- `src/song/deck.ts` — `Family:31`, `Kind:32`, `Rhythm:33`, `Context:35`, `Card:42`, `Deck:91`, `FAMILY_LABEL:98`, `KIND_LABEL:99`, `buildDeck:332`, `rhythmSourceId:1343`, `rhythmStudy:1349`, `noteName:1418`, `mixDecks:1429`, `findCard:1458`, `Focus:1464`, `FOCUS_FAMILIES:1465` (+3 more)
+- `src/song/deck.ts` — `Family:31`, `Kind:32`, `Rhythm:33`, `Context:35`, `Card:42`, `Deck:91`, `FAMILY_LABEL:98`, `KIND_LABEL:99`, `buildDeck:332`, `rhythmSourceId:1343`, `rhythmStudy:1349`, `noteName:1418`, `mixDecks:1428`, `findCard:1457`, `Focus:1463`, `FOCUS_FAMILIES:1464` (+3 more)
 - `src/song/ear.ts` — `EarTier:8`, `EAR_TIERS:16`, `scaleNotes:24`, `earPhrase:36`, `echoOfTune:89`
 - `src/song/echoStats.ts` — `ECHO_KEY:10`, `EchoStats:12`, `EchoLevel:24`, `ECHO_LEVELS:30`, `START_LEVEL:40`, `validEcho:46`, `loadEcho:55`, `saveEcho:65`, `intervalKey:73`, `recordCall:82`, `weakInterval:108`
 - `src/song/estimator.ts` — `Estimator:6`, `createEstimator:20`
@@ -380,7 +380,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/fretboard.ts` — `Prompt:11`, `STRING_NAMES:18`, `stringPrompts:27`, `thirdPrompts:51`, `tonePrompts:68`
 - `src/song/goalEvidence.ts` — `GoalEvidence:5`, `projectGoalEvidence:9`
 - `src/song/goals.ts` — `GoalKind:8`, `Goal:9`, `GoalStore:19`, `GOAL_LABELS:23`, `GOALS_KEY:26`, `LOCAL_GOAL_LIMIT:27`, `createGoal:57`, `getGoals:72`, `subscribeGoals:97`, `saveGoal:116`, `setActiveGoal:128`, `goalMatches:135`, `loadActiveGoal:139`, `goalDeck:145`, `goalProgress:155`
-- `src/song/harmony.ts` — `ChordKind:15`, `Chord:17`, `parseChord:53`, `isDominant:108`, `isMinorType:109`, `pretty:114`, `ScaleKind:125`, `Scale:139`, `Mode:148`, `Key:149`, `nice:163`, `makeScale:171`, `makeKey:179`, `spellIn:191`, `ChordEvent:200`, `KeyCentre:212` (+4 more)
+- `src/song/harmony.ts` — `ChordKind:15`, `Chord:17`, `parseChord:53`, `isDominant:108`, `isMinorType:109`, `pretty:114`, `ScaleKind:125`, `Scale:139`, `Mode:148`, `Key:149`, `nice:167`, `makeScale:182`, `makeKey:190`, `keyFifths:196`, `keyFromKeySignature:206`, `scaleFromKeySignature:217` (+11 more)
 - `src/song/ids.ts` — `GLUE:6`, `isShared:9`, `glue:11`, `localId:14`, `tuneOf:20`
 - `src/song/judge.ts` — `takeShare:11`, `cleanTake:16`
 - `src/song/keyStudy.ts` — `KEY_STUDY_PREFIX:18`, `TreeFocus:20`, `RelevantMode:22`, `RelevantExercise:33`, `CenterPlan:44`, `isKeyStudyId:80`, `keyStudyId:84`, `hubIdFromStudyId:88`, `parseHubId:94`, `skillCardId:110`, `keyStudySheet:171`, `keyRelevantModes:243`, `resolveTreeSelection:286`
@@ -388,7 +388,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/leitner.ts` — `Result:19`, `CardState:21`, `LoopMode:33`, `Settings:35`, `AttemptConditions:49`, `Attempt:60`, `SessionEntry:78`, `Store:87`, `BOX_DAYS:98`, `BOXES:99`, `loadSharedSkills:127`, `loadStore:149`, `saveStore:168`, `loadStores:190`, `chronologicalAttempts:209`, `saveStores:222` (+18 more)
 - `src/song/lines.ts` — `LineNote:10`, `Span:16`, `ScaleDrill:22`, `scaleLine:42`, `Bounds:66`, `boundedLine:81`, `arpLine:124`, `guideLine:137`, `chainLine:167`
 - `src/song/neckStats.ts` — `NECK_KEY:7`, `NeckStats:9`, `validNeck:16`, `loadNeck:23`, `saveNeck:33`, `fretKey:41`, `recordSet:44`, `slowFrets:56`
-- `src/song/notation.ts` — `KEY_FIFTHS:8`, `signatureOf:21`, `lineSheet:48`, `signatureFor:105`, `playedSheet:111`
+- `src/song/notation.ts` — `KEY_FIFTHS:8`, `nameOfVexKey:14`, `signatureOf:30`, `lineSheet:57`, `signatureFor:114`, `playedSheet:120`
 - `src/song/noteBoxes.ts` — `NoteBox:1`, `registerNoteBoxes:11`, `readNoteBoxes:16`
 - `src/song/notekeys.ts` — `OPEN_STRINGS:10`, `SUMMON_NOTE:13`, `KEY_HOMES:19`, `usedMidis:29`, `commandMidis:50`, `assignNoteKeys:76`, `spotOf:94`
 - `src/song/planner.ts` — `Length:17`, `LENGTHS:18`, `LENGTH_MINUTES:19`, `Role:21`, `ROLE_LABEL:22`, `Block:31`, `Arc:37`, `SessionPlan:43`, `cardSeconds:99`, `nextArc:119`, `loadArc:129`, `saveArc:137`, `newCards:151`, `PlanOptions:162`, `planBlocks:171`, `SIDE_MIN:555` (+4 more)
@@ -407,7 +407,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/shapeBook.ts` — `loadShapeBook:25`, `subscribeShapeBook:32`, `useShapeBook:37`, `chooseShape:42`, `keepOwnShape:51`
 - `src/song/song.css`
 - `src/song/spot.ts` — `Spot:12`, `Trouble:29`, `spotOf:38`, `createTrouble:50`, `spotCard:108`, `fingerFor:126`
-- `src/song/staffShadow.ts` — `StaffShadowInfo:16`, `foldNearTarget:41`, `writtenStaffPos:49`, `analyzeWrongNote:61`, `mistakeDeltaText:99`
+- `src/song/staffShadow.ts` — `StaffShadowInfo:16`, `foldNearTarget:41`, `writtenStaffPos:49`, `analyzeWrongNote:62`, `mistakeDeltaText:114`
 - `src/song/startPhrase.ts` — `START_PHRASE_LENGTH:9`, `StartPhraseState:15`, `StartPhraseTracker:21`, `createStartPhrase:26`
 - `src/song/stats.ts` — `familyOf:9`, `attemptsOf:23`, `CardTrend:27`, `cardTrend:35`, `SessionPoint:51`, `sessionTrend:55`, `totals:59`, `meanShare:71`
 - `src/song/support.ts` — `Support:25`, `SupportOptions:36`, `createSupport:41`
@@ -458,12 +458,12 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/tunes/demos.ts` — `DemoStudy:5`, `DemoTune:18`, `BLUE_HOUR_ENTRY:26`, `DEMO_TUNES:33`, `getDemoStudy:65`
 - `src/tunes/demos/blue-hour.musicxml`
 - `src/tunes/flow.ts` — `FlowBar:10`, `FlowSection:20`, `Flow:30`, `flowOf:85`
-- `src/tunes/guitarpro.ts` — `describeGuitarTuning:45`, `inferKeyFromChords:284`, `gpifToMusicXml:372`
+- `src/tunes/guitarpro.ts` — `describeGuitarTuning:45`, `inferKeyFromChords:284`, `respellChordFlats:374`, `gpifToMusicXml:392`
 - `src/tunes/learn.ts` — `StepKind:16`, `Step:18`, `MIN_UNIT_NOTES:32`, `buildPlan:36`, `melodyOverChords:209`, `chordLandings:232`, `PartDensity:252`, `partDensity:266`
 - `src/tunes/library.css`
 - `src/tunes/library.ts` — `TuneEntry:9`, `LibraryIssue:24`, `LARGE_TUNE_CHARS:34`, `getLibraryIssues:42`, `subscribeLibraryIssues:43`, `isLibraryBusy:59`, `subscribeLibraryOperations:60`, `withLibraryOperation:66`, `readStored:76`, `writeStored:85`, `loadLibrary:130`, `loadLibraryAsync:138`, `loadCompleteLibraryAsync:166`, `saveLibrary:175`, `removeLibraryEntry:225`, `newTuneId:232` (+5 more)
 - `src/tunes/musicxml-assets.d.ts`
-- `src/tunes/musicxml.ts` — `CompEvent:12`, `LeadSheet:19`, `MusicXmlOptions:33`, `MusicXmlPart:40`, `MusicXmlSource:47`, `parseMusicXml:300`, `loadTuneFile:733`
+- `src/tunes/musicxml.ts` — `CompEvent:13`, `LeadSheet:20`, `MusicXmlOptions:34`, `MusicXmlPart:41`, `MusicXmlSource:48`, `parseMusicXml:301`, `loadTuneFile:862`
 - `src/tunes/order.ts` — `Slot:8`, `Target:17`, `Voice:33`, `Timeline:39`, `playOrder:51`, `buildTimeline:131`, `slotOfBar:183`, `firstTargetAt:188`, `printedResults:197`
 - `src/tunes/passage.ts` — `PassageRange:5`, `validPassage:7`, `passageOccurrences:13`, `passageLabel:23`, `passageId:33`, `parsePassageId:37`, `passageTimeline:46`
 - `src/tunes/repertoire.ts` — `REPERTOIRE_KEY:5`, `MAX_WISHLIST:6`, `MAX_TUNE_TAGS:7`, `MAX_TAGS_PER_TUNE:8`, `MAX_TUNE_LINKS:9`, `MAX_PLAYLISTS_PER_TRACK:10`, `RepertoireTrack:12`, `RepertoireStore:24`, `EMPTY_REPERTOIRE:31`, `ParsedTrack:38`, `ParsedPlaylist:49`, `PlaylistSuggestion:56`, `ImportResult:61`, `validRepertoireStore:97`, `loadRepertoire:203`, `saveRepertoire:207` (+20 more)

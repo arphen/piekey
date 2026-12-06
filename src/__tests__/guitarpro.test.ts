@@ -448,4 +448,54 @@ describe("gpifToMusicXml", () => {
     const vocals = parseMusicXml(xml, "Back to Black", { partId: "P2" });
     expect(vocals.source?.range).toEqual([55, 67]);
   });
+
+  it("infers key signature from melody pitches on chordless default-C GP files and spells flats cleanly", () => {
+    const gpif = `<?xml version="1.0" encoding="utf-8"?>
+<GPIF>
+  <Score><Title>C Minor Riff</Title></Score>
+  <Tracks>
+    <Track id="0">
+      <Name>Lead Guitar</Name>
+      <InstrumentSet><Type>electricGuitar</Type></InstrumentSet>
+      <Properties><Property name="Tuning"><Pitches>40 45 50 55 59 64</Pitches></Property></Properties>
+    </Track>
+  </Tracks>
+  <MasterBars>
+    <MasterBar><Key><AccidentalCount>0</AccidentalCount><Mode>Major</Mode></Key><Time>4/4</Time><Bars>0</Bars></MasterBar>
+    <MasterBar><Key><AccidentalCount>0</AccidentalCount><Mode>Major</Mode></Key><Time>4/4</Time><Bars>1</Bars></MasterBar>
+  </MasterBars>
+  <Bars>
+    <Bar id="0"><Voices>0 -1</Voices></Bar>
+    <Bar id="1"><Voices>1 -1</Voices></Bar>
+  </Bars>
+  <Voices>
+    <Voice id="0"><Beats>0 1 2 3</Beats></Voice>
+    <Voice id="1"><Beats>4 5 6 7</Beats></Voice>
+  </Voices>
+  <Beats>
+    <Beat id="0"><Rhythm ref="0"/><Notes>0</Notes></Beat>
+    <Beat id="1"><Rhythm ref="0"/><Notes>1</Notes></Beat>
+    <Beat id="2"><Rhythm ref="0"/><Notes>2</Notes></Beat>
+    <Beat id="3"><Rhythm ref="0"/><Notes>4</Notes></Beat>
+    <Beat id="4"><Rhythm ref="0"/><Notes>1</Notes></Beat>
+    <Beat id="5"><Rhythm ref="0"/><Notes>2</Notes></Beat>
+    <Beat id="6"><Rhythm ref="0"/><Notes>3</Notes></Beat>
+    <Beat id="7"><Rhythm ref="0"/><Notes>0</Notes></Beat>
+  </Beats>
+  <Notes>
+    <!-- C4(60), Ab3(56), G3(55), Bb3(58), Eb4(63) -->
+    <Note id="0"><Properties><Property name="Midi"><Number>60</Number></Property></Properties></Note>
+    <Note id="1"><Properties><Property name="Midi"><Number>56</Number></Property></Properties></Note>
+    <Note id="2"><Properties><Property name="Midi"><Number>55</Number></Property></Properties></Note>
+    <Note id="3"><Properties><Property name="Midi"><Number>58</Number></Property></Properties></Note>
+    <Note id="4"><Properties><Property name="Midi"><Number>63</Number></Property></Properties></Note>
+  </Notes>
+  <Rhythms><Rhythm id="0"><NoteValue>Quarter</NoteValue></Rhythm></Rhythms>
+</GPIF>`;
+
+    const xml = gpifToMusicXml(gpif);
+    const sheet = parseMusicXml(xml);
+    expect(sheet.keySignature).toBe("Cm");
+    expect(sheet.bars.flatMap((b) => b.notes.map((n) => n.vexKey))).toEqual(["c/5", "ab/4", "g/4", "eb/5", "ab/4", "g/4", "bb/4", "c/5"]);
+  });
 });

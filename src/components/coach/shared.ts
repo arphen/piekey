@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { FretNote } from "../../core/contract";
 import { OPEN_MIDI } from "../../core/scales";
-import { mod, pitchClassToName } from "../../musicTheory";
+import { mod } from "../../musicTheory";
 import { type Card, type Context } from "../../song/deck";
-import { makeScale, nice, spellIn } from "../../song/harmony";
+import { makeScale, spellForContext } from "../../song/harmony";
 import { shapeLine, shapeOptions, type ShapeBook, type ShapeOption } from "../../song/scaleShapes";
 
 export const FRET_COUNT = 12;
@@ -60,8 +60,8 @@ export function ghostSpot(midi: number, to: { string: number; fret: number }, p:
   return best;
 }
 
-/** What sounded, spelled the way the harmony under it spells its notes. */
-export const playedName = (ctx: Context | null | undefined, midi: number) => (ctx ? spellIn(ctx.scale, midi) : nice(pitchClassToName(mod(midi))));
+/** What sounded, spelled the way the harmony (or key signature) under it spells its notes. */
+export const playedName = (ctx: Context | null | undefined, midi: number, keySignature?: string) => spellForContext(ctx, midi, keySignature);
 
 /** A note's job: its scale degree in a scale drill, else chord tone (R 3 5 7) or tension (9 11 13) over the chord. */
 export function degreeOf(family: Card["family"], ctx: Context | null, pc: number): string {
@@ -90,13 +90,12 @@ export function boardNotes(ctx: Context | null, p: number, family: Card["family"
       if (!shape.has(`${s}-${fret}`)) continue;
       const role: FretNote["role"] =
         chord && pc === chord.root ? "root" : guides.includes(pc) ? "guideTone" : inChord ? "chordTone" : natural && !natural.pcs.includes(pc) ? "changed" : "scale";
-      const i = scale.pcs.indexOf(pc);
       out.push({
         string: s,
         fret,
         pc,
         midi,
-        name: i >= 0 ? scale.names[i] : nice(pitchClassToName(pc)),
+        name: spellForContext(ctx, pc),
         degree: degreeOf(family, ctx, pc),
         role,
         inWindow: fret >= p - 1 && fret <= p + 4,

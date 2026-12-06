@@ -229,4 +229,20 @@ describe("MusicXML interpreted for practice", () => {
     expect(down.bars[0].notes[0].fret).toBeGreaterThanOrEqual(0);
   });
 
+  it("normalizes unset default C-major sharp-only melodies to their true key signature and flat spellings", () => {
+    const cHeader = '<attributes><divisions>1</divisions><key><fifths>0</fifths><mode>major</mode></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>';
+    const p = (step: string, octave: number, alter = 0) =>
+      `<note><pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ""}<octave>${octave}</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>`;
+    // C minor melody exported with default 0-accidental header and naive sharp spellings (D# / G# / A#)
+    const xml = score(
+      `<measure number="1">${cHeader}${p("C", 5)}${p("G", 4, 1)}${p("G", 4)}${p("D", 5, 1)}</measure>` +
+      `<measure number="2">${p("G", 4, 1)}${p("G", 4)}${p("A", 4, 1)}${p("C", 5)}</measure>`,
+    );
+    const sheet = parseMusicXml(xml, "Unset Key Study");
+    expect(sheet.keySignature).toBe("Cm");
+    const keys = sheet.bars.flatMap((b) => b.notes.map((n) => n.vexKey));
+    expect(keys).toEqual(["c/5", "ab/4", "g/4", "eb/5", "ab/4", "g/4", "bb/4", "c/5"]);
+    expect(sheet.bars.flatMap((b) => b.notes.map((n) => n.accidental))).toEqual([null, null, null, null, null, null, null, null]);
+  });
+
 });

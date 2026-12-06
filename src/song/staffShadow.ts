@@ -1,5 +1,5 @@
 import { mod } from "../musicTheory";
-import { KEY_FIFTHS } from "./notation";
+import { KEY_FIFTHS, signatureOf } from "./notation";
 
 // Pure music-engraving geometry for wrong notes played against a written guitar staff.
 // Treble clef staff positions (written pitch, an octave above guitar sounding pitch):
@@ -57,23 +57,38 @@ export function writtenStaffPos(vexKey: string): number {
 /**
  * Compute real staff-engraving geometry for a wrong pitch played against a written note:
  * exact relative staff steps, key-aware accidental, absolute staff position, and ledger-line offsets.
+ * When `playedSpelling` (e.g. "C♯", "B♭") is given, the ghost notehead matches that enharmonic spelling.
  */
-export function analyzeWrongNote(midi: number, want: number, vexKey: string, keySignature: string): StaffShadowInfo {
+export function analyzeWrongNote(midi: number, want: number, vexKey: string, keySignature: string, playedSpelling?: string): StaffShadowInfo {
   const fifths = KEY_FIFTHS[keySignature] ?? 0;
   const flats = fifths < 0;
-  const altered = (flats ? [6, 2, 5, 1, 4, 0, 3] : [3, 0, 4, 1, 5, 2, 6]).slice(0, Math.abs(fifths));
+  const sig = signatureOf(keySignature);
   const folded = foldNearTarget(midi, want);
   const pc = mod(folded);
-  const letter = (flats ? FLAT_LETTER : SHARP_LETTER)[pc];
-  const black = pc !== NATURAL_PC[letter];
-  const acc = black ? (altered.includes(letter) ? "" : flats ? "♭" : "♯") : altered.includes(letter) ? "♮" : "";
 
-  const wantLetter = Math.max(0, LETTERS.indexOf((vexKey[0] ?? "b").toLowerCase()));
-  const wantOctave = Math.round((want - NATURAL_PC[wantLetter]) / 12) - 1;
-  const steps = (Math.floor(folded / 12) - 1) * 7 + letter - (wantOctave * 7 + wantLetter);
+  let letter: number;
+  let alter: number;
+  const spelled = playedSpelling ? /^([A-G])([#♯b♭]*)$/i.exec(playedSpelling.trim()) : null;
+  if (spelled) {
+    letter = LETTERS.indexOf(spelled[1].toLowerCase());
+    alter = 0;
+    for (const ch of spelled[2]) {
+      if (ch === "#" || ch === "♯") alter++;
+      else if (ch === "b" || ch === "♭") alter--;
+    }
+  } else {
+    letter = (flats ? FLAT_LETTER : SHARP_LETTER)[pc];
+    alter = pc === NATURAL_PC[letter] ? 0 : flats ? -1 : 1;
+  }
 
+  const sigAlter = sig[letter] ?? 0;
+  const acc = alter === sigAlter ? "" : alter === -1 ? "♭" : alter === 1 ? "♯" : alter === 0 ? "♮" : alter === -2 ? "𝄫" : "𝄪";
+
+  const written = folded + 12;
+  const ghostOctave = Math.round((written - NATURAL_PC[letter] - alter) / 12) - 1;
+  const ghostPos = ghostOctave * 7 + letter - TREBLE_BOTTOM_DIATONIC;
   const wantPos = writtenStaffPos(vexKey);
-  const ghostPos = wantPos + steps;
+  const steps = ghostPos - wantPos;
   const onLine = Math.abs(ghostPos) % 2 === 0;
   const inStaff = ghostPos >= 0 && ghostPos <= 8;
 

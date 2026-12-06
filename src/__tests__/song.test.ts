@@ -6,7 +6,7 @@ import type { LeadSheet } from "../tunes/musicxml";
 import { buildDeck, rhythmSourceId } from "../song/deck";
 import { EAR_TIERS, earPhrase } from "../song/ear";
 import { MAX_FRET } from "../song/fingering";
-import { analyze, makeScale, parseChord } from "../song/harmony";
+import { analyze, makeKey, makeScale, parseChord, relativeKey, spellForContext, spellIn, spellInChord } from "../song/harmony";
 import { applyResult, planSession, type Store } from "../song/leitner";
 import { seeded } from "../song/rand";
 import { isolateRhythm, rhythmSheet } from "../song/rhythm";
@@ -106,6 +106,61 @@ describe("chord symbols", () => {
     expect(parseChord("A7b9")).toMatchObject({ kind: "dom", seventh: 10 });
     expect(parseChord("C7")?.clash).toContain(3); // E♭ would make it minor
     expect(parseChord("N.C.")).toBeNull();
+  });
+});
+
+describe("context-aware enharmonic spelling & chordless song key consistency", () => {
+  it("spells chord tones, leading tones, and chromatic alterations enharmonically by context", () => {
+    const dm = makeScale(2, "naturalMinor", "D");
+    const gm = makeScale(7, "naturalMinor", "G");
+    const cmaj = makeScale(0, "major", "C");
+
+    // Leading tones in flat minor keys spell as raised 7ths, not ♭1
+    expect(spellIn(dm, 1)).toBe("C♯");
+    expect(spellIn(gm, 6)).toBe("F♯");
+
+    // Chord tones over secondary/borrowed chords spell from the chord root
+    expect(spellInChord(parseChord("A7"), gm, 1)).toBe("C♯");
+    expect(spellInChord(parseChord("Fm7"), cmaj, 8)).toBe("A♭");
+    expect(spellInChord(parseChord("Fm7"), cmaj, 3)).toBe("E♭");
+    expect(spellInChord(parseChord("Bb7"), cmaj, 10)).toBe("B♭");
+    expect(spellInChord(parseChord("Bb7"), cmaj, 8)).toBe("A♭");
+    expect(spellInChord(parseChord("Cm7b5"), cmaj, 6)).toBe("G♭");
+    expect(spellInChord(parseChord("E7"), cmaj, 8)).toBe("G♯");
+    expect(spellForContext(null, 10, "Gm")).toBe("B♭");
+    expect(spellForContext(null, 8, "Cm")).toBe("A♭");
+
+    // Relative keys stay on the same side of the circle of fifths
+    expect(relativeKey(makeKey(3, "minor", "Eb"), false)).toMatchObject({ tonic: 6, mode: "major", tonicName: "Gb" });
+    expect(relativeKey(makeKey(6, "major", "F#"), true)).toMatchObject({ tonic: 3, mode: "minor", tonicName: "D#" });
+  });
+
+  it("keeps chordless songs' exercises in the song's key instead of falling back to C major", () => {
+    const cmMidis = [60, 56, 55, 56, 56, 55, 58, 56]; // C, Ab, G, Ab, Ab, G, Bb, Ab (Cm)
+    const bars: ReadingBar[] = [0, 1].map((bi) => ({
+      barIndex: bi,
+      chordSymbols: [],
+      chordBeats: [],
+      notes: cmMidis.slice(bi * 4, bi * 4 + 4).map((m, k) => note(m, bi * 4 + k)),
+      beats: 4,
+    }));
+    const s: LeadSheet = { id: "cm-solo", title: "C Minor Solo", composer: "", keySignature: "Cm", timeSignature: "4/4", tempo: 90, bars, barNumbers: ["1", "2"], comp: [], chordsFromVoicings: false };
+    const tl = buildTimeline(s);
+    const h = analyze(s, tl);
+    expect(h.home).toMatchObject({ tonic: 0, mode: "minor", tonicName: "C" });
+    expect(h.centres[0]?.key.id).toBe("C-minor");
+
+    const deck = buildDeck(s, tl);
+    const mel = deck.cards.find((c) => c.family === "melody")!;
+    expect(mel.context.every((ctx) => ctx?.scale.id === "C-naturalMinor")).toBe(true);
+    const scaleCard = deck.cards.find((c) => c.family === "scales")!;
+    expect(scaleCard.context[0]?.scale.id).toBe("C-naturalMinor");
+    const ear = deck.cards.find((c) => c.id === "ear:call")!;
+    expect(ear.context[0]?.scale.id).toBe("C-naturalMinor");
+    const fb = deck.cards.find((c) => c.id.startsWith("fb:string:"))!;
+    expect(fb.context[0]?.scale.id).toBe("C-naturalMinor");
+    const known = deck.cards.find((c) => c.id === "read:known:1")!;
+    expect(["C-naturalMinor", "Eb-major"]).toContain(known.context[0]?.scale.id);
   });
 });
 

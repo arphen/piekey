@@ -158,6 +158,10 @@ const LETTERS = ["C", "D", "E", "F", "G", "A", "B"];
 const LETTER_PCS = [0, 2, 4, 5, 7, 9, 11];
 const MAJOR_TONIC = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 const MINOR_TONIC = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B"];
+const FLAT_CHROMATIC = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+const SHARP_CHROMATIC = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const FIFTHS_MAJOR = ["Cb", "Gb", "Db", "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#"];
+const FIFTHS_MINOR = ["Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#", "G#", "D#", "A#"];
 
 /** Display form of a note name: "B♭", "C♯". */
 export const nice = (name: string) => name.replace(/^([A-G])(b*)(#*)/, (_, l: string, f: string, sh: string) => l + "♭".repeat(f.length) + "♯".repeat(sh.length));
@@ -166,6 +170,13 @@ function spellOn(letterIdx: number, pc: number): string {
   const li = ((letterIdx % 7) + 7) % 7;
   const d = mod(pc - LETTER_PCS[li] + 6) - 6;
   return LETTERS[li] + (d > 0 ? "#".repeat(d) : "b".repeat(-d));
+}
+
+function spellSingle(letterIdx: number, pc: number): string | null {
+  const li = ((letterIdx % 7) + 7) % 7;
+  const d = mod(pc - LETTER_PCS[li] + 6) - 6;
+  if (Math.abs(d) > 1) return null;
+  return nice(LETTERS[li] + (d > 0 ? "#" : d < 0 ? "b" : ""));
 }
 
 export function makeScale(root: number, kind: ScaleKind, rootName?: string): Scale {
@@ -181,18 +192,172 @@ export function makeKey(tonic: number, mode: Mode, tonicName?: string): Key {
   return { tonic, mode, tonicName: n, name: `${nice(n)} ${mode}`, id: `${n}-${mode}` };
 }
 
+/** Circle-of-fifths index (-7..+7) of a key, preserving flat/sharp spelling on enharmonic keys. */
+export function keyFifths(key: Pick<Key, "tonic" | "mode" | "tonicName">): number {
+  const list = key.mode === "minor" ? FIFTHS_MINOR : FIFTHS_MAJOR;
+  const i = list.indexOf(key.tonicName);
+  if (i >= 0) return i - 7;
+  const relMajor = key.mode === "minor" ? mod(key.tonic + 3) : key.tonic;
+  const j = FIFTHS_MAJOR.indexOf(MAJOR_TONIC[relMajor]);
+  return j >= 0 ? j - 7 : 0;
+}
+
+/** Parse a VexFlow key spec ("Gm", "Bb", "F#m", "C") into a Key. */
+export function keyFromKeySignature(spec: string): Key {
+  const m = /^([A-G])([b#♭♯]?)(m?)$/.exec(spec.trim());
+  if (!m) return makeKey(0, "major", "C");
+  const acc = m[2] === "b" || m[2] === "♭" ? -1 : m[2] ? 1 : 0;
+  const tonic = mod(LETTER_PC[m[1]] + acc);
+  const mode: Mode = m[3] ? "minor" : "major";
+  const tonicName = m[1] + (acc < 0 ? "b" : acc > 0 ? "#" : "");
+  return makeKey(tonic, mode, tonicName);
+}
+
+/** Primary scale for a VexFlow key spec ("Gm" -> G natural minor, "Bb" -> Bb major). */
+export function scaleFromKeySignature(spec: string): Scale {
+  const k = keyFromKeySignature(spec);
+  return makeScale(k.tonic, k.mode === "minor" ? "naturalMinor" : "major", k.tonicName);
+}
+
+/** Relative major or minor sharing the exact same key signature (e.g. Ebm <-> Gb, never F#). */
+export function relativeKey(home: Key, wantMinor: boolean): Key {
+  if ((home.mode === "minor") === wantMinor) return home;
+  const fifths = keyFifths(home);
+  const idx = Math.max(0, Math.min(14, fifths + 7));
+  const tonicName = (wantMinor ? FIFTHS_MINOR : FIFTHS_MAJOR)[idx];
+  const tonic = mod(home.tonic + (wantMinor ? 9 : 3));
+  return makeKey(tonic, wantMinor ? "minor" : "major", tonicName);
+}
+
 /** Every pitch class a key's chords may use: the major scale, or minor with both 6ths and 7ths. */
 function pool(k: { tonic: number; mode: Mode }): number[] {
   const ivs = k.mode === "major" ? STEPS.major : [0, 2, 3, 5, 7, 8, 9, 10, 11];
   return ivs.map((i) => mod(k.tonic + i));
 }
 
-/** Spelled name of any pitch class in the context of a scale. */
+/** Spelled name of any pitch class in the context of a scale (preserving leading tones and functional alterations). */
 export function spellIn(scale: Scale, pc: number, flats = false): string {
-  const i = scale.pcs.indexOf(mod(pc));
+  const p = mod(pc);
+  const i = scale.pcs.indexOf(p);
   if (i >= 0) return scale.names[i];
   const flatKey = scale.names.some((n) => n.includes("♭")) || flats;
-  return nice((flatKey ? MAJOR_TONIC : ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"])[mod(pc)]);
+  const tonicLetter = LETTERS.indexOf(scale.names[0][0]);
+  const rel = mod(p - scale.root);
+  if (tonicLetter >= 0) {
+    let functional: string | null = null;
+    if (scale.kind !== "major") {
+      if (rel === 11) functional = spellSingle(tonicLetter + 6, p); // leading tone (C♯ in Dm, F♯ in Gm)
+      else if (rel === 9) functional = spellSingle(tonicLetter + 5, p); // raised 6th
+      else if (rel === 1) functional = spellSingle(tonicLetter + 1, p); // ♭2
+      else if (rel === 4) functional = spellSingle(tonicLetter + 2, p); // major 3rd
+    } else {
+      if (rel === 10) functional = spellSingle(tonicLetter + 6, p); // ♭7 (B♭ in C)
+      else if (rel === 3) functional = spellSingle(tonicLetter + 2, p); // ♭3 (E♭ in C)
+      else if (rel === 8) functional = spellSingle(tonicLetter + 5, p); // ♭6 (A♭ in C)
+      else if (rel === 6) functional = spellSingle(tonicLetter + 3, p); // ♯4 (F♯ in C)
+      else if (rel === 1) functional = spellSingle(flatKey ? tonicLetter + 1 : tonicLetter, p);
+    }
+    if (functional) return functional;
+  }
+  return nice((flatKey ? FLAT_CHROMATIC : SHARP_CHROMATIC)[p]);
+}
+
+/** Spelled name of a pitch class in a chord + scale context: chord tones spell from the chord root first. */
+export function spellInChord(chord: Chord | null | undefined, scale: Scale, pc: number, flats = false): string {
+  const p = mod(pc);
+  if (chord) {
+    const rootLetter = LETTERS.indexOf(chord.rootName[0]);
+    const iv = mod(p - chord.root);
+    if (rootLetter >= 0) {
+      if (iv === 0) return nice(chord.rootName);
+      if (chord.third !== null && iv === chord.third) {
+        const off = chord.third === 2 ? 1 : chord.third === 5 ? 3 : 2;
+        const s = spellSingle(rootLetter + off, p);
+        if (s) return s;
+      }
+      if (iv === chord.fifth) {
+        const s = spellSingle(rootLetter + 4, p);
+        if (s) return s;
+      }
+      if (chord.seventh !== null && iv === chord.seventh) {
+        const off = chord.seventh === 9 && chord.kind !== "dim" ? 5 : 6;
+        const s = spellSingle(rootLetter + off, p);
+        if (s) return s;
+      }
+    }
+  }
+  return spellIn(scale, p, flats);
+}
+
+/** Spelled name of a pitch class using harmonic context when present, else the key signature. */
+export function spellForContext(ctx: { chord?: Chord | null; scale: Scale } | null | undefined, pc: number, keySignature?: string): string {
+  if (ctx) return spellInChord(ctx.chord, ctx.scale, pc);
+  if (keySignature) return spellIn(scaleFromKeySignature(keySignature), pc);
+  return spellIn(makeScale(0, "major", "C"), pc);
+}
+
+/**
+ * Infer the most likely key from a sequence of sounding MIDI notes (used when chord symbols are
+ * absent or a score left its key header at unset default C major).
+ */
+export function inferKeyFromNotes(
+  midis: readonly number[],
+  hintSpec?: string,
+): { key: Key; fifths: number; fit: number; cFit: number } {
+  const pcs = midis.map((m) => mod(m));
+  const total = pcs.length;
+  const counts = new Array<number>(12).fill(0);
+  for (const p of pcs) counts[p]++;
+  const white = new Set([0, 2, 4, 5, 7, 9, 11]);
+  const cFit = total ? pcs.filter((p) => white.has(p)).length / total : 1;
+
+  const first = pcs[0];
+  const last = pcs[total - 1];
+  const scoreKey = (tonic: number, mode: Mode, fifths: number) => {
+    const scale = mode === "major" ? STEPS.major : STEPS.naturalMinor;
+    const set = new Set(scale.map((s) => mod(tonic + s)));
+    const leading = mode === "minor" ? mod(tonic + 11) : -1;
+    let matched = 0;
+    for (let p = 0; p < 12; p++) {
+      if (set.has(p)) matched += counts[p];
+      else if (p === leading) matched += counts[p] * 0.78;
+    }
+    const fit = total ? matched / total : 1;
+    const tonicShare = total ? counts[tonic] / total : 0;
+    const fifthShare = total ? counts[mod(tonic + 7)] / total : 0;
+    const thirdShare = total ? counts[mod(tonic + (mode === "minor" ? 3 : 4))] / total : 0;
+    const edgeBonus =
+      (first === tonic ? 0.14 : first === mod(tonic + 7) ? 0.04 : 0) +
+      (last === tonic ? 0.18 : last === mod(tonic + 7) ? 0.05 : 0);
+    const score = fit * 2.4 + tonicShare * 0.65 + fifthShare * 0.25 + thirdShare * 0.2 + edgeBonus - Math.abs(fifths) * 0.015;
+    return { fit, score };
+  };
+
+  if (hintSpec && hintSpec !== "C") {
+    const k = keyFromKeySignature(hintSpec);
+    const fifths = keyFifths(k);
+    if (!total || k.mode === "minor") {
+      const { fit } = scoreKey(k.tonic, k.mode, fifths);
+      return { key: k, fifths, fit, cFit };
+    }
+    // Major key signature (e.g. "F" or "Bb" or "Eb"): keep its exact signature, but recognise relative minor if clearly minor
+    const rel = relativeKey(k, true);
+    const maj = scoreKey(k.tonic, "major", fifths);
+    const min = scoreKey(rel.tonic, "minor", fifths);
+    const chosen = min.score > maj.score + 0.16 ? rel : k;
+    return { key: chosen, fifths, fit: chosen === rel ? min.fit : maj.fit, cFit };
+  }
+
+  let best = { key: makeKey(0, "major", "C"), fifths: 0, fit: cFit, score: -Infinity };
+  for (let fifths = -6; fifths <= 6; fifths++) {
+    for (const mode of ["major", "minor"] as const) {
+      const tonicName = (mode === "minor" ? FIFTHS_MINOR : FIFTHS_MAJOR)[fifths + 7];
+      const key = keyFromKeySignature(tonicName + (mode === "minor" ? "m" : ""));
+      const { fit, score } = scoreKey(key.tonic, mode, fifths);
+      if (score > best.score) best = { key, fifths, fit, score };
+    }
+  }
+  return { key: best.key, fifths: best.fifths, fit: best.fit, cFit };
 }
 
 // ---------- the tune ----------
@@ -300,8 +465,27 @@ export function analyze(sheet: LeadSheet, tl: Timeline): Harmony {
   const spellings = rootSpellings(base);
   const n = base.length;
   if (!n) {
-    const home = makeKey(0, "major");
-    return { events: [], centres: [], home, cadences: [] };
+    const midis = tl.targets.map((t) => t.midi);
+    let home: Key;
+    if (sheet.keySignature && sheet.keySignature !== "C") {
+      home = inferKeyFromNotes(midis, sheet.keySignature).key;
+    } else {
+      const guess = inferKeyFromNotes(midis);
+      if (midis.length >= 6 && guess.fifths !== 0 && guess.fit >= 0.85 && guess.fit - guess.cFit >= 0.18) {
+        home = guess.key;
+      } else {
+        const cGuess = inferKeyFromNotes(midis, "Am");
+        const cmaj = midis.length ? midis.filter((m) => mod(m) === 0).length : 0;
+        const amin = midis.length ? midis.filter((m) => mod(m) === 9).length : 0;
+        const minorEdges = (midis.length && mod(midis[0]) === 9 ? 1 : 0) + (midis.length && mod(midis[midis.length - 1]) === 9 ? 1 : 0);
+        const majorEdges = (midis.length && mod(midis[0]) === 0 ? 1 : 0) + (midis.length && mod(midis[midis.length - 1]) === 0 ? 1 : 0);
+        home = minorEdges > majorEdges && amin >= cmaj && cGuess.fit >= 0.8 ? makeKey(9, "minor", "A") : makeKey(0, "major", "C");
+      }
+    }
+    const homeScale = makeScale(home.tonic, home.mode === "minor" ? "naturalMinor" : "major", home.tonicName);
+    const centres: KeyCentre[] =
+      tl.total >= 4 ? [{ key: home, beats: tl.total, scales: [{ scale: homeScale, beats: tl.total, chords: [] }], first: 0 }] : [];
+    return { events: [], centres, home, cadences: [] };
   }
 
   // per key: which chords belong, which are secondary dominants (chains resolve back to front)

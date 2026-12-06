@@ -1,7 +1,8 @@
 import { OPEN_MIDI } from "../core";
 import type { JumpKind, ReadingBar, ReadingNote } from "../core/contract";
+import { inferKeyFromNotes, parseChord, scaleFromKeySignature, spellInChord, type Chord } from "../song/harmony";
 import { nameVoicing } from "./chordName";
-import { describeGuitarTuning, gpifToMusicXml } from "./guitarpro";
+import { describeGuitarTuning, gpifToMusicXml, inferKeyFromChords, respellChordFlats } from "./guitarpro";
 import { unzip } from "./unzip";
 
 // A lead sheet loaded from MusicXML: the melody (first part) with its chord symbols, key, meter,
@@ -594,6 +595,48 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
   const pitches = bars.flatMap((bar) => bar.notes.filter((note) => !note.rest).map((note) => note.midi));
   const range = pitches.reduce<[number, number]>(([low, high], midi) => [Math.min(low, midi), Math.max(high, midi)], [Infinity, -Infinity]);
   const hasChords = bars.some((bar) => bar.chordSymbols.some((symbol) => symbol !== "N.C."));
+
+  // Detect scores whose key signature was left at unset default C major (0 accidentals) with
+  // naive sharp-only accidentals (common in older GP/MIDI exports) and normalize to the true key.
+  if ((firstKey ?? "C") === "C" && !bars.some((b) => b.keyChange) && pitches.length >= 6) {
+    const allNotes = bars.flatMap((b) => b.notes.filter((n) => !n.rest));
+    const hasFlats = allNotes.some((n) => /^[a-g]b\//.test(n.vexKey));
+    const sharpCount = allNotes.filter((n) => /^[a-g]#\//.test(n.vexKey)).length;
+    const accBefore = allNotes.filter((n) => n.accidental !== null).length;
+
+    let inferred: { fifths: number; mode: "major" | "minor" } | null = null;
+    if (hasChords) {
+      const chordList = bars.flatMap((b) => b.chordSymbols.filter((s) => s !== "N.C."));
+      const guess = inferKeyFromChords(chordList);
+      if (guess && guess.fifths !== 0) {
+        const spec = keySpec(guess.fifths, guess.mode === "minor");
+        const noteCheck = inferKeyFromNotes(pitches, spec);
+        const testAcc = countAccidentalsInKey(bars, spec, guess.fifths);
+        const heavyClutter = accBefore >= 4 && accBefore / allNotes.length >= 0.2 && testAcc <= accBefore * 0.45;
+        const sharpOnlyFlatKey = guess.fifths < 0 && !hasFlats && sharpCount >= 3 && testAcc < accBefore;
+        if (noteCheck.fit > noteCheck.cFit + 0.1 && (heavyClutter || sharpOnlyFlatKey)) {
+          inferred = guess;
+        }
+      }
+    } else if (!hasFlats && sharpCount >= 3) {
+      const guess = inferKeyFromNotes(pitches);
+      if (guess.fifths !== 0 && guess.fit >= 0.85 && guess.fit - guess.cFit >= 0.18) {
+        inferred = { fifths: guess.fifths, mode: guess.key.mode };
+      }
+    }
+
+    if (inferred) {
+      const spec = keySpec(inferred.fifths, inferred.mode === "minor");
+      firstKey = spec;
+      if (inferred.fifths < 0 && hasChords) {
+        for (const bar of bars) {
+          bar.chordSymbols = bar.chordSymbols.map((sym) => (/(^|\/)[ACDFG]#/.test(sym) ? respellChordFlats(sym) : sym));
+        }
+      }
+      respellBarsInKey(bars, spec, inferred.fifths);
+    }
+  }
+
   const { tuning, capo, isStandardTuning } = extractTuningAndCapo(root, raw[0]?.attributes ?? []);
   if (!isStandardTuning || capo > 0) {
     if (!isStandardTuning && tuning) warnings.push(capo > 0 ? `Tuning: ${tuning} (Capo ${capo})` : `Tuning: ${tuning}`);
@@ -728,6 +771,92 @@ function finger(bars: ReadingBar[]) {
       n.fret = best.fret;
       prev = best;
     }
+}
+
+function parseSpelledPitch(name: string, writtenMidi: number): { step: string; alter: number; octave: number } {
+  const step = name[0].toUpperCase();
+  let alter = 0;
+  for (const ch of name.slice(1)) {
+    if (ch === "#" || ch === "♯") alter++;
+    else if (ch === "b" || ch === "♭") alter--;
+  }
+  const octave = Math.round((writtenMidi - (STEP_PC[step] ?? 0) - alter) / 12) - 1;
+  return { step, alter, octave };
+}
+
+function activeChordInBar(bar: ReadingBar, relBeat: number, fallback: Chord | null): Chord | null {
+  if (!bar.chordSymbols.length) return fallback;
+  let current = fallback;
+  const beats = bar.beats ?? 4;
+  bar.chordSymbols.forEach((sym, i) => {
+    const at = bar.chordBeats?.[i] ?? (i * beats) / bar.chordSymbols.length;
+    if (at <= relBeat + 1e-6) {
+      const parsed = parseChord(sym);
+      if (parsed) current = parsed;
+    }
+  });
+  return current;
+}
+
+function countAccidentalsInKey(bars: ReadingBar[], keySpec: string, fifths: number): number {
+  const scale = scaleFromKeySignature(keySpec);
+  const sig = signature(fifths);
+  let count = 0;
+  let chord: Chord | null = null;
+  for (const bar of bars) {
+    const state = new Map<string, string>();
+    const barStart = bar.notes[0]?.startBeat ?? 0;
+    let tiedIn = false;
+    for (const note of bar.notes) {
+      if (note.rest) {
+        tiedIn = false;
+        continue;
+      }
+      chord = activeChordInBar(bar, note.startBeat - barStart, chord);
+      const written = note.midi + 12;
+      const { step, alter, octave } = parseSpelledPitch(spellInChord(chord, scale, note.midi, fifths < 0), written);
+      const acc = accStr(alter);
+      const key = `${step}${octave}`;
+      if (!tiedIn) {
+        const current = state.get(key) ?? sig[step] ?? "";
+        if (acc !== current) count++;
+      }
+      state.set(key, acc);
+      tiedIn = Boolean(note.tieToNext);
+    }
+  }
+  return count;
+}
+
+function respellBarsInKey(bars: ReadingBar[], keySpec: string, fifths: number): void {
+  const scale = scaleFromKeySignature(keySpec);
+  const sig = signature(fifths);
+  let chord: Chord | null = null;
+  for (const bar of bars) {
+    const state = new Map<string, string>();
+    const barStart = bar.notes[0]?.startBeat ?? 0;
+    let tiedIn = false;
+    for (const note of bar.notes) {
+      if (note.rest) {
+        tiedIn = false;
+        continue;
+      }
+      chord = activeChordInBar(bar, note.startBeat - barStart, chord);
+      const written = note.midi + 12;
+      const { step, alter, octave } = parseSpelledPitch(spellInChord(chord, scale, note.midi, fifths < 0), written);
+      const acc = accStr(alter);
+      const key = `${step}${octave}`;
+      note.vexKey = `${step.toLowerCase()}${acc}/${octave}`;
+      if (tiedIn) {
+        note.accidental = null;
+      } else {
+        const current = state.get(key) ?? sig[step] ?? "";
+        note.accidental = acc !== current ? ((acc === "" ? "n" : acc) as ReadingNote["accidental"]) : null;
+      }
+      state.set(key, acc);
+      tiedIn = Boolean(note.tieToNext);
+    }
+  }
 }
 
 export async function loadTuneFile(file: File): Promise<{ xml: string; name: string }> {
