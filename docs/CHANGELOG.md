@@ -6,6 +6,17 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Crisp dark-mode score engraving, visible ledger lines & larger default score size (2026-12-06)
+
+- **Staff lines, ledger lines & unstroked noteheads (`src/components/Score.tsx`, `src/components/ScoreFlow.tsx`, `src/practice.css`, `src/song/score-flow.css`, `src/song/song.css`)**:
+  - Raised staff-line contrast and thickness (`rgba(..., 0.56)` at `1.25px`, barlines `0.72`) and added a subtle `.score-staff-band` / `.flow-staff-band` strip behind the 5-line grid over calmer, deeper score backdrops so line-vs-space positions stand out immediately on dark themes.
+  - Set VexFlow's `defaultLedgerLineStyle` and CSS ledger-line styling (`rgba(214, 236, 224, 0.78)` at `1.45px`) so off-staff guitar notes no longer inherit VexFlow's near-invisible `#444` ledger lines.
+  - Stopped applying `stroke` to filled notehead/accidental/flag glyphs (`stroke: none` on `:not([fill="none"])`, keeping strokes only on `.vf-stem` and ledger lines) so space notes stay cleanly separated between staff lines instead of bleeding over them.
+- **Larger default score scale & consistent zoom controls (`src/song/scoreZoom.ts`, `src/components/coach/stages.tsx`, `src/components/SongCoach.tsx`, `src/components/coach/Drawer.tsx`, `src/components/TuneView.tsx`)**:
+  - Raised default `SCALE` (`[1.1, 1.38, 1.65, 1.95]`), horizontal note breathing room (`MIN_GAP = 42` in `ScoreFlow`, `+15% + 22` min bar width in `Score`), and `ScoreFlow` vertical fit; wired `MelodyStage` to `useScoreZoom` + `useLineZoom` (previously stuck at `1.0x`) and `TuneView` to `1.25x`.
+  - Added `− / +` zoom buttons on `LineStage` and `MelodyStage`, enabled `Z`/`X` shortcuts across all score cards, and added a **Score size** control (`wide / even / close / closest`) to the Settings drawer.
+- **Verified:** `make check` (including new ledger-line and staff-band regression test in `src/__tests__/score.test.tsx`), `npm run build:quiet`, and live browser inspection of `MelodyStage` (`16.0px` staff spacing), `LineStage` (`14.5px` spacing, visible ledger lines with no `#444`), `ScoreFlow` (`--z: 1.38`, `13.8px` spacing), and Settings drawer (`?virtual-guitar`).
+
 ## Calmer accuracy-driven tempo flow, manual slow-down respect & prompt-free running bar (2026-12-06)
 
 - **Tempo climb & order-vs-chaos tuning (`src/song/visit.ts`, `src/song/useSession.ts`, `src/song/leitner.ts`, `src/sync/model.ts`, `src/tunes/backup.ts`)**:

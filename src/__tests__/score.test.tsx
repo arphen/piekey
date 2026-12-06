@@ -114,3 +114,39 @@ it("does not beam across silent gaps, rests, or beat boundaries in sparse bars",
   expect(beams).toHaveLength(1);
   expect(beams[0].getNotes()).toHaveLength(2);
 });
+
+it("engraves readable ledger lines and staff bands instead of VexFlow's dark #444 default", async () => {
+  const { ScoreFlow } = await import("../components/ScoreFlow");
+  const { flowOf } = await import("../tunes/flow");
+  const { buildTimeline } = await import("../tunes/order");
+  const bar = {
+    barIndex: 0,
+    chordSymbols: [],
+    notes: [
+      { rest: false, midi: 45, vexKey: "a/3", accidental: null, duration: "h" as const, dotted: false, startBeat: 0, durationBeats: 2, string: 4, fret: 0 },
+      { rest: false, midi: 48, vexKey: "c/4", accidental: null, duration: "h" as const, dotted: false, startBeat: 2, durationBeats: 2, string: 4, fret: 3 },
+    ],
+  };
+  const exercise = { bars: [bar], keySignature: "C", timeSignature: "4/4" };
+
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  act(() => root.render(<Score exercise={exercise} activeStep={-1} results={[]} showFingering={false} zoom={1.5} />));
+  const ledgers = [...host.querySelectorAll('.vf-stavenote > path[fill="none"]')];
+  expect(ledgers.length).toBeGreaterThanOrEqual(3); // a/3 has 2 ledgers, c/4 has 1
+  expect(ledgers.every((p) => p.getAttribute("stroke") !== "#444")).toBe(true);
+  expect(host.querySelectorAll(".score-staff-band")).toHaveLength(1);
+
+  const sheet = { bars: [bar], barNumbers: ["1"], keySignature: "C", timeSignature: "4/4", comp: [] };
+  const tl = buildTimeline(sheet);
+  const flow = flowOf(sheet, tl, 0, 0, 0, tl.targets.length - 1);
+  act(() => root.render(<ScoreFlow flow={flow} results={[null, null]} active={[]} follow={null} lookahead={9.5} scale={1.38} />));
+  const flowLedgers = [...host.querySelectorAll('.vf-stavenote > path[fill="none"]')];
+  expect(flowLedgers.length).toBeGreaterThanOrEqual(3);
+  expect(flowLedgers.every((p) => p.getAttribute("stroke") !== "#444")).toBe(true);
+  expect(host.querySelectorAll(".flow-staff-band")).toHaveLength(1);
+
+  act(() => root.unmount());
+  host.remove();
+});

@@ -12,6 +12,7 @@ import { ToneTag } from "../GuitarPad";
 import { type LabelMode } from "../Fretboard";
 import { RecordingRecovery } from "../RecordingStatus";
 import { ROOM_MODES, useRoomRender, type RoomMode } from "../../pool/mode";
+import { ZOOM_NAMES, useScoreZoom } from "../../song/scoreZoom";
 import { MAX_NAV_SILENCE_S, MIN_NAV_SILENCE_S, useNavSilence } from "../../nav/silence";
 import { VolumePanel } from "../VolumeControl";
 
@@ -95,6 +96,7 @@ export function Drawer({
   const targetAcc = clampTargetAccuracy(settings.targetAccuracy);
   const accMode = targetAcc >= 0.94 ? "precision" : targetAcc <= 0.85 ? "stretch" : "balanced";
   const room = useRoomRender();
+  const scoreZoom = useScoreZoom(s.box);
   const navSilence = useNavSilence();
   const live = s.running && !s.finished;
   const list = s.running ? s.queue : plan;
@@ -261,6 +263,12 @@ export function Drawer({
               { value: "degrees" as LabelMode, label: "degrees" },
             ]}
             onChange={onLabels}
+          />
+          <Seg
+            label="Score size"
+            value={scoreZoom.level}
+            options={ZOOM_NAMES.map((label, value) => ({ value, label }))}
+            onChange={scoreZoom.set}
           />
           <Seg
             label="Loop wrap"

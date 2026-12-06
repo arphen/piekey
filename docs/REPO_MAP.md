@@ -259,7 +259,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/SaveNotice.tsx` — `SaveNotice:7`
 - `src/components/ScalesView.tsx` — `ScalesView:12`
 - `src/components/Score.tsx` — `drawChord:100`, `barBeams:145`, `Score:252`
-- `src/components/ScoreFlow.tsx` — `ScoreFlow:344`
+- `src/components/ScoreFlow.tsx` — `ScoreFlow:354`
 - `src/components/SessionSummary.tsx` — `SessionSummary:88`
 - `src/components/ShapesView.tsx` — `ShapesView:16`
 - `src/components/SkillTree.tsx` — `SkillTree:18`
@@ -274,12 +274,12 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/UnitCard.tsx` — `UnitCard:22`
 - `src/components/VolumeControl.tsx` — `VolumePanel:37`, `VolumeControl:233`
 - `src/components/WisteriaArt.tsx` — `scallopPath:12`, `calyxPath:30`, `leafPath:46`, `WisteriaDefs:205`, `WisteriaUnderlay:262`, `CoreMedallion:456`, `HubMedallion:486`, `SkillBlossom:553`, `NotableFrame:600`, `KeystoneFrame:649`, `TravelBead:704`, `PetalCradle:714`, `SongMedallion:728`
-- `src/components/coach/Drawer.tsx` — `Gear:18`, `Drawer:58`
+- `src/components/coach/Drawer.tsx` — `Gear:19`, `Drawer:59`
 - `src/components/coach/Ready.tsx` — `RoomInstruments:72`, `ReadySongChip:85`, `Ready:96`
 - `src/components/coach/Running.tsx` — `Running:104`
 - `src/components/coach/marks.tsx` — `BoxPips:14`, `NotationGuide:24`, `ResultMark:68`, `Harm:164`, `WrongNote:181`, `StageBeatRail:222`, `ScoreShadows:276`, `MistakeFlash:373`, `ScoreGlints:439`
 - `src/components/coach/shared.ts` — `FRET_COUNT:11`, `READY_KEYS:17`, `RoomTool:19`, `NECK_MS:21`, `IV_LABEL:23`, `ghostSpot:44`, `playedName:64`, `degreeOf:67`, `boardNotes:77`, `segmentOf:110`, `shapeOf:125`, `pitchClassesOf:141`, `useLately:146`, `passName:173`, `playableShapes:180`, `flows:187`
-- `src/components/coach/stages.tsx` — `LineStage:30`, `ShapePicker:273`, `FlowStage:306`, `MelodyStage:363`, `ChordStage:444`, `PromptStage:497`, `StringStage:538`, `EchoStage:607`, `ImprovStage:649`
+- `src/components/coach/stages.tsx` — `LineStage:30`, `ShapePicker:280`, `FlowStage:313`, `MelodyStage:370`, `ChordStage:460`, `PromptStage:513`, `StringStage:554`, `EchoStage:623`, `ImprovStage:665`
 - `src/components/goal-chooser.css`
 - `src/components/keyContext.ts` — `KeyContext:4`, `useKey:6`, `RomanContext:13`
 - `src/components/volume-control.css`

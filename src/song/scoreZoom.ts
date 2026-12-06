@@ -8,9 +8,9 @@ import { useSyncExternalStore } from "react";
 const KEY = "guitar-score-zoom";
 const CHANGE = "guitar-score-zoom-change";
 
-export const LOOKAHEAD = [16, 11, 7.5, 5] as const; // beats ahead of the line, wide → closest
+export const LOOKAHEAD = [14, 9.5, 6.5, 4.5] as const; // beats ahead of the line, wide → closest
 // the smallest the staff may get at each level: dense music shows fewer beats rather than tiny notes
-export const SCALE = [0.9, 1.05, 1.3, 1.6] as const;
+export const SCALE = [1.1, 1.38, 1.65, 1.95] as const;
 export const ZOOM_NAMES = ["wide", "even", "close", "closest"] as const;
 const TOP = LOOKAHEAD.length - 1;
 
@@ -57,7 +57,7 @@ function subscribe(listener: () => void): () => void {
 }
 
 /** The score's closeness for an exercise in `box`, and the ways to move it. */
-export function useScoreZoom(box: number): { level: number; name: string; lookahead: number; scale: number; step(delta: 1 | -1): void; cycle(): void } {
+export function useScoreZoom(box: number): { level: number; name: string; lookahead: number; scale: number; set(level: number): void; step(delta: 1 | -1): void; cycle(): void } {
   const offset = useSyncExternalStore(subscribe, readOffset, () => 0);
   const level = zoomLevel(box, offset);
   const to = (next: number) => writeOffset(Math.max(0, Math.min(TOP, next)) - autoZoom(box));
@@ -66,6 +66,7 @@ export function useScoreZoom(box: number): { level: number; name: string; lookah
     name: ZOOM_NAMES[level],
     lookahead: LOOKAHEAD[level],
     scale: SCALE[level],
+    set: to,
     step: (delta) => to(level + delta),
     cycle: () => to(level === TOP ? 0 : level + 1),
   };

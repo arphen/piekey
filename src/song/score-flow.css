@@ -2,9 +2,12 @@
    poison green as the light of "now"; a note played right turns clearly green, one missed rust. */
 
 .flow {
-  --flow-ink: #e9f6f2;
-  --flow-soft: #9ec0c4;
-  --flow-line: rgba(130, 214, 206, 0.24);
+  --flow-ink: #edf8f4;
+  --flow-soft: #a6c8cc;
+  --flow-line: rgba(188, 232, 224, 0.56);
+  --flow-barline: rgba(212, 240, 232, 0.72);
+  --flow-ledger: rgba(210, 240, 234, 0.78);
+  --flow-band: rgba(166, 228, 218, 0.052);
   --flow-chord: #e4c16a;
   --flow-leaf: #e4c16a;
   --flow-now: #8eff58;
@@ -113,8 +116,8 @@
   border-top: 1px solid rgba(110, 214, 200, 0.16);
   border-bottom: 1px solid rgba(110, 214, 200, 0.16);
   background:
-    radial-gradient(60% 80% at var(--anchor) 50%, rgba(56, 232, 198, 0.08), transparent 62%),
-    radial-gradient(84% 78% at var(--anchor) 52%, rgba(var(--flow-water), 0.88), rgba(var(--flow-water), 0.68) 48%, rgba(var(--flow-water), 0.28) 100%);
+    radial-gradient(50% 72% at var(--anchor) 50%, rgba(56, 232, 198, 0.06), transparent 62%),
+    linear-gradient(90deg, rgba(var(--flow-water), 0.55) 0%, rgba(var(--flow-water), 0.92) 14%, rgba(var(--flow-water), 0.92) 84%, rgba(var(--flow-water), 0.55) 100%);
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent), linear-gradient(180deg, transparent, #000 18%, #000 82%, transparent);
   -webkit-mask-composite: source-in;
   mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent), linear-gradient(180deg, transparent, #000 18%, #000 82%, transparent);
@@ -127,8 +130,8 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, rgba(0, 0, 0, 0.28) calc(var(--anchor) * 0.42), #000 calc(var(--anchor) * 0.92), #000 80%, rgba(0, 0, 0, 0.5) 92%, transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0, rgba(0, 0, 0, 0.28) calc(var(--anchor) * 0.42), #000 calc(var(--anchor) * 0.92), #000 80%, rgba(0, 0, 0, 0.5) 92%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, rgba(0, 0, 0, 0.28) calc(var(--anchor) * 0.42), #000 calc(var(--anchor) * 0.92), #000 88%, rgba(0, 0, 0, 0.55) 95%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, rgba(0, 0, 0, 0.28) calc(var(--anchor) * 0.42), #000 calc(var(--anchor) * 0.92), #000 88%, rgba(0, 0, 0, 0.55) 95%, transparent 100%);
 }
 
 .flow-track {
@@ -153,45 +156,74 @@
   overflow: visible;
 }
 
-/* engraving: fine staff, ivory notes, chords in pale algae, sections in leaf gold. No filters and no
-   colour transitions in here: inside the moving river either repaints its whole piece of score on
-   every frame. A result switches colour at once; the light of it landing is the glint above it. */
+/* engraving: crisp staff, unstroked ivory noteheads, readable ledger lines, chords in leaf gold.
+   No filters and no colour transitions in here: inside the moving river either repaints its whole
+   piece of score on every frame. A result switches colour at once; the light of it landing is the
+   glint above it. */
+.flow .flow-staff-band {
+  fill: var(--flow-band);
+  pointer-events: none;
+}
+
 .flow .vf-stave path,
 .flow .vf-stave rect {
   fill: var(--flow-line);
   stroke: var(--flow-line);
+  stroke-width: 1.25;
 }
 
 .flow .vf-stavebarline rect,
 .flow .vf-stavebarline path {
-  fill: rgba(214, 232, 196, 0.34);
-  stroke: rgba(214, 232, 196, 0.34);
+  fill: var(--flow-barline);
+  stroke: var(--flow-barline);
 }
 
 .flow .vf-clef path,
 .flow .vf-keysignature path,
 .flow .vf-timesignature path {
-  fill: color-mix(in srgb, var(--flow-ink) 82%, transparent);
+  fill: color-mix(in srgb, var(--flow-ink) 88%, transparent);
+  stroke: none;
 }
 
-.flow .vf-stavenote path,
-.flow .vf-score-note-links path {
+.flow .vf-stavenote path:not([fill="none"]),
+.flow .vf-score-note-links path:not([fill="none"]) {
   fill: var(--flow-ink);
+  stroke: none;
+}
+
+.flow .vf-stavenote .vf-stem path,
+.flow .vf-score-note-links path[fill="none"] {
+  fill: none;
   stroke: var(--flow-ink);
 }
 
-.flow .vf-stavenote.is-active path {
+.flow .vf-stavenote > path[fill="none"] {
+  fill: none;
+  stroke: var(--flow-ledger);
+  stroke-width: 1.45;
+}
+
+.flow .vf-stavenote.is-active path:not([fill="none"]) {
   fill: #f6ffe9;
+  stroke: none;
+}
+.flow .vf-stavenote.is-active .vf-stem path {
   stroke: #f6ffe9;
 }
 
-.flow .vf-stavenote.is-hit path {
+.flow .vf-stavenote.is-hit path:not([fill="none"]) {
   fill: var(--flow-hit);
+  stroke: none;
+}
+.flow .vf-stavenote.is-hit .vf-stem path {
   stroke: var(--flow-hit);
 }
 
-.flow .vf-stavenote.is-miss path {
+.flow .vf-stavenote.is-miss path:not([fill="none"]) {
   fill: var(--flow-miss);
+  stroke: none;
+}
+.flow .vf-stavenote.is-miss .vf-stem path {
   stroke: var(--flow-miss);
 }
 
@@ -229,7 +261,7 @@
   width: calc(74px * var(--z));
   height: calc(74px * var(--z));
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(142, 255, 88, 0.22), rgba(142, 255, 88, 0) 68%);
+  background: radial-gradient(circle, rgba(142, 255, 88, 0.15), rgba(142, 255, 88, 0) 68%);
   transform: translate(-50%, -50%);
 }
 
@@ -283,11 +315,13 @@
 .flow-clef .vf-stave rect {
   fill: var(--flow-line);
   stroke: var(--flow-line);
+  stroke-width: 1.25;
 }
 
 .flow-clef .vf-clef path,
 .flow-clef .vf-keysignature path {
   fill: var(--flow-soft);
+  stroke: none;
 }
 
 .flow-clef .vf-stavebarline {

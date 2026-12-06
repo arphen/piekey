@@ -140,29 +140,36 @@ export function LineStage({ card, session: s, sheet, labels }: { card: Card; ses
     [landedOn, landedAs, landed, s.follow.take],
   );
   const lineHideBars = useMemo(() => (card.memory ? written.bars.map((_, i) => i) : null), [card.memory, written]);
-  const zoom = useLineZoom(written.bars.length, useScoreZoom(s.box).scale);
+  const scoreZoom = useScoreZoom(s.box);
+  const zoom = useLineZoom(written.bars.length, scoreZoom.scale);
   const showHarm = card.family !== "scales" && card.kind !== "spider";
   return (
     <div className={`ss-line ${showHarm ? "has-harm" : "no-harm"} ${neck === "away" ? "is-neck-away" : ""}`}>
       {showHarm ? <Harm ctx={ctx} scale /> : null}
-      <div className="ss-score ss-score--line" data-scroll-host ref={host} data-pool="rock calm" data-pool-anchor="focus">
-        <Score
-          exercise={written}
-          activeStep={s.active >= 0 ? s.active - card.first : -1}
-          results={results}
-          showFingering={false}
-          autoScroll
-          playingBar={playingBar}
-          hideBars={lineHideBars}
-          noteLabels={degrees}
-          cursor
-          cursorPulse={s.nudge}
-          reentryCue={s.phase === "time" && s.reentry > 0 && s.reentry <= 2}
-          playhead={playhead}
-          zoom={zoom}
-        />
-        <ScoreShadows host={host} wrong={wrong} keySignature={sheet.keySignature} />
-        <ScoreGlints host={host} results={results} reset={`${card.id}:${s.phase}`} />
+      <div className="ss-score-box">
+        <div className="ss-score ss-score--line" data-scroll-host ref={host} data-pool="rock calm" data-pool-anchor="focus">
+          <Score
+            exercise={written}
+            activeStep={s.active >= 0 ? s.active - card.first : -1}
+            results={results}
+            showFingering={false}
+            autoScroll
+            playingBar={playingBar}
+            hideBars={lineHideBars}
+            noteLabels={degrees}
+            cursor
+            cursorPulse={s.nudge}
+            reentryCue={s.phase === "time" && s.reentry > 0 && s.reentry <= 2}
+            playhead={playhead}
+            zoom={zoom}
+          />
+          <ScoreShadows host={host} wrong={wrong} keySignature={sheet.keySignature} />
+          <ScoreGlints host={host} results={results} reset={`${card.id}:${s.phase}`} />
+        </div>
+        <div className="ss-score-zoom">
+          <button type="button" onClick={() => scoreZoom.step(-1)} aria-label="Smaller score">−</button>
+          <button type="button" onClick={() => scoreZoom.step(1)} aria-label="Larger score">+</button>
+        </div>
       </div>
       <MistakeFlash wrong={wrong} keySignature={sheet.keySignature} />
       <div className={`ss-board ss-board--aside ${neck === "away" ? "is-away" : ""} ${card.spot ? "is-spot" : ""}`}>
@@ -187,7 +194,7 @@ export function LineStage({ card, session: s, sheet, labels }: { card: Card; ses
  * flowing score, `useScoreZoom`), a step larger since a line of four bars has the width to spare,
  * and no larger than the screen's height lets one line (two, past four bars) be.
  */
-const LINE_BOOST = 1.35;
+const LINE_BOOST = 1.15;
 
 function useLineZoom(bars: number, scale: number) {
   const [vh, setVh] = useState(() => (typeof window === "undefined" ? 800 : window.innerHeight));
@@ -196,8 +203,8 @@ function useLineZoom(bars: number, scale: number) {
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
-  const fits = bars <= 4 ? vh / 440 : vh / 680;
-  return Math.round(Math.max(1, Math.min(scale * LINE_BOOST, fits)) * 20) / 20;
+  const fits = bars <= 2 ? vh / 340 : bars <= 4 ? vh / 420 : vh / 560;
+  return Math.round(Math.max(1.15, Math.min(scale * LINE_BOOST, fits)) * 20) / 20;
 }
 
 /** The note being looked for, spelled out: its name, its job over the chord, where it is and which finger takes it. */
@@ -412,28 +419,37 @@ export function MelodyStage({ card, session: s, sheet: source }: { card: Card; s
     });
     return out;
   }, [s.shadows, printed, card, heads, cut.offset]);
+  const scoreZoom = useScoreZoom(s.box);
+  const zoom = useLineZoom(cut.exercise.bars.length, scoreZoom.scale);
   return (
     <div className="ss-melody">
       <Harm ctx={ctx} />
-      <div className="ss-score" data-scroll-host ref={host} data-pool="rock calm" data-pool-anchor="focus">
-        <Score
-          exercise={cut.exercise}
-          activeStep={activeNotes[0] ?? -1}
-          activeNotes={activeNotes}
-          results={results}
-          showFingering={false}
-          autoScroll
-          playingBar={playingBar}
-          focusBars={gaps ? local : null}
-          hideBars={s.memoryStage ? s.memoryStage === "page" ? null : memoryBars : card.memory ? local : null}
-          noteVisibility={s.memoryStage === "landmarks" ? "landmarks" : s.memoryStage === "hidden" ? "hidden" : "played"}
-          noteLabels={s.memoryStage && s.memoryStage !== "page" ? null : labels}
-          cursor
-          cursorPulse={s.nudge}
-          reentryCue={s.phase === "time" && s.reentry > 0 && s.reentry <= 2}
-        />
-        {!s.memoryStage || s.memoryStage === "page" ? <ScoreShadows host={host} wrong={wrong} keySignature={cut.exercise.keySignature} /> : null}
-        <ScoreGlints host={host} results={results} reset={`${card.id}:${s.phase}`} />
+      <div className="ss-score-box ss-score-box--melody">
+        <div className="ss-score" data-scroll-host ref={host} data-pool="rock calm" data-pool-anchor="focus">
+          <Score
+            exercise={cut.exercise}
+            activeStep={activeNotes[0] ?? -1}
+            activeNotes={activeNotes}
+            results={results}
+            showFingering={false}
+            autoScroll
+            playingBar={playingBar}
+            focusBars={gaps ? local : null}
+            hideBars={s.memoryStage ? s.memoryStage === "page" ? null : memoryBars : card.memory ? local : null}
+            noteVisibility={s.memoryStage === "landmarks" ? "landmarks" : s.memoryStage === "hidden" ? "hidden" : "played"}
+            noteLabels={s.memoryStage && s.memoryStage !== "page" ? null : labels}
+            cursor
+            cursorPulse={s.nudge}
+            reentryCue={s.phase === "time" && s.reentry > 0 && s.reentry <= 2}
+            zoom={zoom}
+          />
+          {!s.memoryStage || s.memoryStage === "page" ? <ScoreShadows host={host} wrong={wrong} keySignature={cut.exercise.keySignature} /> : null}
+          <ScoreGlints host={host} results={results} reset={`${card.id}:${s.phase}`} />
+        </div>
+        <div className="ss-score-zoom">
+          <button type="button" onClick={() => scoreZoom.step(-1)} aria-label="Smaller score">−</button>
+          <button type="button" onClick={() => scoreZoom.step(1)} aria-label="Larger score">+</button>
+        </div>
       </div>
       {!s.memoryStage || s.memoryStage === "page" ? <MistakeFlash wrong={wrong} keySignature={cut.exercise.keySignature} /> : null}
       {card.spot ? <SpotNeck card={card} session={s} /> : null}

@@ -1001,7 +1001,7 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
         ) : null}
         <section className="tunes-manuscript" aria-label={`${sheet.title} score`}>
           <div className="tunes-score-caption"><Glyph name="melody" size={15} /><span>{passageDraft ? "Choose the start and end above" : "Choose a bar for its phrase, or select an exact passage"}</span></div>
-          <Score exercise={sheet} activeStep={activeTarget?.notes[0] ?? -1} activeNotes={activeTarget?.notes ?? []} results={NO_RESULTS} showFingering={showFingering} autoScroll onBarClick={passageDraft ? undefined : onBarClick} marked={marked} focusBars={selectedBars} playingBar={playingBar} />
+          <Score exercise={sheet} activeStep={activeTarget?.notes[0] ?? -1} activeNotes={activeTarget?.notes ?? []} results={NO_RESULTS} showFingering={showFingering} autoScroll onBarClick={passageDraft ? undefined : onBarClick} marked={marked} focusBars={selectedBars} playingBar={playingBar} zoom={1.25} />
         </section>
 
         {phrases.length ? <section className="tunes-phrases" aria-labelledby="song-phrases-title">

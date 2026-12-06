@@ -1507,6 +1507,10 @@
 }
 
 .score {
+  --score-line: rgba(204, 230, 214, 0.56);
+  --score-barline: rgba(220, 240, 226, 0.72);
+  --score-ledger: rgba(214, 236, 224, 0.78);
+  --score-band: rgba(176, 228, 214, 0.048);
   position: relative;
   min-height: 170px;
 }
@@ -1521,40 +1525,60 @@
   overflow: visible;
 }
 
-/* refined engraving: soft mineral-emerald staves so notes float cleanly above them */
+/* crisp engraving: clear 5-line grid & ledger lines so line-vs-space reads at a glance,
+   and filled noteheads stay unstroked so space notes never bleed over the staff lines */
+.score .score-staff-band {
+  fill: var(--score-band);
+  pointer-events: none;
+}
+
 .score .vf-stave path,
 .score .vf-stave rect {
-  fill: rgba(186, 224, 172, 0.28);
-  stroke: rgba(186, 224, 172, 0.28);
+  fill: var(--score-line);
+  stroke: var(--score-line);
+  stroke-width: 1.25;
 }
 
 .score .vf-stavebarline rect,
 .score .vf-stavebarline path {
-  fill: rgba(196, 232, 182, 0.44);
-  stroke: rgba(196, 232, 182, 0.44);
+  fill: var(--score-barline);
+  stroke: var(--score-barline);
 }
 
 .score .vf-clef path,
 .score .vf-keysignature path,
 .score .vf-timesignature path {
-  fill: rgba(226, 240, 220, 0.84);
+  fill: rgba(232, 244, 230, 0.9);
+  stroke: none;
 }
 
-.score .vf-stavenote.is-active,
-.score .vf-stavenote.is-active path {
+/* Ledger lines are direct stroked paths inside .vf-stavenote; keep them crisp and countable on dark ground */
+.score .vf-stavenote > path[fill="none"] {
+  stroke: var(--score-ledger);
+  stroke-width: 1.45;
+}
+
+.score .vf-stavenote.is-active path:not([fill="none"]) {
   fill: #e2ff9e;
+  stroke: none;
+}
+.score .vf-stavenote.is-active .vf-stem path {
   stroke: #e2ff9e;
 }
 
-.score .vf-stavenote.is-hit,
-.score .vf-stavenote.is-hit path {
+.score .vf-stavenote.is-hit path:not([fill="none"]) {
   fill: #7cf258;
+  stroke: none;
+}
+.score .vf-stavenote.is-hit .vf-stem path {
   stroke: #7cf258;
 }
 
-.score .vf-stavenote.is-miss,
-.score .vf-stavenote.is-miss path {
+.score .vf-stavenote.is-miss path:not([fill="none"]) {
   fill: var(--warn);
+  stroke: none;
+}
+.score .vf-stavenote.is-miss .vf-stem path {
   stroke: var(--warn);
 }
 

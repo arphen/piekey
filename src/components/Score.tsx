@@ -330,6 +330,7 @@ export const Score = memo(function Score({
     const ink = css.getPropertyValue("--ink").trim() || "#edf4ea";
     const soft = css.getPropertyValue("--ink-faint").trim() || "#6f8574";
     const chordInk = css.getPropertyValue("--brass").trim() || "#dfc068";
+    const ledgerInk = css.getPropertyValue("--score-ledger").trim() || "rgba(214, 236, 224, 0.78)";
 
     const room = Math.floor(width / Math.max(1, zoom)); // laid out in this much, then drawn across the whole width
     const maxPerLine = barsPerLine ?? (room < 640 ? BARS_PER_LINE_NARROW : BARS_PER_LINE_WIDE);
@@ -340,7 +341,7 @@ export const Score = memo(function Score({
       if (bar.timeChange) buildTime = bar.timeChange;
       return buildBarVoice(bar, buildTime);
     });
-    const minNoteWidths = built.map((b) => Math.ceil(b.minNoteWidth) + 14);
+    const minNoteWidths = built.map((b) => Math.ceil(b.minNoteWidth * 1.15) + 22);
     const firstMod = modifierWidth(true, exercise.keySignature, exercise.keySignature, exercise.bars[0] ?? ({ notes: [], chordSymbols: [], barIndex: 0 } as ReadingBar), true, exercise.timeSignature);
     const places = layout(exercise.bars, maxPerLine, minNoteWidths, firstMod, usable);
     const lines = (places[places.length - 1]?.line ?? 0) + 1;
@@ -420,6 +421,7 @@ export const Score = memo(function Score({
       const last = i === exercise.bars.length - 1;
 
       const stave = new Stave(x, y, w);
+      stave.setDefaultLedgerLineStyle({ strokeStyle: ledgerInk, lineWidth: 1.45 });
       if (first) chordEnd = -Infinity;
       const prevKey = key;
       if (bar.keyChange) key = bar.keyChange;
@@ -439,8 +441,18 @@ export const Score = memo(function Score({
       for (const j of bar.jumps ?? []) stave.setRepetitionType(repetitionFor(j.kind, j.text), -6);
       stave.setContext(ctx).draw();
 
-      const top = stave.getYForLine(0) - 16;
-      const bottom = stave.getYForLine(4) + 18;
+      const staffTop = stave.getYForLine(0);
+      const staffBottom = stave.getYForLine(4);
+      const band = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      band.setAttribute("x", String(x));
+      band.setAttribute("y", String(staffTop));
+      band.setAttribute("width", String(w));
+      band.setAttribute("height", String(staffBottom - staffTop));
+      band.setAttribute("class", "score-staff-band");
+      svg.insertBefore(band, svg.firstChild);
+
+      const top = staffTop - 16;
+      const bottom = staffBottom + 18;
       const rectX = stave.getNoteStartX() - 6;
       const rectW = Math.max(10, x + w - stave.getNoteStartX() + 2);
       const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");

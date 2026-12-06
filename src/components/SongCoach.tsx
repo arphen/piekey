@@ -821,8 +821,9 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     session.spotAt(slot, slot);
   };
   const memoryPageControl = Boolean(session.memoryStage && !session.spot);
-  // a flowing score comes closer or steps back: the menu's "Score" row, Z / X, a pinch
+  // score size moves closer or wider: Z / X, +/- buttons, pinch on flow, or Settings
   const flowing = Boolean(cardNow && flows(cardNow));
+  const hasScore = Boolean(cardNow && cardNow.family !== "ear" && (cardNow.view === "score" || cardNow.view === "fretboard"));
   const scoreZoom = useScoreZoom(session.box);
   const LOOP_MODES: LoopMode[] = ["adaptive", "turnaround", "continuous"];
   const cycleLoopMode = () => session.setLoopMode(LOOP_MODES[(LOOP_MODES.indexOf(session.loopMode) + 1) % LOOP_MODES.length]);
@@ -881,7 +882,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
   ];
 
   // keys: all optional. Space pauses, arrows (or a page-turner pedal) skip and go again, −/+ tempo, S settings
-  const act = { session, menu, pad, calib, free, freeInstruments, choosingTune, tools, endCalib, close, beginNow, resumePartial, carryOnSession, partial, persistPartial, openMenu, closeMenu, openPad, closePad, openFree, closeFree, openTools, closeTools, inExercise, barAlone, flowing, scoreZoom, parked, running, finished };
+  const act = { session, menu, pad, calib, free, freeInstruments, choosingTune, tools, endCalib, close, beginNow, resumePartial, carryOnSession, partial, persistPartial, openMenu, closeMenu, openPad, closePad, openFree, closeFree, openTools, closeTools, inExercise, barAlone, flowing, hasScore, scoreZoom, parked, running, finished };
   const actRef = useRef(act);
   actRef.current = act;
 
@@ -1006,7 +1007,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
       else if (k === "c") s.setClick((c) => !c);
       else if (k === "g") s.updateSettings({ guide: !s.settings.guide });
       else if (k === "l") setLabels((l) => (l === "names" ? "degrees" : "names"));
-      else if ((k === "z" || k === "x") && a.flowing) a.scoreZoom.step(k === "z" ? 1 : -1);
+      else if ((k === "z" || k === "x") && a.hasScore) a.scoreZoom.step(k === "z" ? 1 : -1);
       else return;
       e.preventDefault();
       (document.activeElement as HTMLElement | null)?.blur?.();

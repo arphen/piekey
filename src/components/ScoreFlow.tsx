@@ -37,7 +37,7 @@ const STAFF_TOP = STAVE_Y + 40;
 const STAFF_BOTTOM = STAVE_Y + 80;
 const PAD_R = 14; // generous breathing room after the last note of a bar before its barline
 const HEAD = 5.5; // half a notehead: where a note is
-const MIN_GAP = 36; // the closest two of the commonest short notes may sit without crowding accidentals
+const MIN_GAP = 42; // the closest two of the commonest short notes may sit without crowding accidentals
 const Z_MIN = 0.72;
 const Z_MAX = 2.6;
 const CHUNK = 640; // small ~2-bar pieces: a note turning green repaints a tiny tile, never a huge wall
@@ -55,7 +55,7 @@ function beatWidth(bars: readonly ReadingBar[]): number {
   }
   const common = [...counts.entries()].filter(([, c]) => c >= Math.max(4, all * 0.06)).map(([d]) => d);
   const shortest = common.length ? Math.min(...common) : 1;
-  return Math.max(64, Math.min(128, MIN_GAP / Math.max(1 / 8, shortest)));
+  return Math.max(72, Math.min(140, MIN_GAP / Math.max(1 / 8, shortest)));
 }
 
 interface Chunk {
@@ -78,9 +78,10 @@ interface Layout {
 
 function render(host: HTMLDivElement, flow: Flow, labels: readonly (string | null)[] | null | undefined): Layout {
   const css = getComputedStyle(host);
-  const ink = css.getPropertyValue("--flow-ink").trim() || "#efe8d8";
-  const soft = css.getPropertyValue("--flow-soft").trim() || "#8f8a7c";
-  const chordInk = css.getPropertyValue("--flow-chord").trim() || "#e3b45e";
+  const ink = css.getPropertyValue("--flow-ink").trim() || "#edf8f4";
+  const soft = css.getPropertyValue("--flow-soft").trim() || "#a6c8cc";
+  const chordInk = css.getPropertyValue("--flow-chord").trim() || "#e4c16a";
+  const ledgerInk = css.getPropertyValue("--flow-ledger").trim() || "rgba(210, 240, 234, 0.78)";
   const { bars } = flow.exercise;
   const ppb = beatWidth(bars);
   const labelRoom = labels ? 26 : 0;
@@ -156,9 +157,18 @@ function render(host: HTMLDivElement, flow: Flow, labels: readonly (string | nul
   bars.forEach((bar, j) => {
     ({ c: ctx, svg } = ctxs[chunkOf[j]]);
     const stave = new Stave(barline[j], STAVE_Y, barline[j + 1] - barline[j]);
+    stave.setDefaultLedgerLineStyle({ strokeStyle: ledgerInk, lineWidth: 1.45 });
     modifiers(stave, bar, j);
     if (j === n - 1) stave.setEndBarType(BarlineType.END);
     stave.setContext(ctx).draw();
+
+    const band = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    band.setAttribute("x", String(barline[j]));
+    band.setAttribute("y", String(STAFF_TOP));
+    band.setAttribute("width", String(barline[j + 1] - barline[j]));
+    band.setAttribute("height", String(STAFF_BOTTOM - STAFF_TOP));
+    band.setAttribute("class", "flow-staff-band");
+    svg.insertBefore(band, svg.firstChild);
 
     const section = sectionAt.get(j);
     const fb = flow.bars[j];
@@ -386,7 +396,7 @@ export const ScoreFlow = memo(function ScoreFlow({ flow, results, active, clock,
   const narrow = box.w < 700;
   const anchor = narrow ? 0.2 : 0.28;
   const ppb = useMemo(() => beatWidth(flow.exercise.bars), [flow]);
-  const fit = layout ? (box.h * (narrow ? 0.5 : 0.42)) / layout.height : Z_MAX;
+  const fit = layout ? (box.h * (narrow ? 0.52 : 0.48)) / layout.height : Z_MAX;
   const z = layout ? Math.max(Z_MIN, Math.min(Z_MAX, fit, Math.max(scale * (narrow ? 0.85 : 1), (box.w * (1 - anchor)) / (lookahead * ppb)))) : 1;
 
   useLayoutEffect(() => {
