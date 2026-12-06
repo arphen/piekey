@@ -681,4 +681,37 @@ describe("coach entry", () => {
     expect(keepGoing).toHaveBeenCalledTimes(1);
     expect(Array.isArray(keepGoing.mock.calls[0]?.[0])).toBe(true);
   });
+
+  it("forces multi-song mix on curriculum launch, displays song chips instead of a single lead title, and lets sparse skipped songs be included", async () => {
+    mocked.calibrated = true;
+    const { BLUE_HOUR_ENTRY } = await import("../tunes/demos");
+    const blueSheet = parseTuneEntry(BLUE_HOUR_ENTRY);
+    const blueTl = buildTimeline(blueSheet);
+    // Simulate a prior solo toggle having saved mix: false on the lead tune
+    const leadStore = loadStore(sheet.id);
+    localStorage.setItem(`guitar-song-v1:${sheet.id}`, JSON.stringify({ ...leadStore, settings: { ...leadStore.settings, mix: false } }));
+
+    const onIncludeSkipped = vi.fn();
+    await act(async () =>
+      root.render(
+        <SongCoach
+          sheet={sheet}
+          tl={tl}
+          others={[{ sheet: blueSheet, tl: blueTl }]}
+          curriculum
+          skippedTunes={[{ id: "sparse-1", title: "Sparse Ballad" }]}
+          onIncludeSkipped={onIncludeSkipped}
+          input={inputAt("listening", "guitar")}
+          onClose={() => undefined}
+        />,
+      ),
+    );
+    expect(host.querySelector(".ss-ready-title")?.textContent).toBe("Today’s session");
+    const chips = [...host.querySelectorAll(".ss-ready-songs li")].map((el) => el.textContent);
+    expect(chips.some((text) => text?.includes(sheet.title))).toBe(true);
+    expect(chips.some((text) => text?.includes(blueSheet.title))).toBe(true);
+    expect(host.querySelector(".ss-skipped-notice")?.textContent).toContain("1 sparse song skipped");
+    await act(async () => host.querySelector<HTMLButtonElement>(".ss-skipped-btn")!.click());
+    expect(onIncludeSkipped).toHaveBeenCalledWith(["sparse-1"]);
+  });
 });

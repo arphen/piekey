@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
 import type { InputApi } from "../listen/useInput";
 import { CURRICULUM_STUDY_ID, curriculumCount, curriculumSheet, isCurriculumStudyId, loadCurriculum } from "../song/curriculum";
 import { getCustomExercise, isCustomExerciseId, loadCustomExercises } from "../song/customExercises";
@@ -6,7 +6,7 @@ import { hubIdFromStudyId, isKeyStudyId, keyStudySheet } from "../song/keyStudy"
 import { loadSessionSet, resolveSessionSet } from "../song/sessionSet";
 import { DEMO_TUNES } from "../tunes/demos";
 import { partDensity } from "../tunes/learn";
-import { loadCurrentTuneId, loadLibraryAsync, parseTuneEntry, saveCurrentTuneId, type TuneEntry } from "../tunes/library";
+import { loadCurrentTuneId, loadLibraryAsync, parseTuneEntry, saveCurrentTuneId, saveLibrary, type TuneEntry } from "../tunes/library";
 import type { LeadSheet } from "../tunes/musicxml";
 import { buildTimeline } from "../tunes/order";
 import { Glyph } from "./Glyph";
@@ -127,6 +127,29 @@ export function PracticeRoom({ input, launch, parked, request, handle, onClose, 
     return out.size ? out : undefined;
   }, [library, sheet, others]);
 
+  const skippedTunes = useMemo(() => {
+    if (!skipSongs?.size || !library) return [];
+    const byId = new Map(library.map((entry) => [entry.id, entry]));
+    const active = new Set(resolveSessionSet(loadSessionSet(), library.map((t) => t.id)));
+    const out: { id: string; title: string }[] = [];
+    for (const id of skipSongs) {
+      if (active.has(id) || id === sheet?.id) {
+        const entry = byId.get(id);
+        if (entry) out.push({ id: entry.id, title: entry.name });
+      }
+    }
+    return out;
+  }, [skipSongs, library, sheet]);
+
+  const includeSkipped = useCallback((ids: readonly string[]) => {
+    if (!ids.length) return;
+    const wanted = new Set(ids);
+    void loadLibraryAsync().then(async (entries) => {
+      const next = entries.map((entry) => (wanted.has(entry.id) ? { ...entry, thinOk: true } : entry));
+      if (await saveLibrary(next)) setLibrary(next);
+    });
+  }, []);
+
   if (sheet && tl) return (
     <SongCoach
       sheet={sheet}
@@ -148,6 +171,9 @@ export function PracticeRoom({ input, launch, parked, request, handle, onClose, 
       }}
       others={others}
       skipSongs={skipSongs}
+      skippedTunes={skippedTunes}
+      onIncludeSkipped={includeSkipped}
+      curriculum={Boolean(options.curriculum)}
       mixIds={options.mixIds}
       focus={options.focus}
       initialCardId={cardId}

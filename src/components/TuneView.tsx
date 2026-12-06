@@ -44,6 +44,8 @@ export interface PracticeLaunchOptions {
   focus?: Focus;
   mixIds?: string[];
   studyHubIds?: string[];
+  /** Explicit curriculum launch: always blends the active session set instead of honouring a past solo-tune mix toggle. */
+  curriculum?: boolean;
   /** Skip the Ready lobby and start running the chosen exercise immediately. */
   autoStart?: boolean;
 }

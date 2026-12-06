@@ -307,11 +307,11 @@ export default function App() {
     });
   }, [input, go]);
   const startTune = useCallback((tuneId: string | null, cardId?: string, prepared = false, options?: PracticeLaunchOptions) => { void startPractice(tuneId, cardId, prepared, options); }, [startPractice]);
-  const startCurriculum = useCallback(() => { void startPractice(null); }, [startPractice]);
+  const startCurriculum = useCallback(() => { void startPractice(null, undefined, false, { curriculum: true }); }, [startPractice]);
   /** The Play tab: back to the room as it was left, or the next session when none is open. */
   const openPlay = useCallback(() => {
     setLaunch(undefined);
-    if (!room) { void startPractice(null); return; }
+    if (!room) { void startPractice(null, undefined, false, { curriculum: true }); return; }
     if (routeRef.current.tab === "play" && !toolsRef.current) {
       if (roomSurfaceRef.current === "practice") return;
       const diff = tabRank(routeRef.current, null, "practice") - tabRank(routeRef.current, null, roomSurfaceRef.current);
@@ -342,7 +342,7 @@ export default function App() {
   useEffect(() => {
     if (tab !== "play" || room) return;
     roomSerial.current += 1;
-    setRoom({ serial: roomSerial.current, tuneId: null });
+    setRoom({ serial: roomSerial.current, tuneId: null, curriculum: true });
   }, [tab, room]);
   /** Devices pairs only outside practice: a room's session finishes and saves, and the room closes. */
   const changeDevices = useCallback((open: boolean) => {

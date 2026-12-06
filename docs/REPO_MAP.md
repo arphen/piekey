@@ -201,6 +201,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/__tests__/tree.test.ts`
 - `src/__tests__/triads-view.test.tsx`
 - `src/__tests__/triads.test.ts`
+- `src/__tests__/tune-check.test.tsx`
 - `src/__tests__/tutor.test.ts`
 - `src/__tests__/virtual-guitar.test.ts`
 - `src/__tests__/visit.test.ts`
@@ -262,19 +263,19 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/SessionSummary.tsx` — `SessionSummary:88`
 - `src/components/ShapesView.tsx` — `ShapesView:16`
 - `src/components/SkillTree.tsx` — `SkillTree:18`
-- `src/components/SongCoach.tsx` — `RoomSurface:89`, `RoomRequest:91`, `RoomHandle:96`, `openPractice:117`, `SongCoach:151`, `SongCoachRoom:159`
+- `src/components/SongCoach.tsx` — `RoomSurface:92`, `RoomRequest:94`, `RoomHandle:99`, `openPractice:120`, `SongCoach:154`, `SongCoachRoom:162`
 - `src/components/SongMap.tsx` — `SongMap:138`
 - `src/components/SpotifyRepertoirePanel.tsx` — `SpotifyRepertoirePanel:27`
 - `src/components/Transport.tsx` — `Transport:18`
 - `src/components/TriadWheel.tsx` — `TriadWheel:48`
 - `src/components/TriadsView.tsx` — `TriadsView:153`
 - `src/components/TunePicker.tsx` — `TunePicker:14`
-- `src/components/TuneView.tsx` — `PracticeLaunchOptions:43`, `TuneView:59`
+- `src/components/TuneView.tsx` — `PracticeLaunchOptions:43`, `TuneView:61`
 - `src/components/UnitCard.tsx` — `UnitCard:22`
 - `src/components/VolumeControl.tsx` — `VolumePanel:37`, `VolumeControl:233`
 - `src/components/WisteriaArt.tsx` — `scallopPath:12`, `calyxPath:30`, `leafPath:46`, `WisteriaDefs:205`, `WisteriaUnderlay:262`, `CoreMedallion:456`, `HubMedallion:486`, `SkillBlossom:553`, `NotableFrame:600`, `KeystoneFrame:649`, `TravelBead:704`, `PetalCradle:714`, `SongMedallion:728`
 - `src/components/coach/Drawer.tsx` — `Gear:17`, `Drawer:57`
-- `src/components/coach/Ready.tsx` — `RoomInstruments:63`, `Ready:73`
+- `src/components/coach/Ready.tsx` — `RoomInstruments:72`, `ReadySongChip:85`, `Ready:96`
 - `src/components/coach/Running.tsx` — `Running:105`
 - `src/components/coach/marks.tsx` — `BoxPips:14`, `NotationGuide:24`, `ResultMark:68`, `Harm:164`, `WrongNote:181`, `StageBeatRail:222`, `ScoreShadows:276`, `MistakeFlash:373`, `ScoreGlints:439`
 - `src/components/coach/shared.ts` — `FRET_COUNT:11`, `READY_KEYS:17`, `RoomTool:19`, `NECK_MS:21`, `IV_LABEL:23`, `ghostSpot:44`, `playedName:64`, `degreeOf:67`, `boardNotes:77`, `segmentOf:110`, `shapeOf:125`, `pitchClassesOf:141`, `useLately:146`, `passName:173`, `playableShapes:180`, `flows:187`
@@ -422,7 +423,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/usePracticeHistory.ts` — `usePracticeHistory:11`
 - `src/song/useSession.ts` — `Phase:64`, `PassEntry:121`, `ActKind:131`, `Outcome:133`, `SessionOptions:168`, `useSession:179`, `SessionApi:2128`
 - `src/song/useThemePicker.ts` — `useThemePicker:14`
-- `src/song/visit.ts` — `PassQuality:15`, `GAP_CLEAN:17`, `GAP_MINOR:18`, `ABOVE_STEP:19`, `MAX_STEP:20`, `MAX_STEP_SHARE:21`, `DOWN_SHARE:22`, `ORIENTATION:23`, `AFTER_PAUSE:24`, `STALL_PASSES:25`, `STALL_MS:26`, `PUSH_SHARE:27`, `PUSH_MS:28`, `ENOUGH_SHARE:29`, `ENOUGH_SLOW_BPM:30`, `ENOUGH_PASSES:31` (+15 more)
+- `src/song/visit.ts` — `PassQuality:16`, `GAP_CLEAN:18`, `GAP_MINOR:19`, `ABOVE_STEP:20`, `MAX_STEP:21`, `MAX_STEP_SHARE:22`, `CONFIRM_CLEANS:23`, `DOWN_SHARE:24`, `ORIENTATION:25`, `AFTER_PAUSE:26`, `STALL_PASSES:27`, `STALL_MS:28`, `PUSH_SHARE:29`, `PUSH_MS:30`, `ENOUGH_SHARE:31`, `ENOUGH_SLOW_BPM:32` (+16 more)
 - `src/song/voicings.ts` — `VoicingNote:10`, `Voicing:17`, `voiceChords:75`
 - `src/storage.ts` — `setStorageChangeRecorder:7`, `StorageIssue:12`, `pendingStorageWrites:22`, `getStoredItem:23`, `storedKeys:26`, `retryStorageWrites:40`, `getStorageIssues:46`, `subscribeStorageIssues:47`, `reportStorageError:52`, `clearStorageError:61`, `setStoredItem:67`, `removeStoredItem:82`
 - `src/styles.css`
@@ -435,7 +436,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/sync/sync.css`
 - `src/sync/transport.ts` — `PairedDevice:3`, `PairInvite:10`, `SyncConnection:18`, `SyncTransportOptions:29`, `SyncTransport:42`, `syncNetworkConfig:51`, `encodePairInvite:149`, `decodePairInvite:153`, `createSyncTransport:458`
 - `src/tools/GuitarTools.tsx` — `GuitarTools:52`, `GuitarToolsRoom:57`
-- `src/tools/TuneCheck.tsx` — `isTuned:42`, `TuneCheck:64`
+- `src/tools/TuneCheck.tsx` — `isTuned:43`, `TuneCheck:82`
 - `src/tools/timing.ts` — `MIN_TOOL_BPM:1`, `MAX_TOOL_BPM:2`, `clampToolBpm:4`, `tapTempo:9`
 - `src/tools/tools.css`
 - `src/tools/useTuner.ts` — `TunerReading:6`, `useTuner:9`

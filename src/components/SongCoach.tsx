@@ -67,6 +67,9 @@ interface SongCoachProps {
   onTune?(id: string): void | Promise<void>;
   others?: { sheet: LeadSheet; tl: Timeline }[]; // the library's other tunes: their exercises can be mixed into the session
   skipSongs?: ReadonlySet<string>; // unconfirmed thin parts: kept out of learning until confirmed in Library
+  skippedTunes?: { id: string; title: string }[]; // active curriculum songs currently held out by skipSongs
+  onIncludeSkipped?(ids: readonly string[]): void; // mark skipped songs as confirmed playable (thinOk)
+  curriculum?: boolean; // explicit curriculum launch: starts with mix on and shows the full session identity
   mixIds?: readonly string[]; // explicit guest IDs for a tree selection (solo = [], key/custom mix = [...])
   focus?: Focus; // a tutor mode: only that mode's card families
   initialCardId?: string; // an exercise chosen on the overview or a focused mode
@@ -156,13 +159,13 @@ export function SongCoach(props: SongCoachProps) {
 }
 
 /** The practice room must remain inside a stable PracticeWindowBoundary while changing tunes. */
-export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_TUNES, skipSongs, mixIds, focus: launchFocus = "all", initialCardId, autoStart = false, parked = false, handle, onLive, onSurface, request, served: servedRef }: SongCoachProps) {
+export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_TUNES, skipSongs, skippedTunes, onIncludeSkipped, curriculum: curriculumLaunch = false, mixIds, focus: launchFocus = "all", initialCardId, autoStart = false, parked = false, handle, onLive, onSurface, request, served: servedRef }: SongCoachProps) {
   // a curriculum room can be narrowed to "just technique" from Ready (the session scope, F)
   const [scope, setScope] = useState<"full" | "technique">("full");
   const focus: Focus = launchFocus === "all" && scope === "technique" ? "technique" : launchFocus;
   const explicitMix = mixIds !== undefined;
   const [windowP, setWindowP] = useState<number | null>(() => loadStore(sheet.id).settings.window);
-  const [mix, setMix] = useState(() => (explicitMix ? mixIds.length > 0 : loadStore(sheet.id).settings.mix !== false)); // the other tunes' exercises too
+  const [mix, setMix] = useState(() => (explicitMix ? mixIds.length > 0 : curriculumLaunch ? true : loadStore(sheet.id).settings.mix !== false)); // the other tunes' exercises too
   // reading exercises bring new notes whenever this changes: every day, and after every session
   const [round, setRound] = useState(() => `${today()}:${loadStore(sheet.id).sessions.length}`);
   const shapeBook = useShapeBook();
@@ -1115,6 +1118,11 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
           keysOn={between}
           tuned={tuned}
           onTuned={() => setTuned(true)}
+          onRetune={() => setTuned(false)}
+          curriculum={curriculumLaunch}
+          activeSongs={isCurriculumHost ? [] : [{ id: sheet.id, title: sheet.title, key: sheet.keySignature }, ...guests.map((g) => ({ id: g.tuneId, title: g.sheet.title, key: g.sheet.keySignature }))]}
+          skippedTunes={skippedTunes}
+          onIncludeSkipped={onIncludeSkipped}
           guests={mixable.map((o) => o.sheet.title)}
           mix={mix}
           focus={focus}

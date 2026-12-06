@@ -6,6 +6,17 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Center-centric Ready HUD, directional visual tuner & multi-song curriculum fixes (2026-12-06)
+
+- **Multi-song curriculum launch & planner (`src/App.tsx`, `src/components/OverviewView.tsx`, `src/components/PracticeRoom.tsx`, `src/components/SongCoach.tsx`, `src/components/TuneView.tsx`, `src/song/planner.ts`)**:
+  - Added explicit `curriculum` launch intent so Curriculum → Practice (and Home's full-mix launch) always blends the active session set instead of being silently disabled by a prior solo-tune `settings.mix === false`.
+  - Fixed `planCurriculum` so `frontier` skips cards already pulled into `carried` (preventing a song's block from collapsing to empty when its opening chunk carried over) and fills gentle prerequisite-free side work (`ear`/`reading`/`scales`/`fretboard`) on brand-new songs when nothing else is open.
+  - Surfaced any active curriculum songs held out by `partDensity.thin` (`skipSongs`) directly on Ready with a one-click **Include** action that persists `thinOk: true`.
+- **Directional visual tuner & center-centric Ready HUD (`src/tools/TuneCheck.tsx`, `src/components/coach/Ready.tsx`, `src/song/coach-flow.css`)**:
+  - Upgraded `TuneCheck` with a precision horizontal pitch gauge (`↑ Up` / center lock zone / `Down ↓`) and per-string vertical pitch rails + animated directional chevrons so flat (`↑ Tune up`), sharp (`↓ Tune down`), and locked (`✓ In tune`) states read visually at a glance.
+  - Restyled `Ready` into a ghostly 3-column center-centric HUD over the lagoon: listening orb and tuner dead center, up to 6 session preview cards on the left wing, direct-play & session controls on the right wing, multi-song `"Today’s session"` header with song chips (instead of showing only the lead song's title), and trimmed redundant instructional copy.
+- **Verified:** `make check`, `npm run build:quiet`, new unit/UI tests in `composition.test.ts`, `coach-entry.test.tsx`, and `tune-check.test.tsx`, plus live headless browser visual inspection of the 1440×900 multi-song Ready HUD (`0` console errors). **Runtime-unverified:** live guitar microphone pitch sweeps through `TuneCheck` in a real browser and narrow-viewport responsive stacking after the final CSS specificity fix.
+
 ## Repository review fixes, cycle/hooks guards & SongCoach split (2026-12-06)
 
 - **Structure & dead code (`src/components/SongCoach.tsx`, `src/components/coach/*`, `src/components/ChordSymbol.tsx`, `src/tunes/arrangement.ts`, `src/storage.ts`, `src/sync/journal.ts`, `src/main.tsx`)**:

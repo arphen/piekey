@@ -99,6 +99,17 @@ describe("a session of the whole curriculum", () => {
     expect(round2.ids.some((id) => round1.ids.includes(id))).toBe(false);
     expect(round2.blocks.length).toBeGreaterThan(0);
   });
+
+  it("still schedules the next unlocked chunk when a song's opening chunk is already carried over, and rounds out brand-new sessions with side work", () => {
+    const plain = buildDeck(blue, buildTimeline(blue), { round: `${DAY}:1`, seen: {}, foundations: [] });
+    const firstChunk = plain.cards.find((c) => c.family === "melody" && c.step?.kind === "new")!;
+    const plan = planCurriculum(plain, empty(), DAY, { tuneId: blue.id, carry: [firstChunk.id] });
+    const melodies = plan.ids.filter((id) => plain.cards.find((c) => c.id === id)?.family === "melody");
+    const sides = plan.ids.filter((id) => plain.cards.find((c) => c.id === id)?.family !== "melody");
+    expect(melodies[0]).toBe(firstChunk.id);
+    expect(melodies.length).toBeGreaterThanOrEqual(2);
+    expect(sides.length).toBeGreaterThanOrEqual(1);
+  });
 });
 
 describe("part density check", () => {

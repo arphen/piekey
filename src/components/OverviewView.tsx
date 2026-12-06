@@ -276,12 +276,12 @@ export function OverviewView({
     }
     if (p.tuneIds.length > 0) {
       const [first, ...restTunes] = p.tuneIds;
-      if (p.kind === "full-mix") play(first);
+      if (p.kind === "full-mix") play(first, undefined, { curriculum: true });
       else play(first, undefined, { focus: p.focus, mixIds: [...restTunes, ...p.studyHubIds.map(keyStudyId)], studyHubIds: p.studyHubIds });
       return;
     }
     if (p.kind === "full-mix" && curCounts.total > 0) {
-      onStartPractice(null);
+      onStartPractice(null, undefined, false, { curriculum: true });
       return;
     }
     if (p.studyHubIds.length > 0) {

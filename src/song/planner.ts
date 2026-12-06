@@ -639,7 +639,7 @@ export function planCurriculum(deck: Deck, store: Store, day: string, opts: Curr
       else if (out.length && !why) why = `${GOAL_LABELS[goal.kind]} · ${byId.get(out[0])!.title}`;
       if (opts.short) return out;
     }
-    const frontier = melody.find((c) => !c.run && !store.cards[c.id] && unlocked(c, store));
+    const frontier = melody.find((c) => !c.run && !used.has(c.id) && !store.cards[c.id] && unlocked(c, store));
     const units = new Set(melody.filter((c) => c.step && UNIT_KINDS.has(c.step.kind)).map((c) => c.id));
     const lastUnit = [...history].reverse().find((a) => units.has(a.id) && a.result !== "skip" && a.conditions?.source !== "self")?.id;
     const due = melody
@@ -685,6 +685,8 @@ export function planCurriculum(deck: Deck, store: Store, day: string, opts: Curr
   for (const id of opts.scaleIds ?? []) take(hands, deck.cards.find((c) => c.id === id)?.id ?? deck.cards.find((c) => c.base === id)?.id);
 
   // 5. side work drawn from the songs, up to its share of the session: due first, then new
+  //    (on brand-new songs whose opening join is not yet at Box 2, gentle prerequisite-free ear,
+  //    reading, neck and home-scale cards can still round out side work when nothing else is open)
   const songMinutes = spent([...carried, ...focus, ...songBlocks.flatMap((b) => b.ids)]);
   const aim = songMinutes * ((opts.short ? SIDE_MIN : SIDE_AIM) / (1 - (opts.short ? SIDE_MIN : SIDE_AIM)));
   const cap = songMinutes * (SIDE_MAX / (1 - SIDE_MAX));
@@ -696,9 +698,10 @@ export function planCurriculum(deck: Deck, store: Store, day: string, opts: Curr
   });
   const dueSide = sideCards.filter((c) => store.cards[c.id] && store.cards[c.id].due <= day).sort((a, b) => box(a.id) - box(b.id));
   const newSide = sideCards.filter((c) => !store.cards[c.id] && !waiting(c, store));
+  const gentleSide = sideCards.filter((c) => !store.cards[c.id] && waiting(c, store) && !c.needs && (c.family === "ear" || c.family === "reading" || c.family === "scales" || c.family === "fretboard"));
   // round the songs in turn, so side work serves each of them, due before new within a song
   const lanes = new Map<string, Card[]>();
-  for (const c of [...dueSide, ...newSide]) lanes.set(c.tuneId, [...(lanes.get(c.tuneId) ?? []), c]);
+  for (const c of [...dueSide, ...newSide, ...gentleSide]) lanes.set(c.tuneId, [...(lanes.get(c.tuneId) ?? []), c]);
   const laneOrder = [...lanes.keys()].sort((a, b) => (songRank.get(a) ?? songs.length) - (songRank.get(b) ?? songs.length));
   const candidates: Card[] = [];
   for (let i = 0; laneOrder.some((t) => i < lanes.get(t)!.length); i++) for (const t of laneOrder) if (i < lanes.get(t)!.length) candidates.push(lanes.get(t)![i]);

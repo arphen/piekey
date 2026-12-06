@@ -11,6 +11,7 @@ const STRINGS = [
   { note: "E", octave: 4, hz: 329.628 },
 ];
 const OK_CENTS = 6;
+const GAUGE_SPAN = 50; // ±50 cents full deflection on the visual pitch bar
 const FRESH_MS = 20 * 60 * 1000;
 const TUNED_KEY = "guitar-tuned-at";
 let tunedAt = 0; // the guitar stays tuned for the sitting, not forever
@@ -56,10 +57,27 @@ function nearest(frequency: number): { index: number; cents: number } | null {
 }
 
 type Mark = "none" | "confirmed";
+type TuneDir = "idle" | "up" | "down" | "lock";
+
+function ChevronUp({ size = 12 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 14 14" aria-hidden="true" className="ss-tune-chev is-up">
+      <path d="M3 9.2 L7 5.2 L11 9.2" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ChevronDown({ size = 12 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 14 14" aria-hidden="true" className="ss-tune-chev is-down">
+      <path d="M3 4.8 L7 8.8 L11 4.8" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 /**
- * Quick non-blocking tune strip on Ready: pluck open strings to confirm each once in tune,
- * or play straight into the session at any time.
+ * Center-stage non-blocking tune strip on Ready: pluck open strings to confirm each in tune
+ * with live directional up/down visual cues, or play straight into the session at any time.
  */
 export function TuneCheck({ input, onDone, onSkip }: { input: InputApi; onDone(): void; onSkip(): void }) {
   const reading = useTuner(input, true);
@@ -101,25 +119,104 @@ export function TuneCheck({ input, onDone, onSkip }: { input: InputApi; onDone()
     }
   }, [allConfirmed]);
 
-  const say = reading.state === "quiet" ? "Pluck open strings to check · or begin right away" : reading.state === "uncertain" ? "One clear string at a time" : !live ? "Between strings" : Math.abs(live.cents) <= OK_CENTS ? "In tune" : live.cents < 0 ? "Tune up" : "Tune down";
+  const dir: TuneDir = !live
+    ? "idle"
+    : Math.abs(live.cents) <= OK_CENTS
+      ? "lock"
+      : live.cents < 0
+        ? "up"
+        : "down";
+  const clamped = live ? Math.max(-GAUGE_SPAN, Math.min(GAUGE_SPAN, live.cents)) : 0;
+  // Normalized -1..+1 where negative = flat (below target) and positive = sharp (above target)
+  const norm = clamped / GAUGE_SPAN;
+  const dotPct = 50 + norm * 44; // 6%..94% along the horizontal meter
+  const trailLeft = norm < 0 ? dotPct : 50;
+  const trailWidth = Math.abs(dotPct - 50);
+
+  const say = reading.state === "quiet"
+    ? "Pluck open strings"
+    : reading.state === "uncertain"
+      ? "One string at a time"
+      : !live
+        ? "Between strings"
+        : dir === "lock"
+          ? "In tune"
+          : dir === "up"
+            ? "Tune up"
+            : "Tune down";
+  const centsText = live ? `${live.cents > 0 ? "+" : ""}${Math.round(live.cents)}¢` : null;
 
   return (
-    <section className="ss-tune" aria-label="Tune your guitar">
-      <p className="ss-section-label">Quick tune · optional</p>
+    <section className={`ss-tune is-${dir}`} data-dir={dir} aria-label="Tune your guitar">
+      {/* Precision horizontal pitch meter with explicit Tune-Up (↑) and Tune-Down (↓) cues */}
+      <div className="ss-tune-meter" aria-hidden="true">
+        <span className={`ss-tune-side is-up ${dir === "up" ? "is-active" : ""}`}>
+          <ChevronUp size={13} />
+          <span>Up</span>
+        </span>
+        <div className="ss-tune-rail">
+          <span className="ss-tune-zone" />
+          <span className="ss-tune-zero" />
+          {live ? (
+            <>
+              <span
+                className="ss-tune-fill"
+                style={{ left: `${trailLeft}%`, width: `${trailWidth}%` }}
+              />
+              <span
+                className="ss-tune-bead"
+                style={{ left: `${dotPct}%` }}
+              />
+            </>
+          ) : null}
+        </div>
+        <span className={`ss-tune-side is-down ${dir === "down" ? "is-active" : ""}`}>
+          <span>Down</span>
+          <ChevronDown size={13} />
+        </span>
+      </div>
+
+      {/* Six strings with vertical pitch-offset cue inside the active string pill */}
       <ol className="ss-tune-strings">
         {STRINGS.map((s, i) => {
           const here = live?.index === i;
           const off = here && Math.abs(live.cents) > OK_CENTS;
+          const isFlat = off && live.cents < 0;
+          const isSharp = off && live.cents > 0;
+          const locked = here && !off;
+          // Vertical bead inside the string pill: 50% = target center; flat sits lower (up to 84%), sharp sits higher (down to 16%)
+          const vPct = here ? 50 - norm * 34 : 50;
+          const status = marks[i] === "confirmed" ? "in tune" : isFlat ? "flat, tune up" : isSharp ? "sharp, tune down" : locked ? "in tune" : "not yet";
           return (
-            <li key={i} className={`mark-${marks[i]} ${here ? "is-heard" : ""} ${off ? (live.cents < 0 ? "is-flat" : "is-sharp") : ""}`} aria-label={`${s.note}${s.octave}: ${marks[i] === "confirmed" ? "in tune" : "not yet"}`}>
+            <li
+              key={i}
+              className={`mark-${marks[i]} ${here ? "is-heard" : ""} ${isFlat ? "is-flat" : isSharp ? "is-sharp" : locked ? "is-lock" : ""}`}
+              aria-label={`${s.note}${s.octave}: ${status}`}
+            >
+              <span className="ss-tune-cue is-top" aria-hidden="true">
+                {isFlat ? <ChevronUp size={12} /> : null}
+              </span>
+              <span className="ss-tune-vrail" aria-hidden="true">
+                <i className="ss-tune-vzero" />
+                {here ? <em className="ss-tune-vdot" style={{ top: `${vPct}%` }} /> : null}
+              </span>
               <b>{s.note}<small>{s.octave}</small></b>
-              <i aria-hidden="true">{marks[i] === "confirmed" ? "✓" : here && off ? (live.cents < 0 ? "♭" : "♯") : ""}</i>
+              <span className="ss-tune-cue is-bot" aria-hidden="true">
+                {marks[i] === "confirmed" ? "✓" : isSharp ? <ChevronDown size={12} /> : locked ? "●" : ""}
+              </span>
             </li>
           );
         })}
       </ol>
-      <p className="ss-tune-say" role="status">{say}{live ? ` · ${live.cents > 0 ? "+" : ""}${Math.round(live.cents)}¢` : ""}</p>
-      <button type="button" className="ss-tune-skip" onClick={() => { markTuned(); onSkip(); }}>Already tuned · hide</button>
+
+      <div className="ss-tune-foot">
+        <p className="ss-tune-say" role="status">
+          {dir === "up" ? <ChevronUp size={12} /> : dir === "down" ? <ChevronDown size={12} /> : null}
+          <span>{say}</span>
+          {centsText ? <em>{centsText}</em> : null}
+        </p>
+        <button type="button" className="ss-tune-skip" onClick={() => { markTuned(); onSkip(); }}>Hide</button>
+      </div>
     </section>
   );
 }
