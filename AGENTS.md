@@ -24,8 +24,7 @@ exact phrases in `SongCoach`; do not restore an inline Learn flow. Ear (`src/ear
 ## Stack
 
 - React 18.3 + ReactDOM 18.3, Vite 5.4, TypeScript 5.6 (strict; `noUnusedLocals`, `noUnusedParameters`).
-- Tone.js 15.1 for the transport, synths and backing band; VexFlow 4.2 for notation. `@tonejs/midi` is
-  still installed but unused (see Cleanup candidates in `docs/CURRENT_STATE.md`).
+- Tone.js 15.1 for the transport, synths and backing band; VexFlow 4.2 for notation.
 - Vitest 2.1 + jsdom; tests live under `src/__tests__/`. ESLint runs the React hooks rules only
   (`eslint.config.js`, `make lint`); there is no formatter.
 - Node 18+ (Vite 5 requirement). No Node version file is committed.
@@ -118,7 +117,7 @@ Run from the repository root. Prefer quiet forms and redirect long output.
 | Dev server | `make run` (port 5173; stops a stale listener first) |
 | Build | `npm run build` or `make build`; quiet: `npm run build:quiet` |
 | Typecheck | `npm run typecheck` (or `make typecheck`) |
-| Hooks lint | `make lint` (React hooks rules only; not yet part of `make check`) |
+| Hooks lint | `make lint` (React hooks rules + warnings); `make lint-check` (errors only, runs in `make check`) |
 | Fast loop | `make quick` (typecheck only) |
 | One test file | `make test-file FILE=src/__tests__/song.test.ts` |
 | Related tests | `make test-related FILE=src/song/deck.ts` |
@@ -126,7 +125,7 @@ Run from the repository root. Prefer quiet forms and redirect long output.
 | Preview | `make preview` (port 4173) |
 | Repo map | `make map-update` / `make map-check` |
 | Import cycles | `make cycles` (runtime cycles in `src/`; type-only imports are exempt) |
-| Full gate | `make check` (typecheck + map freshness + import cycles + tests) |
+| Full gate | `make check` (typecheck + map freshness + import cycles + hooks lint errors + tests) |
 | Git hooks | `make hooks` (also run by `make install`): pre-commit = typecheck + map + cycles, pre-push = `make check`; tracked in `.githooks/` |
 | Publish | `make publish [MSG="..."]`: commits any changes, prints the delta and unmerged branches, runs `make check` + build, pushes `HEAD` to `main` (deploys Pages). `SKIP=1` skips the build; `make report` is the read-only report |
 
@@ -257,7 +256,7 @@ explicitly redistributable, with provenance.
   Check existing coverage first; avoid duplicate happy paths, copy checks and internal call counts.
   Reuse the existing suites, run the targeted test file while iterating, and run the full suite
   once before handing off.
-- Before handing off: run `make check` (quiet typecheck + map freshness + import cycles + tests); regenerate the map
+- Before handing off: run `make check` (quiet typecheck + map freshness + import cycles + hooks lint errors + tests); regenerate the map
   if files moved.
 - Keep runs concise: use `build:quiet` and `make test` (summary only, bounded failure tail);
   redirect long logs and read the tail. Use `git status --short` / `git diff --stat` instead of

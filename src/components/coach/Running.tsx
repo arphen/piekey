@@ -155,6 +155,11 @@ export function Running({
   useEffect(() => {
     setConfirmAccept(false);
   }, [s.pos, card?.id, s.phase]);
+  const latestByPos = useMemo(() => {
+    const map = new Map<number, Outcome>();
+    for (const o of s.log ?? []) if (o.at >= 0) map.set(o.at, o);
+    return map;
+  }, [s.log]);
   if (!card) return null;
   const say = coachLine(card, s, s.passes[s.passes.length - 1]);
   const aidLevel = s.phase === "time" ? s.shadow?.level() ?? 0 : 0;
@@ -186,12 +191,6 @@ export function Running({
   const hasMeter = showMeter && (s.run >= 4 || (s.phase === "time" && (s.passLog.length > 0 || Boolean(s.playback.lastPass))));
   const hasCoach = Boolean(say.text || pips || hasMeter);
   const showBeatRail = (s.phase === "time" || s.phase === "listen") && !s.paused;
-
-  const latestByPos = useMemo(() => {
-    const map = new Map<number, Outcome>();
-    for (const o of s.log) if (o.at >= 0) map.set(o.at, o);
-    return map;
-  }, [s.log]);
 
   return (
     <div className={`ss-run phase-${s.phase} ${s.paused ? "is-paused" : ""} ${turnaround ? "is-turnaround" : ""}`}>

@@ -16,8 +16,8 @@ broken. Update it when a feature's status changes; dated delivery notes go in
 
 | Check | Result | Detail |
 | --- | --- | --- |
-| `make check` | **PASS** (2026-12-06) | Typecheck, repository map freshness, import cycles and 54 suites / 629 tests passed, run in a Linux checkout with substitute esbuild/rollup binaries; re-run on the Mac before relying on it. |
-| `npm run build:quiet` | **Not re-run** (2026-12-06) | Last passed before the 2026-12-06 review fixes, with Vite's existing >500 kB chunk-size warning. The fixes were checked with an esbuild development bundle in headless Chromium instead: no console errors, Home → Curriculum by played navigation and a Free play phrase heard through the virtual guitar. |
+| `make check` | **PASS** (2026-12-06) | Typecheck, repository map freshness, AST-based import cycles, ESLint hooks errors (`make lint-check`), and 54 suites / 630 tests passed natively on macOS. |
+| `npm run build:quiet` | **PASS** (2026-12-06) | TypeScript + Vite production build passed natively on macOS (with Vite's existing >500 kB chunk-size warning); production bundle drops `virtualGuitar.ts` and preserves `sync/journal` recorder registration. |
 | Focused iteration checks | **PASS** | Typecheck plus storage, goal/planner, session trust, recording, platform, scheduler, archive and mounted score-browsing suites passed while integrating. Full gate below supersedes individual iteration counts. |
 | Current browser preview | **PASS, bounded** | Prior review covered 320×844, 390×844 and 1440×1000. This continuation reviewed the guitar room/instruments at 1280×720 and 390×844: GPU water initialized, meter/count-in/pulse/subdivision/stop and tuner switching worked; manual tune choice moved Free play into the selected tune without showing the shell, and Ready opened embedded instruments. A fresh final load reported no console warnings/errors. Earlier intermediate HMR errors were resolved before this check. Viewport emulation is not a physical phone or instrument test. |
 | Offline shell / physical sync | **Code-verified; runtime-unverified** | Worker generation includes local fonts/lazy assets. CI (`.github/workflows/pages.yml`) runs `make check` and the build on each push to `main`, then deploys Pages; its runs were not inspected for this snapshot. Actual phone HTTPS, install/offline/update, cross-network/TURN and active-window handoff remain unverified. |
@@ -85,6 +85,7 @@ delivery notes there, newest first, and change this file only where a feature's 
 
 | Date | Area |
 | --- | --- |
+| 2026-12-06 | [Repository review fixes, cycle/hooks guards & SongCoach split](CHANGELOG.md#repository-review-fixes-cyclehooks-guards--songcoach-split-2026-12-06) |
 | 2026-12-06 | [Studio CC0 sample playback & expressive feel](CHANGELOG.md#studio-cc0-sample-playback--expressive-feel-2026-12-06) |
 | 2026-12-05 | [Off-guitar Ear interval trainer, felt piano & ghostly HUDs](CHANGELOG.md#off-guitar-ear-interval-trainer-felt-piano--ghostly-huds-2026-12-05) |
 | 2026-12-05 | [Session content, pacing & curriculum overhaul](CHANGELOG.md#session-content-pacing--curriculum-overhaul-2026-12-05) |
@@ -591,8 +592,7 @@ migrate only after the new score storage and index have both saved successfully.
   `listen/virtualGuitar.ts` replaces the shared input with synthesized plucked-string frames that
   the real detector hears (`virtual-guitar.test.ts` checks low E to E5 and attack stamping). Drive
   it with `__virtualGuitar.play(64)`, `.play([52, 56, 59], 1200)`, `.sequence([[64, 400], [null, 200]])`,
-  `.hold()`/`.release()`. Runtime-unverified in a browser as of 2026-12-06; it is not evidence about
-  a real guitar, microphone or room.
+  `.hold()`/`.release()`. Verified in unit tests (`virtual-guitar.test.ts`) and an overnight headless-Chromium dev check; not evidence about a real guitar, microphone or room.
 
 - **One shared context.** `audio/context.ts` creates a Tone context lazily (`ensureAudio`), adds a
   compressor + limiter, and starts output-device watching. `play()`/session entry must be called
@@ -704,9 +704,6 @@ These modules remain in the source. Review their consumers before removing them.
 
 - `src/reading/*` — only `Score`'s test uses it now (the Reading mode runs on `song/reading.ts` cards).
 - `src/core/demos.ts` — only tests use it since the unused lead-sheet hover demos were removed.
-- `@tonejs/midi` — no code imports it since the unwired MIDI export was removed (2026-12-06). Drop
-  it with `npm uninstall @tonejs/midi` and remove its entry from `notices/` and
-  `THIRD_PARTY_NOTICES.md`.
 - Legacy-only code in `src/core/`: `PathStep` (contract), `landings.ts` (`landingMoves`,
   `LandingMove`, `stepShort`: voice-leading landings for the removed Practice) and the exported
   `buildAutumnLeaves`. Kept as possibly useful logic; only tests and each other use them.
@@ -720,7 +717,8 @@ These modules remain in the source. Review their consumers before removing them.
 npm run typecheck        # strict TypeScript check
 make test                # focused unit/component suites
 make map-check           # generated repo-map freshness
-make check               # typecheck + map freshness + import cycles + tests
+make lint                # React hooks lint (errors + warnings)
+make check               # typecheck + map freshness + import cycles + hooks lint errors + tests
 ```
 
 For runtime verification, start `make run`, open the Vite URL, and exercise each tab with a guitar

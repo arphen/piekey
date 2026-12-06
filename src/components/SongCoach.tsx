@@ -50,7 +50,7 @@ import "../song/coach-flow.css";
 import { Drawer, Gear } from "./coach/Drawer";
 import { Ready } from "./coach/Ready";
 import { Running } from "./coach/Running";
-import { RoomTool, flows, pitchClassesOf, playableShapes } from "./coach/shared";
+import { flows, pitchClassesOf, playableShapes, type RoomTool } from "./coach/shared";
 
 // The practice session, quiet under the shell's header: one exercise at a time, hands on the guitar. The
 // guitar runs it: hold a note to begin, play to move on, start over whenever. Single notes the

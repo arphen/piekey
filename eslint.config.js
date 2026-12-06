@@ -1,6 +1,6 @@
 // Only the React hooks rules. Typecheck and tests miss stale closures and conditional hooks; these
 // two rules catch them. Style is deliberately not linted, and no other rules belong here unless the
-// task is about tooling. Install once: npm install -D eslint eslint-plugin-react-hooks @typescript-eslint/parser
+// task is about tooling.
 import tsParser from "@typescript-eslint/parser";
 import reactHooks from "eslint-plugin-react-hooks";
 

@@ -106,14 +106,12 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `notices/fonts/vexflow-4.2.5/Petaluma-LICENSE.txt`
 - `notices/fonts/vexflow-4.2.5/RobotoSlab-LICENSE.txt`
 - `notices/inventory.json`
-- `notices/runtime/array-flatten-3.0.0/LICENSE`
 - `notices/runtime/automation-events-7.1.19/LICENSE`
 - `notices/runtime/babel__runtime-7.29.10/LICENSE`
 - `notices/runtime/babel__runtime-7.29.10/SOURCE_NOTICES.txt`
 - `notices/runtime/eventemitter3-4.0.7/LICENSE`
 - `notices/runtime/js-tokens-4.0.0/LICENSE`
 - `notices/runtime/loose-envify-1.4.0/LICENSE`
-- `notices/runtime/midi-file-1.2.4/LICENSE.md`
 - `notices/runtime/msgpack__msgpack-2.8.0/LICENSE`
 - `notices/runtime/peerjs-1.5.5/LICENSE`
 - `notices/runtime/peerjs-1.5.5/SOURCE_NOTICES.txt`
@@ -131,7 +129,6 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `notices/runtime/tone-15.1.22/LICENSE.md`
 - `notices/runtime/tone-15.1.22/SOURCE_NOTICES.txt`
 - `notices/runtime/tone-15.1.22/build__Tone.js.LICENSE.txt`
-- `notices/runtime/tonejs__midi-2.0.28/LICENSE.md`
 - `notices/runtime/tslib-2.9.1/CopyrightNotice.txt`
 - `notices/runtime/tslib-2.9.1/LICENSE.txt`
 - `notices/runtime/tslib-2.9.1/SOURCE_NOTICES.txt`
@@ -313,7 +310,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/listen/spectrum.ts` — `HeardNote:6`, `fft:32`, `spectrumDb:69`, `detectNotes:90`, `strongPitchClasses:133`
 - `src/listen/timingAudit.ts` — `TimingSource:17`, `TimingAuditVerdict:18`, `TimingAuditResult:20`, `analyzeTimingAudit:50`, `saveTimingAudit:110`, `loadTimingAudit:119`, `measuredNoiseFloorMs:153`, `isTimingTrusted:165`, `TimingAuditHandle:171`, `startTimingAudit:179`
 - `src/listen/useInput.ts` — `InputFrame:18`, `InputStatus:27`, `InputApi:29`, `useInput:94`
-- `src/listen/virtualGuitar.ts` — `VirtualVoice:22`, `VirtualGuitarControl:24`, `virtualGuitarRequested:35`, `renderFrame:47`, `createVirtualGuitar:66`, `useVirtualGuitar:149`
+- `src/listen/virtualGuitar.ts` — `VirtualVoice:22`, `VirtualGuitarControl:24`, `virtualGuitarRequested:35`, `renderFrame:47`, `createVirtualGuitar:66`, `useVirtualGuitar:163`
 - `src/looper/LooperRoom.tsx` — `LooperView:35`, `LooperRoom:259`
 - `src/looper/dsp.ts` — `LoopTransient:7`, `CleanTakeOptions:13`, `PocketEstimate:20`, `TightenMarker:27`, `TightenResult:35`, `FreeLoopAlignment:43`, `WaveformBucket:53`, `cleanGuitarTake:76`, `detectLoopTransients:160`, `findFirstAttack:268`, `wrapLoopBuffer:296`, `circularShift:353`, `estimateLoopBpm:370`, `alignFreeLoop:421`, `estimatePocketShift:556`, `tightenLoopGroove:656` (+2 more)
 - `src/looper/engine.ts` — `LayerPlaybackConfig:73`, `TransportPhase:101`, `LooperAudioEngine:114`

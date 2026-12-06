@@ -2,7 +2,7 @@ SHELL := /bin/bash
 NPM_REGISTRY ?= https://registry.npmjs.org
 PORT ?= 5173
 
-.PHONY: install run build preview stop test test-file test-related typecheck quick lint cycles map-update map-check check hooks publish report
+.PHONY: install run build preview stop test test-file test-related typecheck quick lint lint-check cycles map-update map-check check hooks publish report
 
 install:
 	npm install --registry $(NPM_REGISTRY)
@@ -63,11 +63,13 @@ test-related:
 	@test -n "$(FILE)" || { echo "Usage: make test-related FILE=src/song/deck.ts"; exit 2; }
 	@npx vitest related --run "$(FILE)" --reporter=dot
 
-# React hooks rules only (eslint.config.js). Not part of `make check` until its packages are installed
-# and the existing suppressions are reviewed; see docs/HANDOFF.md.
+# React hooks rules only (eslint.config.js). `make lint` prints warnings too; `lint-check` fails on
+# errors (rules-of-hooks, unused disable directives) and runs as part of `make check`.
 lint:
-	@test -x node_modules/.bin/eslint || { echo "ESLint is not installed: npm install -D eslint eslint-plugin-react-hooks @typescript-eslint/parser"; exit 2; }
 	@npx --no-install eslint src
+
+lint-check:
+	@npx --no-install eslint --quiet src
 
 # Regenerate the checked-in symbol index after adding, removing, or renaming files.
 map-update:
@@ -80,7 +82,7 @@ map-check:
 cycles:
 	@node scripts/check-cycles.mjs
 
-check: typecheck map-check cycles test
+check: typecheck map-check cycles lint-check test
 
 # Point git at the tracked hooks: pre-commit (typecheck + map + cycles) and pre-push (full check).
 hooks:

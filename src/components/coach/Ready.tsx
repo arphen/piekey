@@ -13,7 +13,7 @@ import { Ear } from "../Ear";
 import { NoteTag, noteName as keyName, useNoteKeys } from "../GuitarPad";
 import { TuneCheck } from "../../tools/TuneCheck";
 import { Glyph } from "../Glyph";
-import { READY_KEYS, RoomTool } from "./shared";
+import { READY_KEYS, type RoomTool } from "./shared";
 
 function streak(store: Store): number {
   const days = new Set(store.sessions.map((s) => s.date));

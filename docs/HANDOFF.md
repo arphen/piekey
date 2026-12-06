@@ -30,26 +30,27 @@ full test suite):
 
 ## How it was verified
 
-- Typecheck, `make map-check`, `make cycles` and the full suite (54 files, 629 tests; 627 before
-  plus two new) in a Linux checkout. The Mac's `node_modules` hold macOS binaries, so Vitest ran
-  with a substitute esbuild and a rollup parser shim; Vite builds were not possible there.
-- Each commit checked on its own for typecheck, map, cycles and tests.
-- An esbuild development bundle of the final tree in headless Chromium: no console errors; the
-  virtual guitar's D♯5 → A5 moved Home → Curriculum through the real pitch detector; Free play
-  heard and engraved a five-note phrase.
+- Applied on macOS and verified natively with `make check` (typecheck, `make map-check`, AST-based
+  `make cycles`, `make lint-check`, 54 files / 630 tests), `make lint` (0 errors, 32 warnings) and
+  `npm run build:quiet`.
+- Production bundle confirmed to drop `virtualGuitar.ts` and preserve `sync/journal` registration.
+- Earlier headless-Chromium dev-bundle check verified no console errors, Home → Curriculum by
+  played navigation and a Free play phrase through the virtual guitar.
 
-**Not verified:** `npm run build` / `make check` on the Mac, the GitHub Pages build, anything with
-a real guitar, microphone, audio output or phone.
+**Not verified:** GitHub Pages live deployment, anything with a real guitar, microphone, audio
+output or phone.
 
 ## Follow-ups
 
-1. On the Mac: `make check && npm run build:quiet`.
-2. Install the linter once, then run it:
-   `npm install -D eslint eslint-plugin-react-hooks @typescript-eslint/parser && make lint`.
-   Work through its report with the triage below, add a `-- reason` to each suppression that
-   stays, then add `lint` to `check` in the Makefile.
-3. `npm uninstall @tonejs/midi`, and remove its folder under `notices/runtime/` and its entry in
-   `THIRD_PARTY_NOTICES.md`. Nothing imports it any more.
+1. ~~On the Mac: `make check && npm run build:quiet`.~~ **Done (2026-12-06).**
+2. ~~Install the linter and run `make lint`.~~ **Done (2026-12-06):** installed ESLint + hooks
+   plugin, fixed 5 conditional-hook errors (`EarView.tsx`, `coach/Running.tsx`) and 1 unused
+   disable (`useSession.ts`), and wired `make lint-check` (errors only) into `make check`.
+   Remaining: work through the 32 `exhaustive-deps` warnings and add `-- reason` to the 34
+   deliberate suppressions.
+3. ~~`npm uninstall @tonejs/midi` and clean up notices.~~ **Done (2026-12-06):** uninstalled
+   `@tonejs/midi` (+ transitive `array-flatten`, `midi-file`) and removed their entries from
+   `notices/runtime/`, `notices/inventory.json` and `THIRD_PARTY_NOTICES.md`.
 4. The `useSession.ts` split below.
 5. Two hook behaviours need the owner's decision (end of the triage).
 

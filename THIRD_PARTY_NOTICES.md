@@ -2,7 +2,7 @@
 
 Piekey includes the following third-party software and font data. Their original licenses and copyright notices remain in effect; the project’s AGPL-3.0-only license does not replace these terms. Keep this index and the linked full texts with redistributed builds and source.
 
-This inventory covers every one of the 21 runtime package entries in `package-lock.json`, their identified embedded attributions, Vite’s build-generated browser helpers, VexFlow font data, and the locally bundled Google Fonts. It is not an inventory of all development tools installed by npm.
+This inventory covers every one of the 18 runtime package entries in `package-lock.json`, their identified embedded attributions, Vite’s build-generated browser helpers, VexFlow font data, and the locally bundled Google Fonts. It is not an inventory of all development tools installed by npm.
 
 All npm license texts were copied unchanged from the exact versioned tarballs below after checking each archive against the lockfile integrity value. Embedded license comments are retained as excerpts with their original wording. Font and additional upstream license texts are copied unchanged from the pinned sources below. File hashes, archive member names, revisions and download URLs are recorded in [the machine-readable inventory](notices/inventory.json).
 
@@ -12,13 +12,10 @@ All npm license texts were copied unchanged from the exact versioned tarballs be
 | --- | --- | --- | --- | --- |
 | @babel/runtime | 7.29.10 | MIT | [LICENSE](notices/runtime/babel__runtime-7.29.10/LICENSE) · [SOURCE_NOTICES.txt](notices/runtime/babel__runtime-7.29.10/SOURCE_NOTICES.txt) | [npm tarball](https://registry.npmjs.org/@babel/runtime/-/runtime-7.29.10.tgz) |
 | @msgpack/msgpack | 2.8.0 | ISC | [LICENSE](notices/runtime/msgpack__msgpack-2.8.0/LICENSE) | [npm tarball](https://registry.npmjs.org/@msgpack/msgpack/-/msgpack-2.8.0.tgz) |
-| @tonejs/midi | 2.0.28 | MIT | [LICENSE.md](notices/runtime/tonejs__midi-2.0.28/LICENSE.md) | [npm tarball](https://registry.npmjs.org/@tonejs/midi/-/midi-2.0.28.tgz) |
-| array-flatten | 3.0.0 | MIT | [LICENSE](notices/runtime/array-flatten-3.0.0/LICENSE) | [npm tarball](https://registry.npmjs.org/array-flatten/-/array-flatten-3.0.0.tgz) |
 | automation-events | 7.1.19 | MIT | [LICENSE](notices/runtime/automation-events-7.1.19/LICENSE) | [npm tarball](https://registry.npmjs.org/automation-events/-/automation-events-7.1.19.tgz) |
 | eventemitter3 | 4.0.7 | MIT | [LICENSE](notices/runtime/eventemitter3-4.0.7/LICENSE) | [npm tarball](https://registry.npmjs.org/eventemitter3/-/eventemitter3-4.0.7.tgz) |
 | js-tokens | 4.0.0 | MIT | [LICENSE](notices/runtime/js-tokens-4.0.0/LICENSE) | [npm tarball](https://registry.npmjs.org/js-tokens/-/js-tokens-4.0.0.tgz) |
 | loose-envify | 1.4.0 | MIT | [LICENSE](notices/runtime/loose-envify-1.4.0/LICENSE) | [npm tarball](https://registry.npmjs.org/loose-envify/-/loose-envify-1.4.0.tgz) |
-| midi-file | 1.2.4 | MIT | [LICENSE.md](notices/runtime/midi-file-1.2.4/LICENSE.md) | [npm tarball](https://registry.npmjs.org/midi-file/-/midi-file-1.2.4.tgz) |
 | peerjs | 1.5.5 | MIT | [LICENSE](notices/runtime/peerjs-1.5.5/LICENSE) · [SOURCE_NOTICES.txt](notices/runtime/peerjs-1.5.5/SOURCE_NOTICES.txt) | [npm tarball](https://registry.npmjs.org/peerjs/-/peerjs-1.5.5.tgz) |
 | peerjs-js-binarypack | 2.1.0 | MIT | [LICENSE](notices/runtime/peerjs-js-binarypack-2.1.0/LICENSE) | [npm tarball](https://registry.npmjs.org/peerjs-js-binarypack/-/peerjs-js-binarypack-2.1.0.tgz) |
 | qrcode.react | 4.2.0 | ISC | [LICENSE](notices/runtime/qrcode.react-4.2.0/LICENSE) · [SOURCE_NOTICES.txt](notices/runtime/qrcode.react-4.2.0/SOURCE_NOTICES.txt) | [npm tarball](https://registry.npmjs.org/qrcode.react/-/qrcode.react-4.2.0.tgz) |

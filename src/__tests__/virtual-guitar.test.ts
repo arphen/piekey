@@ -33,4 +33,25 @@ describe("the virtual guitar", () => {
     expect(frames[2].rms).toBe(0);
     stop();
   });
+
+  it("cancels an in-flight sequence when released and ignores empty chords", async () => {
+    vi.useFakeTimers();
+    const guitar = createVirtualGuitar();
+    const frames: InputFrame[] = [];
+    const stop = guitar.api.subscribe((frame) => frames.push(frame));
+    guitar.control.play([], 100);
+    guitar.emit();
+    expect(frames[0].attacks).toHaveLength(0);
+    expect(frames[0].rms).toBe(0);
+
+    void guitar.control.sequence([[64, 200], [67, 200]]);
+    guitar.emit(performance.now() + 50);
+    expect(frames[1].rms).toBeGreaterThan(0.05);
+    guitar.control.release();
+    await vi.advanceTimersByTimeAsync(500);
+    guitar.emit(performance.now() + 50);
+    expect(frames[2].rms).toBe(0);
+    expect(frames[2].attacks).toHaveLength(0);
+    stop();
+  });
 });

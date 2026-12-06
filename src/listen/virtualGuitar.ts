@@ -72,15 +72,24 @@ export function createVirtualGuitar(opts: { size?: number; intervalMs?: number; 
   let voices: VirtualVoice[] = [];
   let attacks: Attack[] = [];
   let releaseTimer: number | null = null;
+  let seqTimer: number | null = null;
+  let seqResolve: (() => void) | null = null;
+  let seqGen = 0;
   const list = (midis: number | readonly number[]) => (typeof midis === "number" ? [midis] : [...midis]);
   const clearRelease = () => {
+    seqGen++;
     if (releaseTimer !== null) window.clearTimeout(releaseTimer);
     releaseTimer = null;
+    if (seqTimer !== null) window.clearTimeout(seqTimer);
+    seqTimer = null;
+    const done = seqResolve;
+    seqResolve = null;
+    done?.();
   };
   const sound = (midis: number | readonly number[]) => {
     const at = performance.now();
     voices = list(midis).map((midi) => ({ midi, startedAt: at }));
-    attacks.push({ at, strength: 40, rise: 8 });
+    if (voices.length) attacks.push({ at, strength: 40, rise: 8 });
   };
   const silence = () => { voices = []; };
 
@@ -121,12 +130,17 @@ export function createVirtualGuitar(opts: { size?: number; intervalMs?: number; 
     release() { clearRelease(); silence(); },
     async sequence(steps) {
       clearRelease();
+      const gen = seqGen;
       for (const [midis, ms] of steps) {
+        if (gen !== seqGen) return;
         if (midis === null) silence();
         else sound(midis);
-        await new Promise((resolve) => window.setTimeout(resolve, ms));
+        await new Promise<void>((resolve) => {
+          seqResolve = resolve;
+          seqTimer = window.setTimeout(() => { seqTimer = null; seqResolve = null; resolve(); }, ms);
+        });
       }
-      silence();
+      if (gen === seqGen) silence();
     },
   };
 
@@ -147,7 +161,8 @@ export function createVirtualGuitar(opts: { size?: number; intervalMs?: number; 
 
 /** The shared input, or the virtual guitar in its place when the dev server asks for one. */
 export function useVirtualGuitar(real: InputApi): InputApi {
-  const virtual = useMemo(() => (virtualGuitarRequested() ? createVirtualGuitar() : null), []);
+  // Inline import.meta.env.DEV so production builds statically drop createVirtualGuitar.
+  const virtual = useMemo(() => (import.meta.env.DEV && virtualGuitarRequested() ? createVirtualGuitar() : null), []);
   useEffect(() => virtual?.attach(), [virtual]);
   return virtual ? virtual.api : real;
 }

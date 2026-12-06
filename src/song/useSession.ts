@@ -1221,7 +1221,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       padChord([40 + mod((c.bass ?? c.root) - 40), low, low + c.fifth - third, low + (c.seventh ?? 12) - third]);
     }
     lastPad.current = sym;
-  }, [phase, card, inactive, paceIndex, follow.take]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [phase, card, inactive, paceIndex, follow.take]);
 
   // At their own pace there is no tempo, until the player has one: once the notes come evenly,
   // that tempo is known. It is not clicked back at them (a click that follows the player teaches

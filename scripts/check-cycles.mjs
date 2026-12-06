@@ -6,6 +6,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = join(ROOT, "src");
@@ -29,21 +30,40 @@ function resolveImport(from, spec) {
   return null;
 }
 
-// Static imports/re-exports, skipping `import type`, `export type` and clauses whose every
-// specifier is `type X`. Dynamic import() is a lazy edge and does not create an evaluation cycle.
-const STATEMENT = /^\s*(import|export)\s+(type\s+)?([\s\S]*?)\s*from\s*["']([^"']+)["']/gm;
+// Parse static imports/re-exports with the TypeScript AST so comments, strings and multi-line
+// declarations cannot confuse matching. Type-only imports/re-exports and dynamic import() are exempt.
+function runtimeSpecifiers(file, text) {
+  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, kind);
+  const specs = [];
+  for (const stmt of sf.statements) {
+    if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier)) {
+      const clause = stmt.importClause;
+      if (clause) {
+        if (clause.isTypeOnly) continue;
+        const bindings = clause.namedBindings;
+        if (!clause.name && bindings && ts.isNamedImports(bindings) && bindings.elements.length > 0 && bindings.elements.every((el) => el.isTypeOnly)) {
+          continue;
+        }
+      }
+      specs.push(stmt.moduleSpecifier.text);
+    } else if (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
+      if (stmt.isTypeOnly) continue;
+      const clause = stmt.exportClause;
+      if (clause && ts.isNamedExports(clause) && clause.elements.length > 0 && clause.elements.every((el) => el.isTypeOnly)) {
+        continue;
+      }
+      specs.push(stmt.moduleSpecifier.text);
+    }
+  }
+  return specs;
+}
+
 const edges = new Map();
 for (const file of files) {
   const text = readFileSync(file, "utf8");
   const targets = new Set();
-  for (const [, , typeOnly, clause, spec] of text.matchAll(STATEMENT)) {
-    if (typeOnly) continue;
-    const braces = clause.match(/^\{([\s\S]*)\}$/);
-    if (braces && braces[1].split(",").map((s) => s.trim()).filter(Boolean).every((s) => s.startsWith("type "))) continue;
-    const target = resolveImport(file, spec);
-    if (target) targets.add(target);
-  }
-  for (const [, spec] of text.matchAll(/^\s*import\s+["']([^"']+)["']/gm)) {
+  for (const spec of runtimeSpecifiers(file, text)) {
     const target = resolveImport(file, spec);
     if (target) targets.add(target);
   }

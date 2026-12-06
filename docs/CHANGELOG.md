@@ -6,6 +6,20 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Repository review fixes, cycle/hooks guards & SongCoach split (2026-12-06)
+
+- **Structure & dead code (`src/components/SongCoach.tsx`, `src/components/coach/*`, `src/components/ChordSymbol.tsx`, `src/tunes/arrangement.ts`, `src/storage.ts`, `src/sync/journal.ts`, `src/main.tsx`)**:
+  - Split `SongCoach.tsx` (~3,680 lines → ~1,200) by extracting `Ready`, `Running`, `stages`, `marks`, `Drawer`, and `shared` into `src/components/coach/`.
+  - Removed unreachable legacy modules (`LearnView`, `useCoach`, `LeadSheet` view, `HoverDemo`, `audio/demo.ts`, `audio/exportMidi.ts`) and uninstalled unused `@tonejs/midi` (+ transitive `array-flatten`, `midi-file`) along with their entries in `notices/` and `THIRD_PARTY_NOTICES.md`.
+  - Broke all runtime import cycles (`storage.ts` uses `setStorageChangeRecorder` registered by `sync/journal.ts`; `arrangementIdentity` moved to `tunes/arrangement.ts`) and added an AST-based `scripts/check-cycles.mjs` guard (`make cycles`) to `make check` and `.githooks/pre-commit`.
+- **Hooks lint & bug fixes (`eslint.config.js`, `src/components/EarView.tsx`, `src/components/coach/Running.tsx`, `src/song/useSession.ts`)**:
+  - Installed hooks-only ESLint (`eslint`, `eslint-plugin-react-hooks`, `@typescript-eslint/parser`) and wired `make lint-check` (errors only) into `make check`.
+  - Fixed 5 real conditional-hook (`react-hooks/rules-of-hooks`) violations in `EarView.tsx` (`IntervalArena`, `ChordArena`, `NameArena`) and `coach/Running.tsx`, plus removed 1 unused `eslint-disable-line` directive in `useSession.ts`.
+- **Virtual guitar, test kit & docs (`src/listen/virtualGuitar.ts`, `src/__tests__/kit/input.ts`, `src/__tests__/virtual-guitar.test.ts`, `docs/README.md`, `docs/CHANGELOG.md`, `docs/HANDOFF.md`, `docs/archive/`, `scripts/generate-repo-map.mjs`)**:
+  - Added dev-only `?virtual-guitar` (`window.__virtualGuitar`, stripped from production builds via `import.meta.env.DEV`) with cancellable `sequence()` playback, plus shared test input doubles in `src/__tests__/kit/input.ts`.
+  - Enforced per-folder navigation coverage in `scripts/generate-repo-map.mjs`, moved dated notes from `CURRENT_STATE.md` to `CHANGELOG.md`, added `docs/README.md`, and archived `PLAN.md`, `SOL_OPINION.md`, and `todo.md`.
+- **Verified:** `make check` (typecheck, map freshness, AST import cycles, hooks lint errors, 54 test files / 630 tests), `make lint` (0 errors, 32 exhaustive-deps warnings), and `npm run build:quiet` natively on macOS. **Runtime-unverified:** real guitar/mic/audio output and physical phone behavior.
+
 ## Studio CC0 sample playback & expressive feel (2026-12-06)
 
 - **Multi-sampled CC0 studio instrument bank (`public/audio/*.mp3`, `src/audio/spriteManifest.ts`, `src/audio/sampleBank.ts`, `src/audio/tone.ts`, `src/audio/voices.ts`)**:

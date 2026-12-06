@@ -227,6 +227,10 @@ function EarKeys({ held, listening }: { held: number | null; listening: boolean 
 
 function IntervalArena({ ear, onOpenMap }: { ear: EarTrainer; onOpenMap: () => void }) {
   const q = ear.q;
+  const topMix = useMemo(() => {
+    const entry = Object.entries(ear.intervalProgress.confusion).sort((a, b) => b[1] - a[1])[0];
+    return entry ? parseIntervalConfusion(entry[0]) : null;
+  }, [ear.intervalProgress.confusion]);
   if (q.kind !== "intervals") return null;
   const done = q.picked !== null;
   const ok = done && q.picked === q.interval;
@@ -235,10 +239,6 @@ function IntervalArena({ ear, onOpenMap }: { ear: EarTrainer; onOpenMap: () => v
   const recent = ear.intervalProgress.recent.slice(-INTERVAL_STAGE_WINDOW);
   const avg = recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : 0;
   const stageDone = ear.intervalProgress.stage >= INTERVAL_STAGES.length - 1;
-  const topMix = useMemo(() => {
-    const entry = Object.entries(ear.intervalProgress.confusion).sort((a, b) => b[1] - a[1])[0];
-    return entry ? parseIntervalConfusion(entry[0]) : null;
-  }, [ear.intervalProgress.confusion]);
 
   const firstLit = ear.cursor === 0 || ear.cursor === 2 || ear.cursor === 10 || ear.cursor === 12;
   const secondLit = ear.cursor === 1 || ear.cursor === 2 || ear.cursor === 11 || ear.cursor === 12;
@@ -432,6 +432,10 @@ function IntervalArena({ ear, onOpenMap }: { ear: EarTrainer; onOpenMap: () => v
 
 function ChordArena({ ear, onOpenMap }: { ear: EarTrainer; onOpenMap: () => void }) {
   const q = ear.q;
+  const revealed = q.kind === "chords" ? q.revealed : false;
+  const chordIds = q.kind === "chords" ? q.ids : null;
+  const match = useMemo(() => (revealed && chordIds ? matchFamous(chordIds) : null), [revealed, chordIds]);
+  const matchSongs = useMemo(() => (match ? songsFor(match.famous.id) : []), [match]);
   if (q.kind !== "chords") return null;
   const ready = q.answers.every((a) => a !== null);
   const scored = q.ids.filter((_, i) => !q.given[i]);
@@ -442,8 +446,6 @@ function ChordArena({ ear, onOpenMap }: { ear: EarTrainer; onOpenMap: () => void
   const recent = ear.progress.recent.slice(-STAGE_WINDOW);
   const avg = recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : 0;
   const stages = TRACKS[ear.track].stages;
-  const match = useMemo(() => (q.revealed ? matchFamous(q.ids) : null), [q.revealed, q.ids]);
-  const matchSongs = useMemo(() => (match ? songsFor(match.famous.id) : []), [match]);
 
   return (
     <div className="ear-arena">
@@ -605,10 +607,11 @@ function Pad({ ear, audition = false }: { ear: EarTrainer; audition?: boolean })
 
 function NameArena({ ear, onOpenMap }: { ear: EarTrainer; onOpenMap: () => void }) {
   const q = ear.q;
+  const answerId = q.kind === "names" ? q.answer.id : null;
+  const mySongs = useMemo(() => (answerId ? songsFor(answerId) : []), [answerId]);
   if (q.kind !== "names") return null;
   const done = q.picked !== null;
   const ok = q.picked === q.answer.id;
-  const mySongs = useMemo(() => songsFor(q.answer.id), [q.answer.id]);
 
   return (
     <div className="ear-arena">

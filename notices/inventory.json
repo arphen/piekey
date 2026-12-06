@@ -53,48 +53,6 @@
       ]
     },
     {
-      "name": "@tonejs/midi",
-      "version": "2.0.28",
-      "license": "MIT",
-      "tarball": "https://registry.npmjs.org/@tonejs/midi/-/midi-2.0.28.tgz",
-      "integrity": "sha512-RII6YpInPsOZ5t3Si/20QKpNqB1lZ2OCFJSOzJxz38YdY/3zqDr3uaml4JuCWkdixuPqP1/TBnXzhQ39csyoVg==",
-      "gitHead": "6f9f7057d0aa76e471a944a999a5c72004a40dd5",
-      "repository": {
-        "url": "git+https://github.com/Tonejs/Midi.git",
-        "type": "git"
-      },
-      "files": [
-        {
-          "file": "notices/runtime/tonejs__midi-2.0.28/LICENSE.md",
-          "sha256": "6debbf1ddd278dcf5d8e7b6c42c7a827cb944943401fc37ee017e172bbccbaea",
-          "source": "https://registry.npmjs.org/@tonejs/midi/-/midi-2.0.28.tgz",
-          "archiveMember": "package/LICENSE.md",
-          "kind": "verbatim-license"
-        }
-      ]
-    },
-    {
-      "name": "array-flatten",
-      "version": "3.0.0",
-      "license": "MIT",
-      "tarball": "https://registry.npmjs.org/array-flatten/-/array-flatten-3.0.0.tgz",
-      "integrity": "sha512-zPMVc3ZYlGLNk4mpK1NzP2wg0ml9t7fUgDsayR5Y5rSzxQilzR9FGu/EH2jQOcKSAeAfWeylyW8juy3OkWRvNA==",
-      "gitHead": "66299a02d2ce6a9b6998be333581a87affbb8631",
-      "repository": {
-        "url": "git://github.com/blakeembrey/array-flatten.git",
-        "type": "git"
-      },
-      "files": [
-        {
-          "file": "notices/runtime/array-flatten-3.0.0/LICENSE",
-          "sha256": "4eeb3271453a891df609e5a9f4ee79a68307f730c13417a3bfeffa604ac8cf25",
-          "source": "https://registry.npmjs.org/array-flatten/-/array-flatten-3.0.0.tgz",
-          "archiveMember": "package/LICENSE",
-          "kind": "verbatim-license"
-        }
-      ]
-    },
-    {
       "name": "automation-events",
       "version": "7.1.19",
       "license": "MIT",
@@ -174,27 +132,6 @@
           "sha256": "4eb7543b08d955a6d23fcc224601d43ff566e775be918805e26210d7f6eb4893",
           "source": "https://registry.npmjs.org/loose-envify/-/loose-envify-1.4.0.tgz",
           "archiveMember": "package/LICENSE",
-          "kind": "verbatim-license"
-        }
-      ]
-    },
-    {
-      "name": "midi-file",
-      "version": "1.2.4",
-      "license": "MIT",
-      "tarball": "https://registry.npmjs.org/midi-file/-/midi-file-1.2.4.tgz",
-      "integrity": "sha512-B5SnBC6i2bwJIXTY9MElIydJwAmnKx+r5eJ1jknTLetzLflEl0GWveuBB6ACrQpecSRkOB6fhTx1PwXk2BVxnA==",
-      "gitHead": "f97a02956bdf09b2b72b9f900a82393973681f02",
-      "repository": {
-        "url": "git+https://github.com/carter-thaxton/midi-file.git",
-        "type": "git"
-      },
-      "files": [
-        {
-          "file": "notices/runtime/midi-file-1.2.4/LICENSE.md",
-          "sha256": "fd9d36e800b506237769b003ca988319db06f585a9ebe27eb739a34f1be30d5f",
-          "source": "https://registry.npmjs.org/midi-file/-/midi-file-1.2.4.tgz",
-          "archiveMember": "package/LICENSE.md",
           "kind": "verbatim-license"
         }
       ]
