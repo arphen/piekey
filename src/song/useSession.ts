@@ -34,7 +34,7 @@ import { isShared, tuneOf } from "./ids";
 import type { SessionSnapshot } from "./resume";
 import { familyBest, familyStartBpm } from "./technique";
 import { barsHeard, createBreakdown, passageCeiling, updateBars, weakBars, type BarBook } from "./bars";
-import { afterPause, enoughBpm, keepAtIt, startPush, startVisit, stay, visitPass, type VisitConfig, type VisitState } from "./visit";
+import { afterPause, effectivePass, enoughBpm, manualTempo, startVisit, stay, visitPass, type VisitConfig, type VisitState } from "./visit";
 
 // Runs a practice session without touching the computer. Each card goes
 //   intro → (listen) → (at your own pace) → in time with the band → result
@@ -128,7 +128,7 @@ export interface PassEntry {
 }
 
 /** What the contextual key does right now, if anything. */
-export type ActKind = "push" | "stay" | "keep";
+export type ActKind = "stay";
 
 export interface Outcome {
   id: string;
@@ -226,8 +226,6 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   const [settling, setSettling] = useState(false); // true briefly after a forgiven Pass 1 settle-in
   const [loopLocked, setLoopLocked] = useState(false); // adaptive loop tightens to continuous once a pass lands cleanly
   const [tempoLift, setTempoLift] = useState<{ from: number; to: number; key: number } | null>(null);
-  const [suggestion, setSuggestion] = useState<{ reason: "stall" | "fatigue"; bpm: number } | null>(null); // moving on, suggested, never forced
-  const [pushOffer, setPushOffer] = useState(false); // stable: a push above tempo is there to take
   const [pushing, setPushing] = useState<{ from: number; to: number } | null>(null);
   const [wrapUp, setWrapUp] = useState(false); // a new phrase has had enough for today: it ends after this pass unless the player stays
   const [learning, setLearning] = useState(false); // a first visit to a phrase
@@ -724,8 +722,6 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     setBankedBpm(null);
     setFreeRide(false);
     setSuggestedSpot(null);
-    setSuggestion(null);
-    setPushOffer(false);
     setPushing(null);
     setWrapUp(false);
     setHandTempo(false);
@@ -776,6 +772,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       top: drill ? maxTempo : Math.min(maxTempo, Math.max(ceiling, even(card.goalBpm * OPEN_TOP))),
       canPace: !card.run && card.kind !== "improv",
       drill,
+      targetAccuracy: storeRef.current.settings.targetAccuracy,
     };
     visitCfg.current = cfg;
     visit.current = startVisit(cfg, performance.now());
@@ -880,8 +877,6 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       setBankedBpm(null);
       setFreeRide(false);
       setSuggestedSpot(null);
-      setSuggestion(null);
-      setPushOffer(false);
       setPushing(null);
       setWrapUp(false);
       setLog((l) => [...l, o]);
@@ -940,15 +935,14 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   const startBandSpot = useCallback((sp: Spot) => {
     const at = bpm;
     unit.current = { bpm: at, visit: visit.current, cfg: visitCfg.current };
-    const cfg: VisitConfig = { learning: false, climbs: true, ceiling: at, enough: null, floor: minTempo, top: at, canPace: true, drill: false };
+    const cfg: VisitConfig = { learning: false, climbs: true, ceiling: at, enough: null, floor: minTempo, top: at, canPace: true, drill: false, targetAccuracy: storeRef.current.settings.targetAccuracy };
     visitCfg.current = cfg;
     visit.current = { ...startVisit(cfg, performance.now()), graceUntil: 1 };
     holds.current = 0;
     returnTo.current = null;
     spotFrom.current = "time";
     setSuggestedSpot(null);
-    setSuggestion(null);
-    setPushOffer(false);
+    setPushing(null);
     setSpot({ ...sp, band: true, key: cardKey });
     setSpotted((n) => n + 1);
     setTakes({ clean: 0, unclean: 0 });
@@ -1372,14 +1366,16 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       trusted: isTimingTrusted(input.timingSource),
     });
     const onTime = (card.view === "chords" && card.kind !== "comping") || card.kind === "improv" || timing.steeringPass;
+    const targetAccuracy = storeRef.current.settings.targetAccuracy;
+    const passThreshold = effectivePass(card.pass, targetAccuracy);
     const pushPass = pushing !== null;
     if (ending) {
       if (bankedRef.current) {
-        const b = !pushPass && score >= card.pass && onTime && assessedBpm.current >= bankedRef.current.bpm
+        const b = !pushPass && score >= passThreshold && onTime && assessedBpm.current >= bankedRef.current.bpm
           ? { bpm: assessedBpm.current, share: score, conditions: assessment.current! }
           : bankedRef.current;
         conclude("clean", b.share, undefined, { bpm: b.bpm, conditions: b.conditions });
-      } else if (score >= card.pass && onTime && !pushPass) conclude("ok", score);
+      } else if (score >= passThreshold && onTime && !pushPass) conclude("ok", score);
       else finish();
       return;
     }
@@ -1393,8 +1389,8 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     }
 
     const step = visitPass(visitCfg.current, visit.current, {
-      share: score, pass: card.pass, onTime, timingMeasured: timing.measured,
-      bpm: assessedBpm.current, pending: bpm, now: performance.now(),
+      share: score, pass: passThreshold, onTime, timingMeasured: timing.measured,
+      bpm: assessedBpm.current, pending: bpm, now: performance.now(), targetAccuracy,
     });
     visit.current = step.state;
     // noodling: the player isn't attempting it yet; it is not scored at all
@@ -1410,7 +1406,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       }
     }
 
-    // a push above tempo: mistakes count for nothing, and its passes never set a best
+    // An organic stretch above the clean groove: mistakes never penalize; returns smoothly unless conquered cleanly
     if (step.push) {
       setPassLog((prev) => [...prev, { share: score, push: true, reason: "push", bpm: assessedBpm.current }]);
       if (step.action.kind === "tempo") {
@@ -1421,6 +1417,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       }
       return;
     }
+    if (pushing !== null && step.state.push === null) setPushing(null);
 
     // orientation: the first passes of a visit (and after a pause) count for nothing unless clean
     if (step.action.kind === "settle") {
@@ -1454,7 +1451,6 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       setPassLog((prev) => [...prev, { share: score, clean: true, reason: "clean", bpm: assessedBpm.current }]);
       setLoopLocked(true);
       setSuggestedSpot(null);
-      setSuggestion(null);
       setDecay(0);
       // Memory cards step cleanly through page → landmarks → hidden and finish when hidden lands.
       if (memoryExercise && !spot) {
@@ -1479,14 +1475,12 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
         }
         // the day's target reached: the room shifts, but nothing stops
         if (visitCfg.current.climbs && assessedBpm.current >= target) setFreeRide(true);
-        if (step.offerPush) setPushOffer(true);
       }
     } else {
-      const timingOnly = score >= card.pass && !onTime;
+      const timingOnly = score >= passThreshold && !onTime;
       setPassLog((prev) => [...prev, { share: score, clean: false, reason: timingOnly ? "timing" : "notes", bpm: assessedBpm.current }]);
       setDecay((d) => (timingOnly ? Math.max(d, 0.28) : step.quality === "minor" ? Math.max(0.12, d * 0.8) : Math.min(0.85, Math.max(0.36, d + 0.20))));
       setMissSerial((n) => n + 1);
-      if (step.quality !== "minor") setPushOffer(false);
       if (sp) setSuggestedSpot(sp); // a quiet offer; the groove stays alive
     }
 
@@ -1495,8 +1489,14 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       setHandTempo(false);
       setBpm(action.to);
       setTempoLift({ from: assessedBpm.current, to: action.to, key: Date.now() });
-      if (action.why === "down") setSlowed((n) => n + 1);
-      else lift();
+      if (action.why === "push") {
+        setPushing({ from: assessedBpm.current, to: action.to });
+        lift();
+      } else if (action.why === "down") {
+        setSlowed((n) => n + 1);
+      } else {
+        lift();
+      }
     } else if (action.kind === "pace") {
       // mostly wrong notes: the band steps back until the notes are there again; the card comes
       // round once more later in the session
@@ -1507,14 +1507,11 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       setTakes({ clean: 0, unclean: 0 });
       setLastTake(null);
       setBacked((n) => n + 1);
-      setPushOffer(false);
+      setPushing(null);
       clock.current.event = performance.now();
       setPhase("pace");
     } else if (action.kind === "enough") {
       setWrapUp(true);
-      setPushOffer(false);
-    } else if (action.kind === "suggest") {
-      setSuggestion({ reason: action.reason, bpm: action.bpm });
     }
   }, [playback.lastPass]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1711,13 +1708,13 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
         const b = bankedRef.current;
         conclude("clean", b.share, undefined, { bpm: b.bpm, conditions: b.conditions });
       } else if (!selfGuided && passes.length >= 2) {
-        parking.current = suggestion !== null;
+        parking.current = false;
         conclude("ok", Math.max(...passes));
       } else conclude("skip");
     }
     else if (pos + 1 < queue.length) setPos(pos + 1);
     else finish();
-  }, [card, phase, nextPhase, stop, conclude, pos, queue.length, finish, enterTime, spot, endSpot, selfGuided, passes, suggestion]);
+  }, [card, phase, nextPhase, stop, conclude, pos, queue.length, finish, enterTime, spot, endSpot, selfGuided, passes]);
 
   /** Step back to the previous exercise in this session. */
   const prev = useCallback(() => {
@@ -1747,7 +1744,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       // leaving a visit that was really played: it stays in its box and, after a long fight, it is
       // set aside to come back a few exercises later. Nothing is a failure.
       if (!selfGuided && phase === "time" && passes.length >= 2) {
-        parking.current = suggestion !== null;
+        parking.current = false;
         conclude("ok", Math.max(...passes));
         return;
       }
@@ -1762,7 +1759,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     }
     else if (pos + 1 < queue.length) setPos(pos + 1);
     else finish();
-  }, [card, phase, conclude, pos, queue.length, finish, selfGuided, bpm, options.arrangementFingerprint, options.arrangementFingerprints, tuneIds, guideMelody, nudge, follow.take, mix.shadow, passes, suggestion]);
+  }, [card, phase, conclude, pos, queue.length, finish, selfGuided, bpm, options.arrangementFingerprint, options.arrangementFingerprints, tuneIds, guideMelody, nudge, follow.take, mix.shadow, passes]);
 
   /**
    * Explicitly accept this piece as done and exclude it from future sessions/scoring.
@@ -1904,8 +1901,6 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     setBankedBpm(null);
     setFreeRide(false);
     setSuggestedSpot(null);
-    setSuggestion(null);
-    setPushOffer(false);
     setPushing(null);
     setWrapUp(false);
     setDecay(0);
@@ -1919,27 +1914,16 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     setPhase("intro");
   }, [card, stop, restartFollow, restartChords, restartSearch]);
 
-  /** By hand: the tempo moves at once (the band doesn't stop), and so does where this visit is heading. */
+  /** By hand: the tempo moves at once (the band doesn't stop), and lowering it anchors the visit ceiling there. */
   const tempo = useCallback((delta: number) => {
     const next = Math.min(maxTempo, Math.max(minTempo, bpm + delta));
     if (phase === "time" && next !== bpm) manualTempoChanged.current = true;
+    visit.current = manualTempo(visit.current, next, delta);
+    setPushing(null);
     setHandTempo(true);
     setBpm(next);
-    setTarget((t) => Math.min(maxTempo, Math.max(minTempo, t + delta)));
+    setTarget(visit.current.ceiling);
   }, [minTempo, maxTempo, bpm, phase]);
-
-  /** A push about 10% above the stable tempo for about 30 seconds; then back to exactly here. */
-  const push = useCallback(() => {
-    if (phase !== "time" || pushing || selfGuided) return;
-    const started = startPush(visitCfg.current, visit.current, bpm, performance.now());
-    visit.current = started.state;
-    setPushOffer(false);
-    setSuggestion(null);
-    setPushing({ from: bpm, to: started.to });
-    setHandTempo(false);
-    setBpm(started.to);
-    setTempoLift({ from: bpm, to: started.to, key: Date.now() });
-  }, [phase, pushing, selfGuided, bpm]);
 
   /** Stay on a new phrase past "enough for today": it becomes open-ended. */
   const stayOn = useCallback(() => {
@@ -1949,19 +1933,11 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     setWrapUp(false);
   }, [wrapUp]);
 
-  /** Keep at a long fight: no suggestion for a while. */
-  const keepAt = useCallback(() => {
-    visit.current = keepAtIt(visit.current);
-    setSuggestion(null);
-  }, []);
-
   // the contextual key: one action at a time, never the dedicated Next
-  const actKind: ActKind | null = phase !== "time" || selfGuided ? null : wrapUp ? "stay" : pushOffer && !pushing ? "push" : suggestion ? "keep" : null;
+  const actKind: ActKind | null = phase !== "time" || selfGuided ? null : wrapUp ? "stay" : null;
   const act = useCallback(() => {
     if (actKind === "stay") stayOn();
-    else if (actKind === "push") push();
-    else if (actKind === "keep") keepAt();
-  }, [actKind, stayOn, push, keepAt]);
+  }, [actKind, stayOn]);
 
   useEffect(() => () => hush(), []);
 
@@ -2057,14 +2033,10 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     tempoAhead: phase === "time" && heardBpm !== null && heardBpm !== bpm && !handTempo ? bpm : null,
     learning,
     wrapUp,
-    suggestion,
-    pushOffer,
     pushing,
     actKind,
     act,
-    push,
     stayOn,
-    keepAt,
     breathing: playback.breathing,
     reentry: playback.reentry,
     slowed,

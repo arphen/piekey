@@ -10,7 +10,7 @@ import { analyze, makeScale, parseChord } from "../song/harmony";
 import { applyResult, planSession, type Store } from "../song/leitner";
 import { seeded } from "../song/rand";
 import { isolateRhythm, rhythmSheet } from "../song/rhythm";
-import { entrySubdivision, phraseGrid } from "../tunes/usePlayback";
+import { entrySubdivision, phraseGrid, slowFillGain } from "../tunes/usePlayback";
 import { parsePassageId, passageId, passageLabel, passageOccurrences, passageTimeline } from "../tunes/passage";
 
 const note = (midi: number, startBeat: number): ReadingNote => ({
@@ -200,6 +200,12 @@ describe("the card box", () => {
     expect(phraseGrid([{ t: 4, dur: 1 }, { t: 5, dur: 0.5 }, { t: 5.5, dur: 0.5 }], 4)).toBe(2);
     expect(phraseGrid([{ t: 0, dur: 1 / 3 }, { t: 1 / 3, dur: 1 / 3 }, { t: 2 / 3, dur: 1 / 3 }], 0)).toBe(3);
     expect(phraseGrid([{ t: 8, dur: 0.75 }, { t: 8.75, dur: 0.25 }], 8)).toBe(4);
+    expect(slowFillGain(60, false)).toBe(1);
+    expect(slowFillGain(72, false)).toBeCloseTo(0.5, 4);
+    expect(slowFillGain(84, false)).toBe(0);
+    expect(slowFillGain(72, true)).toBe(1);
+    expect(slowFillGain(88, true)).toBeCloseTo(0.5, 4);
+    expect(slowFillGain(104, true)).toBe(0);
   });
 });
 
@@ -343,6 +349,27 @@ describe("phrase-aware melody chunking & 3-stage anchored song curriculum", () =
     // a part with only a couple of notes gets no section card of its own
     const sparse: LeadSheet = { ...base, id: "sparse", barNumbers: ["1", "2"], bars: [makeBar(0, [{ ...note(60, 0), duration: "w", durationBeats: 4 }], "A"), makeBar(1, [{ ...note(62, 4), duration: "w", durationBeats: 4 }])] };
     expect(buildPlan(sparse, buildTimeline(sparse)).some((s) => s.kind === "section")).toBe(false);
+
+    // a single-chunk 3-bar section gets one Learn card — never duplicate section-in-time & memory cards of the same 3 bars
+    const shortA: LeadSheet = {
+      ...base,
+      id: "short-a",
+      barNumbers: ["1", "2", "3", "4", "5", "6", "7"],
+      bars: [
+        qBar(0, 60, "A"), qBar(1, 62), qBar(2, 64),
+        qBar(3, 65, "B"), qBar(4, 67), qBar(5, 69), qBar(6, 71),
+      ],
+    };
+    const shortPlan = buildPlan(shortA, buildTimeline(shortA));
+    expect(shortPlan.filter((s) => s.section === "A").map((s) => [s.kind, s.from, s.to])).toEqual([["new", 0, 2]]);
+    // a multi-chunk section still earns its section-in-time and memory cards
+    expect(shortPlan.filter((s) => s.section === "B").map((s) => [s.kind, s.from, s.to])).toEqual([
+      ["new", 3, 4],
+      ["new", 5, 6],
+      ["join", 3, 6],
+      ["section", 3, 6],
+      ["memory", 3, 6],
+    ]);
   });
 
   it("anchors Stage 2 harmony & ear cards to section melodies and unlocks Stage 3 improv proposals", () => {

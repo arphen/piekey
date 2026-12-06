@@ -1024,15 +1024,13 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
       ? "idle"
       : session.pushing
         ? "push"
-        : session.suggestion
-          ? "long-fight"
-          : session.freeRide || session.wrapUp
-            ? "cleared"
-            : session.settling || session.phase === "pace"
-              ? "settling"
-              : session.slowed || session.backed || session.decay >= 0.35
-                ? "struggling"
-                : "climbing";
+        : session.freeRide || session.wrapUp
+          ? "cleared"
+          : session.settling || session.phase === "pace"
+            ? "settling"
+            : session.slowed || session.backed || session.decay >= 0.35
+              ? "struggling"
+              : "climbing";
   const roomIntensity = inExercise
     ? computeRoomIntensity({ bpm: session.bpm, bestBpm: session.priorBest, targetBpm: session.target, flow: session.flow, stage: roomStage })
     : 0;

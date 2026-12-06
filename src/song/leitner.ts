@@ -42,6 +42,7 @@ export interface Settings {
   length?: "short" | "normal" | "long"; // how long a session is planned for
   loop?: LoopMode; // how looped exercises wrap back to bar 1
   gapClick?: boolean; // opt-in band dropouts on scale/technique drills to test internal time (off by default)
+  targetAccuracy?: number; // 0.75..0.98 (default 0.90): clean accuracy target that steers tempo climb & ease-down
 }
 
 /** One time through an exercise, for the numbers over time. */

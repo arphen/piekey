@@ -707,13 +707,14 @@
 }
 
 .ss-run .ss-foot {
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px 16px;
   min-height: 52px;
 }
 
 .ss-run .ss-trail {
+  justify-self: center;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -882,7 +883,7 @@
   font: 400 13px/1.4 var(--font-ui);
 }
 
-@media (max-width: 1020px) {
+@media (max-width: 1220px) {
   .ss-run .ss-foot {
     grid-template-columns: 1fr auto;
     gap: 8px 14px;
@@ -1596,6 +1597,55 @@
 .ss-tune-skip:hover { opacity: 1; }
 
 /* The contextual key (stay on it · push · keep at it): never the dedicated Next. */
+.ss-coach-row {
+  max-width: 100%;
+  padding: 0 12px;
+  box-sizing: border-box;
+}
+.ss-coach .ss-say { text-align: center; }
+
+.ss-acc-control {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 6px;
+}
+.ss-acc-readout {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.ss-acc-readout b { color: var(--ink); font-weight: 600; }
+.ss-acc-readout em { font-style: normal; font-size: 11px; color: var(--ink-faint); }
+.ss-acc-slider {
+  width: 100%;
+  accent-color: var(--fam, #5fd0a8);
+  cursor: pointer;
+}
+.ss-acc-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.ss-acc-presets button {
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-faint);
+  font: 500 10.5px/1.2 var(--font-mono);
+  cursor: pointer;
+  transition: border-color 0.2s, color 0.2s, background 0.2s;
+}
+.ss-acc-presets button:hover { color: var(--ink); border-color: color-mix(in srgb, var(--fam) 38%, transparent); }
+.ss-acc-presets button.is-on {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--fam) 55%, transparent);
+  background: color-mix(in srgb, var(--fam) 16%, transparent);
+}
+
 .ss .ss-trail-act button {
   border-color: color-mix(in srgb, var(--good) 38%, transparent);
   color: var(--good);

@@ -6,6 +6,7 @@ import { type Deck } from "../../song/deck";
 import { pretty } from "../../song/harmony";
 import { boxCounts, isExcluded, type LoopMode } from "../../song/leitner";
 import { type SessionApi } from "../../song/useSession";
+import { clampTargetAccuracy, MAX_TARGET_ACCURACY, MIN_TARGET_ACCURACY } from "../../song/visit";
 import { Ear } from "../Ear";
 import { ToneTag } from "../GuitarPad";
 import { type LabelMode } from "../Fretboard";
@@ -91,6 +92,8 @@ export function Drawer({
 }) {
   const byId = useMemo(() => new Map(deck.cards.map((c) => [c.id, c])), [deck]);
   const { settings, updateSettings, store } = s;
+  const targetAcc = clampTargetAccuracy(settings.targetAccuracy);
+  const accMode = targetAcc >= 0.94 ? "precision" : targetAcc <= 0.85 ? "stretch" : "balanced";
   const room = useRoomRender();
   const navSilence = useNavSilence();
   const live = s.running && !s.finished;
@@ -213,6 +216,36 @@ export function Drawer({
 
         <section>
           <h3>Session</h3>
+          <div className="ss-acc-control">
+            <div className="ss-row">
+              <span title="Accuracy floor that governs tempo climbs, hold confirmation, and easing back">Target accuracy</span>
+              <span className="ss-acc-readout">
+                <b>{Math.round(targetAcc * 100)}%</b>
+                <em>{accMode}</em>
+              </span>
+            </div>
+            <input
+              type="range"
+              className="ss-acc-slider"
+              aria-label="Target accuracy"
+              min={Math.round(MIN_TARGET_ACCURACY * 100)}
+              max={Math.round(MAX_TARGET_ACCURACY * 100)}
+              step={1}
+              value={Math.round(targetAcc * 100)}
+              onChange={(e) => updateSettings({ targetAccuracy: Number(e.target.value) / 100 })}
+            />
+            <div className="ss-acc-presets" role="group" aria-label="Target accuracy presets">
+              {[
+                { v: 0.82, label: "82% stretch" },
+                { v: 0.9, label: "90% balanced" },
+                { v: 0.95, label: "95% precision" },
+              ].map((p) => (
+                <button key={p.v} type="button" className={Math.abs(targetAcc - p.v) < 0.005 ? "is-on" : ""} onClick={() => updateSettings({ targetAccuracy: p.v })}>
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <Seg label="New exercises a day" value={settings.newPerSession} options={[2, 3, 4, 6].map((n) => ({ value: n, label: String(n) }))} onChange={(n) => updateSettings({ newPerSession: n })} />
           <Seg
             label="Position"

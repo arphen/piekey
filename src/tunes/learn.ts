@@ -125,8 +125,14 @@ export function buildPlan(sheet: LeadSheet, tl: Timeline): Step[] {
     const section = sectionOf(chunks[i].from);
     const group: typeof chunks = [];
     while (i < chunks.length && sectionOf(chunks[i].from) === section) group.push(chunks[i++]);
+    const from = Math.min(...group.map((c) => c.from));
+    const to = Math.max(...group.map((c) => c.to));
+    const sectionNotes = tl.targets.filter((x) => x.slot >= from && x.slot <= to).length;
+    const anyNew = group.some((c) => !learned.has(signature(c)));
+    // A single-chunk section is already covered in full by its chunk card (avoid 3 identical cards
+    // of the same bars); only multi-chunk sections earn dedicated section-in-time and memory cards.
+    const hasSection = group.length > 1 && (anyNew || marked) && sectionNotes >= MIN_SECTION_NOTES;
     let prevNew: (typeof chunks)[number] | null = null;
-    let anyNew = false;
     for (const c of group) {
       const sig = signature(c);
       const same = learned.get(sig);
@@ -136,18 +142,12 @@ export function buildPlan(sheet: LeadSheet, tl: Timeline): Step[] {
         continue;
       }
       learned.set(sig, span(c.from, c.to));
-      anyNew = true;
       steps.push({ kind: "new", ...c, section, title: `Learn ${span(c.from, c.to)}`, detail: "New: heard once, then slow in time with the band; your own pace when it is needed.", listen: true, read: false, pass: PASS.new });
       if (prevNew && prevNew.to + 1 === c.from)
         steps.push({ kind: "join", from: prevNew.from, to: c.to, section, title: `Join ${span(prevNew.from, c.to)}`, detail: "The last two chunks back to back, so the seam holds.", listen: false, read: false, pass: PASS.join });
       prevNew = c;
     }
-    const from = Math.min(...group.map((c) => c.from));
-    const to = Math.max(...group.map((c) => c.to));
-    // a found part that only repeats music already learned is reviewed chunk by chunk, not again
-    // whole; a section with very few notes gets no card of its own (its units cover it)
-    const sectionNotes = tl.targets.filter((x) => x.slot >= from && x.slot <= to).length;
-    if ((anyNew || (marked && group.length > 1)) && sectionNotes >= MIN_SECTION_NOTES) {
+    if (hasSection) {
       steps.push({ kind: "section", from, to, section, title: `${section} in time`, detail: `The whole of ${section}, repeats and endings included.`, listen: true, read: false, pass: PASS.section });
       if (anyNew)
         steps.push({ kind: "memory", from, to, section, title: `${section} from memory`, detail: "Page, bar-start landmarks, then hidden notes. Chords remain; the page can return at any time.", listen: false, read: false, pass: PASS.memory });

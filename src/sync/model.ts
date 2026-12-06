@@ -156,7 +156,8 @@ function validSettings(value: unknown): boolean {
     && [value.guide, value.voice, value.shuffle, value.mix, value.gapClick].every((flag) => optional(flag, (entry) => typeof entry === "boolean"))
     && optional(value.window, (fret) => fret === null || count(fret))
     && optional(value.length, (length) => typeof length === "string" && ["short", "normal", "long"].includes(length))
-    && optional(value.loop, (mode) => typeof mode === "string" && ["adaptive", "turnaround", "continuous"].includes(mode));
+    && optional(value.loop, (mode) => typeof mode === "string" && ["adaptive", "turnaround", "continuous"].includes(mode))
+    && optional(value.targetAccuracy, (n) => finite(n) && n >= 0.75 && n <= 0.98);
 }
 
 function validGoal(value: unknown, tuneId: string, id: string): boolean {

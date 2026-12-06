@@ -7,6 +7,7 @@ import { fitTiming, timingTolerance } from "../../tunes/scoring";
 import { localId } from "../../song/ids";
 import { ROLE_LABEL, type Role, type SessionPlan } from "../../song/planner";
 import { type ActKind, type Outcome, type SessionApi } from "../../song/useSession";
+import { effectivePass } from "../../song/visit";
 import { Ear } from "../Ear";
 import { NoteTag, noteName as keyName, SummonVisual } from "../GuitarPad";
 import { type LabelMode } from "../Fretboard";
@@ -36,9 +37,9 @@ function barsOf(card: Card, sheet: LeadSheet): string {
  * stays silent while the player plays: what there is to do is on the page already.
  */
 /** The contextual key's action, named as what it does. */
-const ACT_LABEL: Record<ActKind, string> = { push: "Push +10%", stay: "Stay on it", keep: "Keep at it" };
+const ACT_LABEL: Record<ActKind, string> = { stay: "Stay on it" };
 
-function coachLine(card: Card, s: SessionApi, last: number | undefined): { text: string; tone?: "good" | "soft" | "drift" | "decay" } {
+function coachLine(card: Card, s: SessionApi, last: number | undefined, passBar: number): { text: string; tone?: "good" | "soft" | "drift" | "decay" } {
   if (s.paused) return { text: "" };
   if (s.ending) return { text: "Finishing after this pass" };
   if (s.selfGuided) return { text: "Self-guided · no mic score" };
@@ -48,10 +49,8 @@ function coachLine(card: Card, s: SessionApi, last: number | undefined): { text:
   }
   if (s.phase === "time") {
     if (s.waiting) return { text: "The band comes back in on a note." };
-    if (s.pushing) return { text: `Push ♩${s.pushing.to} · 30 s · nothing counts`, tone: "good" };
-    if (s.wrapUp) return { text: `Holding at ♩${s.bankedBpm ?? s.bpm} · enough for today after this pass`, tone: "good" };
-    if (s.suggestion) return { text: s.suggestion.reason === "stall" ? `Steady at ♩${s.suggestion.bpm} today. Move on?` : `Passes are slipping · ♩${s.suggestion.bpm} today. Move on?`, tone: "soft" };
-    if (s.pushOffer) return { text: `Stable at ♩${s.bpm} · push +10% for 30 s?`, tone: "good" };
+    if (s.pushing) return { text: `Stretch ♩${s.pushing.to}`, tone: "good" };
+    if (s.wrapUp) return { text: `♩${s.bankedBpm ?? s.bpm} · enough for today`, tone: "good" };
     if (s.settling) return { text: "Settling in", tone: "soft" };
     if (s.freeRide && s.bankedBpm) return { text: `Banked ♩${s.bankedBpm} · ♩${s.bpm}`, tone: "good" };
     if (s.playback.counting) return { text: "" };
@@ -63,7 +62,7 @@ function coachLine(card: Card, s: SessionApi, last: number | undefined): { text:
       if (!latest.settle) return { text: `${pct}%`, tone: "decay" };
     }
     if (last === undefined) return { text: "" };
-    return { text: `${Math.round(last * 100)}%`, tone: last >= card.pass ? "good" : "decay" };
+    return { text: `${Math.round(last * 100)}%`, tone: last >= passBar ? "good" : "decay" };
   }
   return { text: "" };
 }
@@ -161,7 +160,8 @@ export function Running({
     return map;
   }, [s.log]);
   if (!card) return null;
-  const say = coachLine(card, s, s.passes[s.passes.length - 1]);
+  const passBar = effectivePass(card.pass, s.settings?.targetAccuracy);
+  const say = coachLine(card, s, s.passes[s.passes.length - 1], passBar);
   const aidLevel = s.phase === "time" ? s.shadow?.level() ?? 0 : 0;
 
   // the three ways to work on it: each one a note away
@@ -286,13 +286,6 @@ export function Running({
           </div>
         ) : null}
 
-        {s.suggestion && s.pos + 1 < s.queue.length && s.phase === "time" ? (
-          <p className="ss-next-preview" aria-live="polite">
-            <span>Next</span>
-            <b>{byId.get(s.queue[s.pos + 1])?.title ?? ""}</b>
-          </p>
-        ) : null}
-
         {s.memoryStage ? (
           <div className="ss-memory-aid">
             <span aria-live="polite">{s.memoryReview ? "Memory review" : "Memory"} · {s.memoryStage === "page" ? "page shown" : s.memoryStage === "landmarks" ? "landmarks" : "hidden"}</span>
@@ -404,7 +397,7 @@ export function Running({
                     {s.passLog.slice(-8).map((entry, i) => (
                       <i key={i} className={entry.settle ? "is-settle" : entry.clean ? "is-in" : entry.reason === "timing" ? "is-timing" : "is-miss"} style={{ height: `${Math.max(12, entry.share * 100)}%` }} />
                     ))}
-                    <em style={{ bottom: `${card.pass * 100}%` }} />
+                    <em style={{ bottom: `${passBar * 100}%` }} />
                   </span>
                 ) : null}
                 {s.phase === "time" && s.playback.lastPass ? <TimingStrip at={s.playback.lastPass.at} first={card.first} last={card.last} beatMs={60000 / s.bpm} /> : null}

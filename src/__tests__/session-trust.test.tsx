@@ -12,7 +12,7 @@ import { STARTER_ENTRY } from "../tunes/starter";
 import type { PassScore } from "../tunes/usePlayback";
 import { loadStore, today } from "../song/leitner";
 import * as followerHook from "../follow/useFollower";
-import { gapStep, stepDown } from "../song/visit";
+import { GAP_CLEAN, gapStep, stepDown } from "../song/visit";
 
 const playback = vi.hoisted(() => ({
   playing: false, counting: 0, breathing: false, beat: null, activeTarget: -1, activeSlot: -1,
@@ -302,7 +302,7 @@ describe("session assessment trust", () => {
     expect(session.store.history ?? []).toHaveLength(0);
     await pass(card, { bpm: before + 4, tempoStable: true });
     expect(session.bankedBpm).toBe(before + 4);
-    expect(session.bpm).toBe(gapStep(before + 4, card.goalBpm, 0.4, 240)); // closes part of the gap instead of kicking the player out
+    expect(session.bpm).toBe(gapStep(before + 4, card.goalBpm, GAP_CLEAN, 240)); // closes part of the gap instead of kicking the player out
     await act(async () => session.next());
     expect(session.outcome).toMatchObject({ result: "clean", bpm: before + 4 });
     expect(session.store.cards[card.id].bestCleanBpm).toBe(before + 4);
@@ -358,14 +358,14 @@ describe("session assessment trust", () => {
     await pass(card, { bpm: 92 });
     expect(session.phase).toBe("time");
     expect(session.bankedBpm).toBe(92);
-    expect(session.bpm).toBe(96);
+    expect(session.bpm).toBe(94);
     // Steps shrink near the ceiling; above it a clean pass adds 2, and the room shifts at the day's target
-    const tempos = [96];
+    const tempos = [94];
     while ((session.bankedBpm ?? 0) <= 100 && tempos.length < 10) {
       await pass(card, { bpm: session.bpm });
       tempos.push(session.bpm);
     }
-    expect(tempos).toEqual([96, 98, 100, 102, 104]);
+    expect(tempos).toEqual([94, 96, 98, 100, 102, 104]);
     expect(session.bankedBpm).toBe(102);
     expect(session.freeRide).toBe(true);
     // Missing at the faster tempo never ends the visit and never costs the banked peak
@@ -516,9 +516,11 @@ describe("session assessment trust", () => {
     await pass(card, { hit: 35, total: 100 }); // twice → a step down
     const slower = stepDown(start, 40);
     expect(session.bpm).toBe(slower);
-    expect(session.target).toBe(goal); // the ceiling stays: a clean pass earns the way back quickly
+    expect(session.target).toBe(goal); // the ceiling stays: two clean passes rebuild stability and climb again
     await pass(card, { bpm: slower });
-    expect(session.bpm).toBe(gapStep(slower, goal, 0.4, 240));
+    expect(session.bpm).toBe(slower);
+    await pass(card, { bpm: slower });
+    expect(session.bpm).toBe(gapStep(slower, goal, GAP_CLEAN, 240));
     const untimed = { at: card.tl.targets.map(() => null), bpm: session.bpm };
     const held = session.bpm;
     for (let i = 0; i < 4; i++) await pass(card, untimed);
@@ -699,33 +701,38 @@ describe("session assessment trust", () => {
     expect(Object.keys(frets).some((key) => key.startsWith("2:"))).toBe(true);
   });
 
-  it("offers a short push once stable, counts nothing during it, and returns exactly to the stable tempo", async () => {
+  it("weaves an organic 2-pass stretch once cruising above ceiling, returning safely on misses, and respects manual slow-downs", async () => {
     const store = loadStore(sheet.id);
     store.cards[card.id] = { box: 3, due: today(), bpm: 100, bestCleanBpm: 100, seen: 4, clean: 4, last: "clean" };
     localStorage.setItem(`guitar-song-deck:${sheet.id}`, JSON.stringify(store));
     await act(async () => root.unmount());
     root = createRoot(host);
     await render();
-    let now = 0;
-    vi.spyOn(performance, "now").mockImplementation(() => now);
     input.status = "listening";
     await act(async () => session.begin([card.id]));
     await act(async () => session.go("time"));
     let guard = 0;
-    while (!session.pushOffer && guard++ < 10) await pass(card, { bpm: session.bpm });
-    expect(session.actKind).toBe("push");
-    const stable = session.bpm;
+    while (!session.pushing && guard++ < 14) await pass(card, { bpm: session.bpm });
+    expect(session.pushing).not.toBeNull();
+    const stable = session.pushing!.from;
     const banked = session.bankedBpm;
-    await act(async () => session.act());
-    expect(session.pushing).toMatchObject({ from: stable });
     expect(session.bpm).toBeGreaterThan(stable);
-    await pass(card, { hit: 3, total: 10, bpm: session.bpm }); // mistakes during the push never count
-    await pass(card, { bpm: session.bpm });
-    expect(session.bankedBpm).toBe(banked); // nor do its clean passes set a best
-    now += 31_000;
-    await pass(card, { bpm: session.bpm });
+    await pass(card, { hit: 3, total: 10, bpm: session.bpm }); // mistakes during the stretch never penalize
+    await pass(card, { bpm: session.bpm }); // 2nd pass completes burst and returns safely
     expect(session.pushing).toBeNull();
     expect(session.bpm).toBe(stable);
+    expect(session.bankedBpm).toBe(banked);
+
+    // Manually slowing down anchors the visit ceiling so one clean pass doesn't snap back up
+    await act(async () => session.tempo(-12));
+    const chosen = session.bpm;
+    await pass(card, { bpm: chosen, tempoStable: false });
+    await pass(card, { bpm: chosen, tempoStable: true });
+    expect(session.bpm).toBe(chosen); // holds on first clean pass
+    await pass(card, { bpm: chosen, tempoStable: true });
+    expect(session.bpm).toBe(chosen); // holds on second clean pass
+    await pass(card, { bpm: chosen, tempoStable: true });
+    expect(session.bpm).toBe(chosen + 2); // gentle +2 nudge on third clean pass
   });
 
   it("fades new memory work only after full steady passes and schedules its later review", async () => {

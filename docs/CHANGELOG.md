@@ -6,6 +6,21 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Calmer accuracy-driven tempo flow, manual slow-down respect & prompt-free running bar (2026-12-06)
+
+- **Tempo climb & order-vs-chaos tuning (`src/song/visit.ts`, `src/song/useSession.ts`, `src/song/leitner.ts`, `src/sync/model.ts`, `src/tunes/backup.ts`)**:
+  - Calmed gap-rule climbs from 40% (capped at `+24 bpm` / `35%`) down to 20% strictly capped at `min(6 bpm, 10%)`; minor-error passes now hold tempo instead of climbing on mistakes, and any non-clean scored pass or automatic step-down requires consecutive clean passes (`2` balanced, `3` precision) before climbing again.
+  - Added `manualTempo()` so lowering tempo by hand pulls the visit ceiling down and holds at the chosen speed until proven clean (`3` clean passes in balanced mode, `4` in precision) before nudging gently (`+2 bpm`), instead of snapping back toward a high ceiling on the first clean pass.
+  - Absorbs brief stumbles while easing tempo down ~8% on sustained missed-note discomfort (`rough`/`falling` streak: `3` balanced / `2` precision / `4` stretch), while preserving hold-on-uneven-timing rules for tunes and untimed passes.
+  - Added a synced **Target accuracy** slider (`settings.targetAccuracy`, `75%–98%`, default `90% balanced` with `82% stretch` / `90% balanced` / `95% precision` presets in `Drawer.tsx`) that sets the live clean threshold and tunes climb confirmation, ease-down sensitivity, and organic stretch bursts.
+- **Prompt-free organic flow & footer layout fix (`src/components/coach/Running.tsx`, `src/components/coach/Drawer.tsx`, `src/components/SongCoach.tsx`, `src/song/coach-flow.css`)**:
+  - Removed the intrusive mid-exercise `"Move on?"` (`Keep at it`) and `"push +10% for 30 s?"` (`Push +10%`) prompts and buttons; replaced the push prompt with automatic 2-pass organic stretch bursts (`+6–8%`, capped at `+8 bpm`, off in `≥94%` precision mode) when cruising cleanly at/above ceiling, returning safely if messy or banking the new tempo if both passes land cleanly.
+  - Fixed `.ss-run .ss-foot` grid sizing and responsive stack breakpoint (`1220px`) plus `.ss-coach-row` centering so footer controls and the tempo/beat-meter cluster never collide or clip.
+- **Duplicate section cards & smooth playback tempo transitions (`src/tunes/learn.ts`, `src/tunes/usePlayback.ts`)**:
+  - Stopped `buildPlan` from emitting redundant `section` and `memory` cards for single-chunk sections (e.g. a 3-bar opening section no longer repeats the exact same 3 bars under Learn → A section in time → A section from memory).
+  - Replaced the abrupt 84 bpm binary cutoff on slow-tempo shaker/hat subdivisions with a smooth gain taper (`slowFillGain`: 16ths/triplets fade over 60–84 bpm, 8th shaker over 72–104 bpm) and split lookahead scheduling cleanly on tempo-segment boundaries so speeding up never abruptly changes the beat or cuts percussion mid-bar.
+- **Verified:** `make check` (`visit.test.ts`, `session-trust.test.tsx`, `song.test.ts`, full Vitest suite, typecheck, map freshness, cycle check, hooks lint) and `npm run build:quiet`. **Runtime-unverified:** live guitar playfeel and audio loop turnarounds in a real browser.
+
 ## Center-centric Ready HUD, directional visual tuner & multi-song curriculum fixes (2026-12-06)
 
 - **Multi-song curriculum launch & planner (`src/App.tsx`, `src/components/OverviewView.tsx`, `src/components/PracticeRoom.tsx`, `src/components/SongCoach.tsx`, `src/components/TuneView.tsx`, `src/song/planner.ts`)**:

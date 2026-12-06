@@ -8,14 +8,14 @@ does not tell them what to do.
 
 | Gesture | Where | Does |
 | --- | --- | --- |
-| A note held ~0.4 s (shown on screen next to what it works) | exercises | hear it again · your pace · in time · contextual action (stay / push / keep at it) · previous exercise (when past the first) · next exercise |
+| A note held ~0.4 s (shown on screen next to what it works) | exercises | hear it again · your pace · in time · contextual action (stay on a new phrase) · previous exercise (when past the first) · next exercise |
 | The same, by note name in any octave | before and after a session | carry on · free play · settings · other tune · shuffle |
 | D♯5 (high e, fret 11) struck three times quickly, or held 1.3 s, released into quiet, then held again 0.6 s | exercises, free play, instruments | the six-string menu (tempo, click, tuner, sound output, …) |
 | A free note tapped twice | exercises, open drawer | gear, calibration, the drawer's switches |
 | F (any octave) held | ready screen | curriculum scope (`everything selected → short on time → just technique`), or session length (`10 / 25 / 45 min`) in focused modes |
 | The shown note held, while "Heard … · Keep as shape" is up | scale runs | keep the pass just played as a shape of its own and switch to it |
 
-Note keys (`song/notekeys.ts`) have home notes outside what exercises play (E5 hear, F5 contextual `act`, F2 pace, F♯2 prev, G2 time, G♯2 next). `Next` stays dedicated and unconditional so leaving an exercise never misfires; contextual prompts (stay on a phrase, start a push, keep at it) use `act` (F5). A
+Note keys (`song/notekeys.ts`) have home notes outside what exercises play (E5 hear, F5 contextual `act`, F2 pace, F♯2 prev, G2 time, G♯2 next). `Next` stays dedicated and unconditional so leaving an exercise never misfires; contextual `act` (F5) stays on a new phrase past its day-1 target. A
 card that sounds a key's home note, itself or through its band, gets the nearest free note
 instead. Allocation reserves every octave of what the player plays: chord tones, improvisation
 choices and, unless the card is exact, melody notes. A note asked for on the neck is searched
@@ -119,25 +119,34 @@ kept; × or simply playing on leaves it.
     are free orientation: rough or missed passes count for nothing, while a clean one still counts.
     Noodling passes (under 15% resemblance) are ignored rather than scored. Missing **never** ends
     an exercise; there is no fail count. The player leaves whenever they want via `Next` or mouse.
-  - **Gap-rule tempo.** New phrases start at **♩40**; returning cards warm in under their ceiling
+  - **Gap-rule tempo & accuracy focus.** New phrases start at **♩40**; returning cards warm in under their ceiling
     (the card's best clean tempo, today's best, or a passage's weakest-bar ceiling from `song/bars.ts`).
-    A clean pass closes ~40% of the gap to the ceiling; a pass with minor errors (10–15% off)
-    closes ~20% (single steps capped at `min(24 bpm, bpm × 0.35)`). Above the ceiling, each clean
-    pass adds +2 bpm with no hard climb cap while progress continues. A rough pass holds; falling
-    apart twice steps down ~8%; mostly wrong twice drops back to own pace (even during orientation).
+    A **Target accuracy** slider in Settings (`75%–98%`, default `90% balanced`, synced via `settings.targetAccuracy`)
+    sets the clean threshold and tunes the order-versus-chaos edge:
+    - Clean passes close ~20% of the gap to the ceiling, strictly capped at `min(6 bpm, bpm × 0.10)`.
+      Above the ceiling, each clean pass adds +2 bpm.
+    - Minor-error passes hold tempo rather than pushing into unstable territory. After any non-clean
+      scored pass or an automatic step-down, consecutive clean passes are required before climbing
+      again (2 in balanced mode, 3 in strict `≥94%` precision mode).
+    - **Manual slow-downs stay respected.** Lowering tempo by hand pulls the visit ceiling down and
+      holds at the chosen speed for 3 consecutive clean passes (4 in precision mode, 2 in stretch)
+      before nudging gently (+2 bpm), never snapping back to an uncomfortable fast speed.
+    - **Brief stumbles absorbed; sustained discomfort eases down.** Falling apart twice or playing
+      rough missed-note passes in a row (3 balanced / 2 precision / 4 stretch) quietly eases tempo
+      down ~8% with no mid-exercise "Move on?" prompt; mostly wrong twice drops back to own pace.
     Engine-decided tempo changes are announced ahead as `"next ♩N"` and land cleanly where the loop
     comes round (`usePlayback` `tempoOnLoop`); manual −/+ steps still apply immediately.
   - **Learning vs. grinding.** A brand-new phrase (*learning*) concludes for today once it lands
     two clean passes at ~70% of the song's tempo (or at song tempo when ≤ ♩72); holding the
     contextual `act` key (**Stay**) keeps working on it. Known melodies, scales and technique
     (*grinding*) are open-ended: once the day's target is reached the room shifts to its `cleared`
-    stage without interrupting the music, and a long fight without progress (6+ scored passes and
-    ≥100 s) gently suggests `"Steady at ♩N today. Move on?"` with a preview of the next exercise
-    instead of ending in failure.
-  - **Push above tempo.** Once the player is steady, the app offers a 30-second **push** at +10%
-    above their stable tempo (taken via `act` or button). Passes during the push never count as
-    misses or bests; after 30 s the tempo drops back to exactly where it was, with distinct
-    `push-start` / `push-return` atmosphere moments so the return feels effortless.
+    stage without interrupting the music, and the player leaves whenever they choose via `Next`.
+  - **Organic stretch bursts.** When cruising cleanly at or above the ceiling outside strict
+    precision mode (`<94%`, 4 consecutive clean passes in balanced mode, 3 in stretch), the engine
+    naturally weaves in a brief 2-pass stretch (+6–8%, capped at +8 bpm) with `push-start` /
+    `push-return` atmosphere moments and zero interrupting questions. Mistakes during the stretch
+    never penalize: nailing both passes keeps and banks the new speed, otherwise the tempo returns
+    seamlessly to the clean groove.
   - **Bar-by-bar mastery & breakdown (`song/bars.ts`).** Every bar of every song tracks its recent
     note landing share, trusted timing share and fastest held tempo (`Store.bars`, synced). When
     one bar of a short unit keeps failing while the others hold, that bar is taken out alone with
