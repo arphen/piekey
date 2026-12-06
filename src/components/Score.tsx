@@ -66,9 +66,9 @@ function prettyChord(symbol: string): string {
 const CHORD_SIZE = 16;
 
 const GLYPHS: Record<string, { code: string; point: number; dx: number; dy: number }> = {
-  "♭": { code: "accidentalFlat", point: 26, dx: 1, dy: -5 },
-  "♯": { code: "accidentalSharp", point: 26, dx: 1, dy: -6 },
-  "Δ": { code: "csymMajorSeventh", point: 30, dx: -3, dy: -1 },
+  "♭": { code: "accidentalFlat", point: 26, dx: 2.5, dy: -5 },
+  "♯": { code: "accidentalSharp", point: 26, dx: 2.5, dy: -6 },
+  "Δ": { code: "csymMajorSeventh", point: 30, dx: -1, dy: -1 },
 };
 
 let chordMeasureCtx: CanvasRenderingContext2D | null | undefined;
@@ -76,8 +76,11 @@ const chordWidthCache = new Map<string, number>();
 
 /** Measure chord text off-DOM via 2D canvas so drawChord never forces synchronous SVG getBBox() layout flushes. */
 function measureChordText(ctx: ReturnType<Renderer["getContext"]>, text: string): number {
-  const cached = chordWidthCache.get(text);
-  if (cached !== undefined) return cached;
+  const fontsReady = typeof document !== "undefined" && document.fonts?.status === "loaded";
+  if (fontsReady) {
+    const cached = chordWidthCache.get(text);
+    if (cached !== undefined) return cached;
+  }
   if (chordMeasureCtx === undefined) {
     if (typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent)) {
       chordMeasureCtx = null;
@@ -91,8 +94,14 @@ function measureChordText(ctx: ReturnType<Renderer["getContext"]>, text: string)
       }
     }
   }
-  const w = chordMeasureCtx ? chordMeasureCtx.measureText(text).width : ctx.measureText(text).width;
-  if (chordWidthCache.size < 512) chordWidthCache.set(text, w);
+  let w: number;
+  if (chordMeasureCtx) {
+    const m = chordMeasureCtx.measureText(text);
+    w = Math.max(m.width, m.actualBoundingBoxRight || 0);
+  } else {
+    w = ctx.measureText(text).width;
+  }
+  if (fontsReady && chordWidthCache.size < 512) chordWidthCache.set(text, w);
   return w;
 }
 

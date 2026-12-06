@@ -90,21 +90,33 @@ export function buildPlan(sheet: LeadSheet, tl: Timeline): Step[] {
       chunks.splice(i--, 1);
     }
   }
-  // a unit with too few notes to be worth a card (a held note and a rest) merges with a neighbour
-  // in the same part, played back to back; the merged unit stays within four bars
+  // a unit with too few notes to be worth a card (a held note and a rest, or a 1-bar 2nd ending)
+  // merges with a neighbour in the same part, played back to back; the merged unit stays compact
   const notesIn = (c: { from: number; to: number }) => tl.targets.filter((x) => x.slot >= c.from && x.slot <= c.to).length;
   for (let i = 0; i < chunks.length; i++) {
     const c = chunks[i];
     if (notesIn(c) >= MIN_UNIT_NOTES) continue;
     const size = (x: { from: number; to: number }) => x.to - x.from + 1;
+    const limit = size(c) === 1 ? MAX_CHUNK + 1 : MAX_CHUNK;
     const next = chunks[i + 1];
     const prev = chunks[i - 1];
-    if (next && next.from === c.to + 1 && !startsPart(next.from) && size(c) + size(next) <= MAX_CHUNK) {
+    if (next && next.from === c.to + 1 && !startsPart(next.from) && size(c) + size(next) <= limit) {
       next.from = c.from;
       chunks.splice(i--, 1);
-    } else if (prev && prev.to === c.from - 1 && !startsPart(c.from) && size(prev) + size(c) <= MAX_CHUNK) {
+    } else if (prev && prev.to === c.from - 1 && !startsPart(c.from) && size(prev) + size(c) <= limit) {
       prev.to = c.to;
       chunks.splice(i--, 1);
+    }
+  }
+  // A multi-note 2nd ending (2..4 notes) isolated after a repeat can borrow 1–2 lead-in bars from
+  // the same section so the player practises entering it as a real phrase; a 1-note resolving bar
+  // stays thin and is skipped below (it is still played in the section pass and whole tune).
+  for (const c of chunks) {
+    const n = notesIn(c);
+    if (n < 2 || n >= MIN_UNIT_NOTES) continue;
+    const sec = sectionOf(c.from);
+    while (notesIn(c) < MIN_UNIT_NOTES && c.to - c.from + 1 < MAX_CHUNK && c.from > 0 && sectionOf(c.from - 1) === sec && !startsPart(c.from)) {
+      c.from--;
     }
   }
 
@@ -120,6 +132,7 @@ export function buildPlan(sheet: LeadSheet, tl: Timeline): Step[] {
   if (tl.slots.length)
     steps.push({ kind: "hear", from: 0, to: tl.slots.length - 1, section: "", title: "Hear the whole tune", detail: "Once through with the band, before learning any of it.", listen: true, read: false, pass: PASS.hear });
   const learned = new Map<string, string>(); // signature → where it was learned
+  const totalNotes = tl.targets.length;
   let i = 0;
   while (i < chunks.length) {
     const section = sectionOf(chunks[i].from);
@@ -128,12 +141,14 @@ export function buildPlan(sheet: LeadSheet, tl: Timeline): Step[] {
     const from = Math.min(...group.map((c) => c.from));
     const to = Math.max(...group.map((c) => c.to));
     const sectionNotes = tl.targets.filter((x) => x.slot >= from && x.slot <= to).length;
-    const anyNew = group.some((c) => !learned.has(signature(c)));
-    // A single-chunk section is already covered in full by its chunk card (avoid 3 identical cards
-    // of the same bars); only multi-chunk sections earn dedicated section-in-time and memory cards.
-    const hasSection = group.length > 1 && (anyNew || marked) && sectionNotes >= MIN_SECTION_NOTES;
+    const playable = totalNotes < MIN_UNIT_NOTES ? group : group.filter((c) => notesIn(c) >= MIN_UNIT_NOTES);
+    const anyNew = playable.some((c) => !learned.has(signature(c)));
+    const singleCoversWhole = playable.length === 1 && playable[0].from === from && playable[0].to === to;
+    // Only emit section-in-time & memory when the section spans more than a single emitted chunk
+    // (avoid duplicate cards of the exact same bars, while still covering skipped thin endings).
+    const hasSection = !singleCoversWhole && (anyNew || marked || playable.length === 0) && sectionNotes >= MIN_SECTION_NOTES;
     let prevNew: (typeof chunks)[number] | null = null;
-    for (const c of group) {
+    for (const c of playable) {
       const sig = signature(c);
       const same = learned.get(sig);
       if (same) {
@@ -149,7 +164,7 @@ export function buildPlan(sheet: LeadSheet, tl: Timeline): Step[] {
     }
     if (hasSection) {
       steps.push({ kind: "section", from, to, section, title: `${section} in time`, detail: `The whole of ${section}, repeats and endings included.`, listen: true, read: false, pass: PASS.section });
-      if (anyNew)
+      if (anyNew || playable.length === 0)
         steps.push({ kind: "memory", from, to, section, title: `${section} from memory`, detail: "Page, bar-start landmarks, then hidden notes. Chords remain; the page can return at any time.", listen: false, read: false, pass: PASS.memory });
     }
   }

@@ -6,6 +6,15 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Prevent 1-note / thin standalone lessons & fix chord accidental spacing (2026-12-06)
+
+- **Lesson chunking floor (`src/tunes/learn.ts`, `src/song/deck.ts`)**:
+  - Enforced `MIN_UNIT_NOTES` (`5`) in `buildPlan`: isolated 1-note resolving bars (such as a 1-bar `2.` second ending holding a single tonic note) are never emitted as standalone `Learn bar X` cards, while remaining included inside the section-in-time pass and whole tune.
+  - Multi-note thin 2nd endings (`2–4` notes) isolated after a repeat borrow 1–2 lead-in bars from the same section so the player practices entering the ending as a real phrase; lone 1-bar leftover tails in `deck.ts` section chunks absorb into the preceding chunk, and `lineCard` requires at least 3 notes.
+- **Chord symbol spacing (`src/components/Score.tsx`)**:
+  - Updated `measureChordText` to use `Math.max(m.width, m.actualBoundingBoxRight)` (avoiding italic overhang collisions and stale pre-webfont cache entries) and nudged `♭`/`♯` glyph offsets (`dx: 2.5`) so chords like `B♭m7` and `A♭7` never overlap.
+- **Verified:** `make check` (including 1-note and 3-note 2nd-ending regression tests in `src/__tests__/song.test.ts`), `npm run --silent build:quiet`.
+
 ## Key-consistent song exercises & context-aware enharmonic spelling (2026-12-06)
 
 - **Context-aware enharmonic spelling (`src/song/harmony.ts`, `src/song/notation.ts`, `src/song/staffShadow.ts`, `src/components/coach/shared.ts`, `src/components/coach/stages.tsx`, `src/components/coach/marks.tsx`)**:

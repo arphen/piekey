@@ -237,6 +237,16 @@ function chunks(sheet: LeadSheet, tl: Timeline, events: ChordEvent[]): Chunk[] {
     bars.forEach((b) => covered.add(b));
     for (let a = r.from; a <= r.to; a += 8) {
       const b = Math.min(r.to, a + 7);
+      // Absorb a lone 1-bar leftover tail into the previous chunk of the same run instead of making a 1-bar section
+      if (a > r.from && b === a && out.length && out[out.length - 1].to === a - 1) {
+        const prev = out[out.length - 1];
+        prev.to = b;
+        const name = r.label ? sectionName(r.label) : "";
+        const whole = r.from === prev.from && r.to === b;
+        const label = name && whole ? name : name ? `${name} · ${barsLabel(sheet, tl, prev.from, b)}` : barsLabel(sheet, tl, prev.from, b);
+        prev.label = label.charAt(0).toUpperCase() + label.slice(1);
+        continue;
+      }
       const t0 = tl.slots[a].start;
       const t1 = tl.slots[b].start + tl.slots[b].beats;
       if (!events.some((e) => e.t < t1 - 1e-6 && e.t + e.dur > t0 + 1e-6)) continue;
@@ -543,7 +553,7 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
     meta: { id: string; group: string; where: string; from: number; to: number; tempoGoal: number; anchor?: string },
   ): Card | null => {
     const notes = kind === "arps" ? arpLine(spans, w) : kind === "guides" ? guideLine(spans, w) : chainLine(spans, w);
-    if (!notes.length) return null;
+    if (notes.length < 3) return null;
     const targets = toTargets(timeline, notes);
     const context = notes.map((n) => {
       const s = spans.find((x) => n.t >= x.t - 1e-6 && n.t < x.t + x.dur - 1e-6) ?? spans[spans.length - 1];

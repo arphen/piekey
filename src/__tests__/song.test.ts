@@ -425,6 +425,51 @@ describe("phrase-aware melody chunking & 3-stage anchored song curriculum", () =
       ["section", 3, 6],
       ["memory", 3, 6],
     ]);
+
+    // a 1-note 2nd ending after a repeat never spawns a standalone 1-note lesson,
+    // while still staying inside the A section-in-time pass
+    const withOneNoteSecondEnding: LeadSheet = {
+      ...base,
+      id: "second-ending-thin",
+      barNumbers: ["1", "2", "3", "4", "5", "6", "7", "8"],
+      bars: [
+        { ...qBar(0, 60, "A"), repeatStart: true },
+        qBar(1, 62),
+        qBar(2, 64),
+        { ...qBar(3, 65), volta: { label: "1.", numbers: [1], begin: true, end: true, closed: true }, repeatEnd: 2 },
+        { ...makeBar(4, [{ ...note(65, 16), duration: "h", dotted: true, durationBeats: 3 }, rest(19, 1)]), volta: { label: "2.", numbers: [2], begin: true, end: true, closed: false } },
+        qBar(5, 67, "B"),
+        qBar(6, 69),
+        qBar(7, 71),
+      ],
+    };
+    const tlEnd = buildTimeline(withOneNoteSecondEnding);
+    const endPlan = buildPlan(withOneNoteSecondEnding, tlEnd);
+    const chunkSteps = endPlan.filter((s) => s.kind === "new" || s.kind === "review");
+    for (const st of chunkSteps) {
+      const count = tlEnd.targets.filter((t) => t.slot >= st.from && t.slot <= st.to).length;
+      expect(count).toBeGreaterThanOrEqual(5);
+    }
+    const aSection = endPlan.find((s) => s.kind === "section" && s.section === "A")!;
+    // Playing order: bars 0,1,2,3 (slots 0..3), repeat bars 0,1,2 (slots 4..6), 2nd ending bar 4 (slot 7), B bars 5..7 (slots 8..10)
+    expect(aSection).toMatchObject({ from: 0, to: 7 });
+
+    // a 3-note 2nd ending borrows a lead-in bar from A so it practises the transition as a real phrase
+    const withThreeNoteSecondEnding: LeadSheet = {
+      ...withOneNoteSecondEnding,
+      id: "second-ending-phrase",
+      bars: withOneNoteSecondEnding.bars.map((b, idx) =>
+        idx === 4
+          ? { ...makeBar(4, [note(65, 16), note(64, 17), note(62, 18), rest(19, 1)]), volta: b.volta }
+          : b,
+      ),
+    };
+    const tlPhrase = buildTimeline(withThreeNoteSecondEnding);
+    const phrasePlan = buildPlan(withThreeNoteSecondEnding, tlPhrase);
+    const endingCard = phrasePlan.find((s) => s.kind === "new" && s.to === 7)!;
+    expect(endingCard).toBeDefined();
+    expect(endingCard.from).toBeLessThan(7);
+    expect(tlPhrase.targets.filter((t) => t.slot >= endingCard.from && t.slot <= endingCard.to).length).toBeGreaterThanOrEqual(5);
   });
 
   it("anchors Stage 2 harmony & ear cards to section melodies and unlocks Stage 3 improv proposals", () => {
