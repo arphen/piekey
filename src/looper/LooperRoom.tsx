@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Glyph } from "../components/Glyph";
 import { GuitarPad, SummonVisual, useSummon, type PadRow } from "../components/GuitarPad";
 import { InputBar } from "../components/InputBar";
+import { claimSpace, isSpaceKey } from "../components/keyboard";
 import { PracticeAtmosphere } from "../components/PracticeAtmosphere";
 import type { InputApi } from "../listen/useInput";
 import { PracticeWindowBoundary } from "../platform/PracticeWindowBoundary";
@@ -340,13 +341,13 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
         else keyState.current.onClose();
         return;
       }
-      if (inField || keyState.current.pad !== null) return;
-      if (event.code === "Space" || event.key === " ") {
-        if (target?.tagName === "BUTTON") target.blur();
-        event.preventDefault();
-        event.stopPropagation();
-        keyState.current.looper.pedalPress();
-      } else if (event.key === "s" || event.key === "S") {
+      if (keyState.current.pad !== null) return;
+      if (isSpaceKey(event)) {
+        if (claimSpace(event)) keyState.current.looper.pedalPress();
+        return;
+      }
+      if (inField || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === "s" || event.key === "S") {
         event.preventDefault();
         keyState.current.looper.togglePlayStop();
       } else if (event.key === "u" || event.key === "U") {

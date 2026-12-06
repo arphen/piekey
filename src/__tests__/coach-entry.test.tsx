@@ -13,7 +13,7 @@ import { keepPracticeWrite } from "../platform/practiceWindow";
 import { buildDeck } from "../song/deck";
 import { createGoal, getGoals, GOALS_KEY } from "../song/goals";
 import { loadStore } from "../song/leitner";
-import { loadPartialSession, PARTIAL_SESSION_KEY, resolvePartialSession, savePartialSession, type PartialSession } from "../song/resume";
+import { APP_STATE_KEY, loadAppState, loadPartialSession, PARTIAL_SESSION_KEY, resolvePartialSession, saveAppState, savePartialSession, type PartialSession } from "../song/resume";
 import { syncableStorageKey } from "../sync/model";
 import { IDLE_BEAT } from "../song/pulse";
 import * as cues from "../song/cues";
@@ -713,5 +713,191 @@ describe("coach entry", () => {
     expect(host.querySelector(".ss-skipped-notice")?.textContent).toContain("1 sparse song skipped");
     await act(async () => host.querySelector<HTMLButtonElement>(".ss-skipped-btn")!.click());
     expect(onIncludeSkipped).toHaveBeenCalledWith(["sparse-1"]);
+  });
+
+  it("respects Space to pause/resume during an exercise regardless of focused button, slider, select or key repeat", async () => {
+    mocked.calibrated = true;
+    const deck = buildDeck(sheet, tl);
+    const card = deck.cards.find((c) => c.family === "melody" && !c.once)!;
+    const togglePause = vi.fn(() => { mocked.session.paused = !mocked.session.paused; });
+    const next = vi.fn();
+    Object.assign(mocked.session, {
+      running: true,
+      finished: false,
+      paused: false,
+      phase: "time",
+      card,
+      whole: card,
+      active: 0,
+      queue: [card.id],
+      pos: 0,
+      box: 1,
+      togglePause,
+      hear: vi.fn(),
+      go: vi.fn(),
+      next,
+      log: [],
+      results: [],
+      shadows: [],
+      passes: [],
+      passLog: [],
+      settling: false,
+      loopMode: "adaptive",
+      setLoopMode() {},
+      loopLocked: false,
+      tempoLift: null,
+      breathing: false,
+      reentry: 0,
+      priorBest: null,
+      bankedBpm: null,
+      freeRide: false,
+      suggestedSpot: null,
+      acceptSpot() {},
+      dismissSpot() {},
+      decay: 0,
+      missSerial: 0,
+      takes: { clean: 0, unclean: 0 },
+      flow: 0.5,
+      run: 0,
+      needClean: 0,
+      pulse: null,
+      beat: IDLE_BEAT,
+      bpm: card.bpm,
+      target: card.bpm,
+      click: true,
+      gapped: false,
+      keys: { hear: 76, pace: 41, prev: 42, time: 43, next: 44 },
+      follow: { take: 1, done: false, results: [], wrongAt: [] } as unknown as SessionApi["follow"],
+      playback: { playing: true, counting: 0, breathing: false, reentry: 0, beat: IDLE_BEAT, activeTarget: 0, activeSlot: 0, lastPass: null, drift: null, results: [], wrong: [], async play() {}, stop() {}, beatAt: () => null },
+    } satisfies Partial<SessionApi>);
+
+    // Include external shell-like controls (range slider, select, text input) to mirror the topbar/popovers.
+    const extra = document.createElement("div");
+    const slider = document.createElement("input");
+    slider.type = "range";
+    const picker = document.createElement("select");
+    picker.innerHTML = "<option value='a'>A</option><option value='b'>B</option>";
+    const textField = document.createElement("input");
+    textField.type = "text";
+    extra.append(slider, picker, textField);
+    document.body.appendChild(extra);
+
+    try {
+      await act(async () => root.render(<SongCoach sheet={sheet} tl={tl} input={inputAt("listening", "guitar")} onClose={() => undefined} />));
+
+      // Focused exercise button (Next) must NOT steal Space from pause.
+      const nextBtn = host.querySelector<HTMLButtonElement>(".ss-trail-next button")!;
+      nextBtn.focus();
+      expect(document.activeElement).toBe(nextBtn);
+      const btnEvent = new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true });
+      await act(async () => { nextBtn.dispatchEvent(btnEvent); });
+      expect(btnEvent.defaultPrevented).toBe(true);
+      expect(togglePause).toHaveBeenCalledTimes(1);
+      expect(next).not.toHaveBeenCalled();
+      expect(document.activeElement).not.toBe(nextBtn);
+
+      // Held Space auto-repeat must be swallowed without toggling back.
+      const repeatEvent = new KeyboardEvent("keydown", { key: " ", code: "Space", repeat: true, bubbles: true, cancelable: true });
+      await act(async () => { document.body.dispatchEvent(repeatEvent); });
+      expect(repeatEvent.defaultPrevented).toBe(true);
+      expect(togglePause).toHaveBeenCalledTimes(1);
+
+      // Focused range slider (e.g. topbar Volume slider) must NOT block Space from resuming.
+      slider.focus();
+      await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true })); });
+      expect(togglePause).toHaveBeenCalledTimes(2);
+      expect(document.activeElement).not.toBe(slider);
+
+      // Focused select (e.g. output/input device picker) must NOT block Space from pausing.
+      picker.focus();
+      await act(async () => { picker.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true })); });
+      expect(togglePause).toHaveBeenCalledTimes(3);
+      expect(document.activeElement).not.toBe(picker);
+
+      // Modifier shortcuts (e.g. Cmd+Space) must NOT toggle pause.
+      await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", metaKey: true, bubbles: true, cancelable: true })); });
+      expect(togglePause).toHaveBeenCalledTimes(3);
+
+      // Real text entry fields still keep Space.
+      textField.focus();
+      const textEvent = new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true });
+      await act(async () => { textField.dispatchEvent(textEvent); });
+      expect(textEvent.defaultPrevented).toBe(false);
+      expect(togglePause).toHaveBeenCalledTimes(3);
+
+      // Settings drawer open: Space does not unpause behind it.
+      await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="settings"]')!.click());
+      const callsBeforeMenuSpace = togglePause.mock.calls.length;
+      await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true })); });
+      expect(togglePause).toHaveBeenCalledTimes(callsBeforeMenuSpace);
+    } finally {
+      extra.remove();
+    }
+  });
+
+  it("persists app state locally and auto-resumes an open Exercise 1 paused when reopening the room", async () => {
+    mocked.calibrated = true;
+    const deck = buildDeck(sheet, tl);
+    const card = deck.cards.find((c) => c.family === "melody" && !c.once)!;
+    const resumeFrom = vi.fn();
+    Object.assign(mocked.session, { resumeFrom } satisfies Partial<SessionApi>);
+
+    const saved: PartialSession = {
+      v: 1,
+      tuneId: sheet.id,
+      focus: "all",
+      savedAt: Date.now(),
+      day: "2026-12-06",
+      queue: [card.id],
+      pos: 0,
+      log: [],
+      blocks: [{ role: "focus", cards: [card.id], minutes: 2 }],
+      gapIds: [],
+      selfGuided: false,
+      activeMs: 42000,
+      recordedOutcomes: 0,
+      recordedMs: 0,
+      visit: {
+        cardId: card.id,
+        phase: "time",
+        bpm: 64,
+        target: 80,
+        startBpm: 40,
+        handTempo: false,
+        heardBpm: 60,
+        banked: null,
+        passes: [0.95],
+        passLog: [{ share: 0.95, clean: true, reason: "clean", bpm: 60 }],
+        takes: { clean: 0, unclean: 0 },
+        lastTake: null,
+        loopLocked: true,
+        freeRide: false,
+        wrapUp: false,
+        slowed: 0,
+        backed: 0,
+        spotted: 0,
+        spot: null,
+        memoryStage: "page",
+        memorySeen: [],
+        exposed: true,
+        cardMs: 42000,
+        visitState: {
+          heard: 1, graceUntil: 3, scored: 1, ceiling: 80, best: 60, streak: 1,
+          falling: 0, rough: 0, lost: 0, timing: 0, shares: [0.95], push: null,
+          ceilingStreak: 0, burstCooldown: 0, pushes: 0, clean: 1, last: "clean",
+          tempoAt: 64, unsettled: false, manualHold: false, cleanRun: 0,
+        },
+      },
+    };
+    savePartialSession(saved);
+    expect(loadPartialSession(sheet.id, "all")?.visit?.bpm).toBe(64);
+    expect(syncableStorageKey(APP_STATE_KEY)).toBe(false);
+    saveAppState({ route: { tab: "play", song: null }, room: { tuneId: sheet.id, focus: "all" }, roomLive: true, surface: "tuner" });
+    expect(loadAppState()).toMatchObject({ route: { tab: "play", song: null }, room: { tuneId: sheet.id, focus: "all" }, roomLive: true, surface: "tuner" });
+
+    await act(async () => root.render(<SongCoach sheet={sheet} tl={tl} input={inputAt("listening", "guitar")} autoResume onClose={() => undefined} />));
+    expect(resumeFrom).toHaveBeenCalledTimes(1);
+    expect(resumeFrom.mock.calls[0][0]).toMatchObject({ pos: 0, queue: [card.id] });
+    expect(resumeFrom.mock.calls[0][1]).toEqual({ paused: true });
   });
 });

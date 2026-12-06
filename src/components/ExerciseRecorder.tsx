@@ -7,6 +7,7 @@ import { midiOf } from "../listen/pitch";
 import type { InputApi } from "../listen/useInput";
 import { mod } from "../musicTheory";
 import { setNavMuted } from "../nav/useGuitarNav";
+import { claimSpace, isSpaceKey } from "./keyboard";
 import {
   alternatePositions,
   customExerciseToCard,
@@ -516,6 +517,12 @@ export function ExerciseRecorder({
   // Keyboard shortcuts for snappy score editing when not typing in an input.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if (!recording && previewCard && isSpaceKey(e)) {
+        if (claimSpace(e)) togglePreview();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
       if (e.key === "ArrowLeft" && selected > 0) { e.preventDefault(); setSelected((s) => Math.max(0, s - 1)); }
@@ -523,10 +530,9 @@ export function ExerciseRecorder({
       else if (e.key === "ArrowUp" && selNote?.midi !== null) { e.preventDefault(); shiftSelectedPitch(e.shiftKey ? 12 : 1); }
       else if (e.key === "ArrowDown" && selNote?.midi !== null) { e.preventDefault(); shiftSelectedPitch(e.shiftKey ? -12 : -1); }
       else if ((e.key === "Backspace" || e.key === "Delete") && selected >= 0) { e.preventDefault(); deleteSelected(); }
-      else if (e.key === " " && !recording && previewCard) { e.preventDefault(); togglePreview(); }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }); // intentional fresh closure for editor shortcuts
 
   const activeScoreStep = preview.playing ? preview.activeTarget : selScoreIdx;

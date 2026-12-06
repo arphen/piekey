@@ -1,4 +1,5 @@
 import { mod } from "../musicTheory";
+import { scaleFromKeySignature, type Scale } from "../song/harmony";
 import { flowOf } from "./flow";
 import type { LeadSheet } from "./musicxml";
 import type { Timeline } from "./order";
@@ -220,27 +221,96 @@ function degree(interval: number, c: NonNullable<ReturnType<typeof parseChord>>)
   }
 }
 
-/** For each printed note: the chord sounding under it and the note's degree over that chord. */
-export function melodyOverChords(sheet: LeadSheet): { chord: (string | null)[]; degree: (string | null)[] } {
+const SCALE_LETTERS = "CDEFGAB";
+const SCALE_DEGREE = ["1", "♭2", "2", "♭3", "3", "4", "♭5", "5", "♭6", "6", "♭7", "7"];
+
+/** Scale degree relative to `scale.root`, spelling the tritone as ♯4 or ♭5 from the written letter when available. */
+export function scaleDegreeOf(midi: number, scale: Pick<Scale, "root" | "names">, vexKey?: string): string {
+  const iv = mod(midi - scale.root);
+  if (iv === 6 && vexKey && scale.names[0]) {
+    const noteLetter = SCALE_LETTERS.indexOf(vexKey[0].toUpperCase());
+    const rootLetter = SCALE_LETTERS.indexOf(scale.names[0][0].toUpperCase());
+    if (noteLetter >= 0 && rootLetter >= 0 && (noteLetter - rootLetter + 7) % 7 === 3) return "♯4";
+  }
+  return SCALE_DEGREE[iv];
+}
+
+export type DegreeSource = "chord" | "scale" | "outside";
+
+/**
+ * For each printed note: the chord sounding under it (when present), the note's degree over that
+ * chord — or its scale degree relative to the active key when no chord is sounding — and whether
+ * that degree comes from a chord, is diatonic to the key, or sits outside the key.
+ */
+export function melodyOverChords(
+  sheet: LeadSheet,
+  fallbackScale?: Scale | null,
+): { chord: (string | null)[]; degree: (string | null)[]; source: DegreeSource[] } {
   const chord: (string | null)[] = [];
   const deg: (string | null)[] = [];
+  const source: DegreeSource[] = [];
   let current: string | null = null;
+  let activeScale = fallbackScale ?? scaleFromKeySignature(sheet.keySignature);
   for (const bar of sheet.bars) {
+    if (bar.keyChange) activeScale = scaleFromKeySignature(bar.keyChange);
     const start = bar.notes[0]?.startBeat ?? 0;
     for (const n of bar.notes) {
       const beat = n.startBeat - start;
       bar.chordSymbols.forEach((sym, ci) => {
-        if ((bar.chordBeats?.[ci] ?? 0) <= beat + 1e-6) current = sym;
+        if ((bar.chordBeats?.[ci] ?? 0) <= beat + 1e-6) current = /^N\.?C/i.test(sym) ? null : sym;
       });
       if (n.rest) continue;
       const parsed = current ? parseChord(current) : null;
-      chord.push(current);
-      deg.push(parsed ? degree(mod(n.midi - parsed.root), parsed) : null);
+      chord.push(parsed ? current : null);
+      if (parsed) {
+        deg.push(degree(mod(n.midi - parsed.root), parsed));
+        source.push("chord");
+      } else {
+        deg.push(scaleDegreeOf(n.midi, activeScale, n.vexKey));
+        source.push(activeScale.pcs.includes(mod(n.midi)) ? "scale" : "outside");
+      }
     }
     // the bar's last chord carries into the next bar
-    if (bar.chordSymbols.length) current = bar.chordSymbols[bar.chordSymbols.length - 1];
+    if (bar.chordSymbols.length) {
+      const last = bar.chordSymbols[bar.chordSymbols.length - 1];
+      current = /^N\.?C/i.test(last) ? null : last;
+    }
   }
-  return { chord, degree: deg };
+  return { chord, degree: deg, source };
+}
+
+const MELODIC_INTERVAL = ["", "m2", "M2", "m3", "M3", "P4", "TT", "P5", "m6", "M6", "m7", "M7", "P8", "m9", "M9", "m10", "M10", "P11"];
+
+/** Directed interval from `prevMidi` to `midi`, matching the ear trainer's interval names. */
+export function melodicInterval(prevMidi: number, midi: number): string {
+  const diff = midi - prevMidi;
+  if (diff === 0) return "=";
+  const arrow = diff > 0 ? "↑" : "↓";
+  const abs = Math.abs(diff);
+  if (abs < MELODIC_INTERVAL.length) return arrow + MELODIC_INTERVAL[abs];
+  if (abs === 19) return `${arrow}P12`;
+  if (abs === 24) return `${arrow}2×8`;
+  return `${arrow}${abs}st`;
+}
+
+/** For each printed non-rest note: its directed melodic interval from the previous sounding note. */
+export function melodyIntervals(sheet: Pick<LeadSheet, "bars">): (string | null)[] {
+  const out: (string | null)[] = [];
+  let prevMidi: number | null = null;
+  let tied = false;
+  for (const bar of sheet.bars) {
+    for (const n of bar.notes) {
+      if (n.rest) continue;
+      if (tied || prevMidi === null) {
+        out.push(null);
+      } else {
+        out.push(melodicInterval(prevMidi, n.midi));
+      }
+      prevMidi = n.midi;
+      tied = Boolean(n.tieToNext);
+    }
+  }
+  return out;
 }
 
 /** "Dm: A (5) · Dm(maj7): C♯ (7)": the first melody note under each chord of a step. */

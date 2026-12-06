@@ -31,6 +31,7 @@ import { PracticeBriefPanel } from "./PracticeBriefPanel";
 import { openPractice } from "./SongCoach";
 import { partDensity } from "../tunes/learn";
 import { CampfireView } from "./CampfireView";
+import { claimSpace } from "./keyboard";
 import { LibraryGrid } from "./LibraryGrid";
 import "../tunes/tunes.css";
 import "../tunes/library.css";
@@ -502,16 +503,17 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
   useEffect(() => {
     if (playingRef.current) startRef.current(Math.max(0, slotRef.current));
   }, [bpm]);
+  const canSpacePlayRef = useRef(false);
+  canSpacePlayRef.current = !browsing && Boolean(sheet) && !campfire.open;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement;
-      if (event.key !== " " || document.querySelector("dialog[open]") || ["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(target.tagName)) return;
-      event.preventDefault();
+      if (event.defaultPrevented || !canSpacePlayRef.current || document.querySelector("dialog[open]")) return;
+      if (!claimSpace(event)) return;
       if (playingRef.current) stop();
       else startRef.current();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [stop]);
 
   const practice = useCallback((cardId?: string) => {

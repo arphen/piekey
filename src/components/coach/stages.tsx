@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FretNote, NoteResult, Position, ReadingBar } from "../../core/contract";
 import { OPEN_MIDI } from "../../core/scales";
 import { mod, pitchClassToName } from "../../musicTheory";
-import { melodyOverChords } from "../../tunes/learn";
+import { melodyIntervals, melodyOverChords } from "../../tunes/learn";
 import type { LeadSheet } from "../../tunes/musicxml";
 import { printedResults } from "../../tunes/order";
 import { flowOf } from "../../tunes/flow";
@@ -20,11 +20,11 @@ import { fingerFor } from "../../song/spot";
 import { type SessionApi } from "../../song/useSession";
 import { ChordBox } from "../ChordBox";
 import { Fretboard, type FretGhost, type FretPulse, type LabelMode } from "../Fretboard";
-import { Score } from "../Score";
+import { Score, type NoteLabelTone } from "../Score";
 import { ScoreFlow } from "../ScoreFlow";
 import { shapeFrets, type ShapeOption } from "../../song/scaleShapes";
 import { Harm, MistakeFlash, ScoreGlints, ScoreShadows, WrongNote } from "./marks";
-import { FRET_COUNT, IV_LABEL, NECK_MS, boardNotes, degreeOf, ghostSpot, playedName, segmentOf, shapeOf, useLately } from "./shared";
+import { FRET_COUNT, IV_LABEL, NECK_MS, boardNotes, degreeOf, ghostSpot, playedName, segmentOf, shapeOf, useLately, type ScoreLabelMode } from "./shared";
 
 /** Scales, arpeggios and lines: read off the staff. The neck below shows where the hands are, and where they went wrong. */
 export function LineStage({ card, session: s, sheet, labels }: { card: Card; session: SessionApi; sheet: LeadSheet; labels: LabelMode }) {
@@ -277,13 +277,31 @@ function excerptOf(sheet: LeadSheet, bars: number[]) {
   const to = Math.max(...bars);
   let keySignature = sheet.keySignature;
   let timeSignature = sheet.timeSignature;
+  let carriedChord: string | null = null;
   for (let b = 0; b <= from; b++) {
     keySignature = sheet.bars[b].keyChange ?? keySignature;
     timeSignature = sheet.bars[b].timeChange ?? timeSignature;
+    if (b < from && sheet.bars[b].chordSymbols.length) {
+      const last = sheet.bars[b].chordSymbols[sheet.bars[b].chordSymbols.length - 1];
+      carriedChord = /^N\.?C/i.test(last) ? null : last;
+    }
   }
   const heads = (b: ReadingBar) => b.notes.filter((n) => !n.rest).length;
   const offset = sheet.bars.slice(0, from).reduce((n, b) => n + heads(b), 0); // printed notes before the excerpt
-  const cutBars = sheet.bars.slice(from, to + 1).map((b, i) => (i === 0 ? { ...b, keyChange: undefined, timeChange: undefined } : b));
+  const cutBars = sheet.bars.slice(from, to + 1).map((b, i) => {
+    if (i !== 0) return b;
+    const hasStartChord = b.chordSymbols.length > 0 && (b.chordBeats?.[0] ?? 0) <= 1e-6;
+    if (!carriedChord || hasStartChord) return { ...b, keyChange: undefined, timeChange: undefined };
+    const barBeats = b.beats ?? 4;
+    const existingBeats = b.chordBeats ?? b.chordSymbols.map((_, ci) => (ci * barBeats) / Math.max(1, b.chordSymbols.length));
+    return {
+      ...b,
+      keyChange: undefined,
+      timeChange: undefined,
+      chordSymbols: [carriedChord, ...b.chordSymbols],
+      chordBeats: [0, ...existingBeats],
+    };
+  });
   return { exercise: { bars: cutBars, keySignature, timeSignature }, from, offset, count: cutBars.reduce((n, b) => n + heads(b), 0) };
 }
 
@@ -321,11 +339,26 @@ export function ShapePicker({ card, shapes, onShape }: { card: Card; shapes: Sha
 
 const EMPTY_NUMS: readonly number[] = [];
 
-export function FlowStage({ card, session: s, sheet: source }: { card: Card; session: SessionApi; sheet: LeadSheet }) {
+export function FlowStage({ card, session: s, sheet: source, scoreLabels = "degrees" }: { card: Card; session: SessionApi; sheet: LeadSheet; scoreLabels?: ScoreLabelMode }) {
   const sheet = useMemo(() => card.rhythmPitch !== undefined ? rhythmSheet(source, card.rhythmPitch) : source, [source, card.rhythmPitch]);
   const flow = useMemo(() => flowOf(sheet, card.tl, card.from, card.to, card.first, card.last), [sheet, card]);
-  const over = useMemo(() => melodyOverChords(sheet), [sheet]);
-  const labels = useMemo(() => flow.printed.map((k) => over.degree[k] ?? null), [flow, over]);
+  const homeScale = card.context[card.first]?.scale ?? null;
+  const over = useMemo(() => melodyOverChords(sheet, homeScale), [sheet, homeScale]);
+  const heads = useMemo(() => flow.exercise.bars.flatMap((b) => b.notes.filter((n) => !n.rest)), [flow]);
+  const { labels, labelTones } = useMemo((): { labels: (string | null)[] | null; labelTones: (NoteLabelTone | null)[] | null } => {
+    if (card.rhythmPitch !== undefined || scoreLabels === "off") return { labels: null, labelTones: null };
+    if (scoreLabels === "intervals") {
+      const ivs = melodyIntervals(flow.exercise);
+      return { labels: ivs, labelTones: ivs.map((v) => (v ? "interval" : null)) };
+    }
+    if (scoreLabels === "names") {
+      return { labels: heads.map((h) => nameOfVexKey(h.vexKey) || null), labelTones: null };
+    }
+    return {
+      labels: flow.printed.map((k) => over.degree[k] ?? null),
+      labelTones: flow.printed.map((k) => over.source[k] ?? null),
+    };
+  }, [card.rhythmPitch, scoreLabels, flow, over, heads]);
   // each flow note shows the result of the one time through it stands for
   const results = useMemo(() => {
     const out: NoteResult[] = flow.printed.map(() => null);
@@ -338,7 +371,6 @@ export function FlowStage({ card, session: s, sheet: source }: { card: Card; ses
   const active = s.active >= card.first ? flow.notesOf[s.active - card.first] ?? EMPTY_NUMS : EMPTY_NUMS;
   const ctx = card.context[Math.max(card.first, Math.min(card.last, s.active))];
   const track = useRef<HTMLDivElement>(null);
-  const heads = useMemo(() => flow.exercise.bars.flatMap((b) => b.notes.filter((n) => !n.rest)), [flow]);
   const wrong = useMemo(() => {
     const out: WrongNote[] = [];
     s.shadows.forEach((midi, i) => {
@@ -374,6 +406,7 @@ export function FlowStage({ card, session: s, sheet: source }: { card: Card; ses
         lookahead={zoom.lookahead}
         scale={zoom.scale}
         labels={labels}
+        labelTones={labelTones}
         pulse={s.nudge}
         trackRef={track}
         onZoom={zoom.step}
@@ -385,9 +418,10 @@ export function FlowStage({ card, session: s, sheet: source }: { card: Card; ses
   );
 }
 
-export function MelodyStage({ card, session: s, sheet: source }: { card: Card; session: SessionApi; sheet: LeadSheet }) {
+export function MelodyStage({ card, session: s, sheet: source, scoreLabels = "degrees" }: { card: Card; session: SessionApi; sheet: LeadSheet; scoreLabels?: ScoreLabelMode }) {
   const sheet = useMemo(() => card.rhythmPitch !== undefined ? rhythmSheet(source, card.rhythmPitch) : source, [source, card.rhythmPitch]);
-  const over = useMemo(() => melodyOverChords(sheet), [sheet]);
+  const homeScale = card.context[card.first]?.scale ?? null;
+  const over = useMemo(() => melodyOverChords(sheet, homeScale), [sheet, homeScale]);
   const bars = useMemo(() => {
     const set = new Set<number>();
     for (let i = card.from; i <= card.to; i++) set.add(card.tl.slots[i].bar);
@@ -399,16 +433,31 @@ export function MelodyStage({ card, session: s, sheet: source }: { card: Card; s
   const memoryBars = useMemo(() => cut.exercise.bars.map((_, index) => index), [cut]);
   const gaps = local.length < cut.exercise.bars.length; // bars in between that this card doesn't play
   const heads = useMemo(() => sheet.bars.flatMap((b) => b.notes.filter((n) => !n.rest)), [sheet]);
-  const labels = useMemo(() => {
-    const degrees = over.degree.slice(cut.offset, cut.offset + cut.count);
-    if (!card.spot) return degrees;
-    // a part taken out: every note by name, matching the printed staff spelling
-    const names: (string | null)[] = degrees.map(() => null);
-    for (let i = card.first; i <= card.last; i++)
-      for (const n of card.tl.targets[i].notes.slice(0, 1))
-        names[n - cut.offset] = (heads[n] && nameOfVexKey(heads[n].vexKey)) || spelled(card, i);
-    return names;
-  }, [over, cut, card, heads]);
+  const { labels, labelTones } = useMemo((): { labels: (string | null)[] | null; labelTones: (NoteLabelTone | null)[] | null } => {
+    if (card.spot) {
+      // a part taken out: every note by name, matching the printed staff spelling
+      const names: (string | null)[] = Array.from({ length: cut.count }, () => null);
+      for (let i = card.first; i <= card.last; i++)
+        for (const n of card.tl.targets[i].notes.slice(0, 1))
+          names[n - cut.offset] = (heads[n] && nameOfVexKey(heads[n].vexKey)) || spelled(card, i);
+      return { labels: names, labelTones: null };
+    }
+    if (card.rhythmPitch !== undefined || scoreLabels === "off") return { labels: null, labelTones: null };
+    if (scoreLabels === "intervals") {
+      const ivs = melodyIntervals(cut.exercise);
+      return { labels: ivs, labelTones: ivs.map((v) => (v ? "interval" : null)) };
+    }
+    if (scoreLabels === "names") {
+      return {
+        labels: heads.slice(cut.offset, cut.offset + cut.count).map((h) => nameOfVexKey(h.vexKey) || null),
+        labelTones: null,
+      };
+    }
+    return {
+      labels: over.degree.slice(cut.offset, cut.offset + cut.count),
+      labelTones: over.source.slice(cut.offset, cut.offset + cut.count),
+    };
+  }, [over, cut, card, heads, scoreLabels]);
   const cursor = Math.max(card.first, s.active);
   const printed = useMemo(() => printedResults(card.tl, s.results, cursor), [card, s.results, cursor]);
   const results = useMemo(() => Array.from({ length: cut.count }, (_, k) => printed[cut.offset + k] ?? null), [printed, cut]);
@@ -458,6 +507,7 @@ export function MelodyStage({ card, session: s, sheet: source }: { card: Card; s
             hideBars={s.memoryStage ? s.memoryStage === "page" ? null : memoryBars : card.memory ? local : null}
             noteVisibility={s.memoryStage === "landmarks" ? "landmarks" : s.memoryStage === "hidden" ? "hidden" : "played"}
             noteLabels={s.memoryStage && s.memoryStage !== "page" ? null : labels}
+            noteLabelTones={s.memoryStage && s.memoryStage !== "page" ? null : labelTones}
             cursor
             cursorPulse={s.nudge}
             reentryCue={s.phase === "time" && s.reentry > 0 && s.reentry <= 2}

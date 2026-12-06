@@ -234,7 +234,9 @@ export function Ready({
         {partial && partialProgress ? (
           <div className="ss-resume-banner" role="region" aria-label="Unfinished session">
             <span className="ss-resume-copy">
-              <strong>Unfinished</strong> · {partialProgress.done} of {partialProgress.total} done · {partialProgress.remaining} left{playedMins ? ` · ${playedMins}m` : ""}
+              <strong>Unfinished</strong> · {partialProgress.done === 0 && partial.visit
+                ? `In progress · ♩${partial.visit.bpm} · ${partialProgress.remaining} left`
+                : `${partialProgress.done} of ${partialProgress.total} done · ${partialProgress.remaining} left`}{playedMins ? ` · ${playedMins}m` : ""}
             </span>
             <span className="ss-resume-actions">
               <button type="button" className="ss-resume-go" disabled={!keysOn} onClick={onResume}>Resume</button>

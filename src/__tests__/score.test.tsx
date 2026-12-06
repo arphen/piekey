@@ -150,3 +150,57 @@ it("engraves readable ledger lines and staff bands instead of VexFlow's dark #44
   act(() => root.unmount());
   host.remove();
 });
+
+it("renders degree and interval noteLabels with distinct tones for out-of-key degrees and intervals", () => {
+  const bar = {
+    barIndex: 0,
+    chordSymbols: [],
+    notes: [
+      { rest: false, midi: 72, vexKey: "c/5", accidental: null, duration: "q" as const, dotted: false, startBeat: 0, durationBeats: 1, string: 1, fret: 1 },
+      { rest: false, midi: 70, vexKey: "a#/4", accidental: "#" as const, duration: "q" as const, dotted: false, startBeat: 1, durationBeats: 1, string: 2, fret: 3 },
+      { rest: false, midi: 69, vexKey: "a/4", accidental: "n" as const, duration: "h" as const, dotted: false, startBeat: 2, durationBeats: 2, string: 2, fret: 2 },
+    ],
+  };
+  const exercise = { bars: [bar], keySignature: "C", timeSignature: "4/4" };
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+
+  act(() =>
+    root.render(
+      <Score
+        exercise={exercise}
+        activeStep={-1}
+        results={[]}
+        showFingering={false}
+        noteLabels={["1", "♭7", "6"]}
+        noteLabelTones={["scale", "outside", "scale"]}
+      />,
+    ),
+  );
+  const texts = [...host.querySelectorAll("svg text")];
+  const labelFor = (t: string) => texts.find((el) => el.textContent === t);
+  expect(labelFor("1")).toBeTruthy();
+  expect(labelFor("♭7")).toBeTruthy();
+  expect(labelFor("6")).toBeTruthy();
+  expect(labelFor("♭7")?.getAttribute("fill")).not.toBe(labelFor("1")?.getAttribute("fill"));
+
+  act(() =>
+    root.render(
+      <Score
+        exercise={exercise}
+        activeStep={-1}
+        results={[]}
+        showFingering={false}
+        noteLabels={[null, "↓M2", "↓m2"]}
+        noteLabelTones={[null, "interval", "interval"]}
+      />,
+    ),
+  );
+  const ivTexts = [...host.querySelectorAll("svg text")].map((el) => el.textContent);
+  expect(ivTexts).toContain("↓M2");
+  expect(ivTexts).toContain("↓m2");
+
+  act(() => root.unmount());
+  host.remove();
+});

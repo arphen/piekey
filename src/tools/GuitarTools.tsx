@@ -3,6 +3,7 @@ import { BeatPulse, PracticeAtmosphere } from "../components/PracticeAtmosphere"
 import { Glyph } from "../components/Glyph";
 import { GuitarPad, SummonVisual, useSummon, type PadRow } from "../components/GuitarPad";
 import { InputBar } from "../components/InputBar";
+import { claimSpace } from "../components/keyboard";
 import type { InputApi } from "../listen/useInput";
 import { PracticeWindowBoundary } from "../platform/PracticeWindowBoundary";
 import { PoolRoom, usePoolEmit } from "../pool/PoolRoom";
@@ -82,8 +83,15 @@ export function GuitarToolsRoom({ input, onClose, initialTool = "tuner", initial
       setError("");
     }
   }, [initialTool, playback.stop]);
-  const keyboard = useRef({ pad, close });
-  keyboard.current = { pad, close };
+  const keyboard = useRef<{ pad: number | null; close(): void; tool: Tool; toggleClick(): void }>({
+    pad,
+    close,
+    tool,
+    toggleClick: () => undefined,
+  });
+  keyboard.current.pad = pad;
+  keyboard.current.close = close;
+  keyboard.current.tool = tool;
   useEffect(() => {
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     room.current?.focus({ preventScroll: true });
@@ -106,6 +114,8 @@ export function GuitarToolsRoom({ input, onClose, initialTool = "tuner", initial
         event.preventDefault();
         if (keyboard.current.pad !== null) setPad(null);
         else keyboard.current.close();
+      } else if (keyboard.current.pad === null && keyboard.current.tool === "metronome" && claimSpace(event)) {
+        keyboard.current.toggleClick();
       } else if (event.key === "Tab") {
         const scope = keyboard.current.pad !== null ? room.current?.querySelector<HTMLElement>(".ss-pad") : room.current;
         const controls = [...scope?.querySelectorAll<HTMLElement>('button:not(:disabled), select:not(:disabled), input:not(:disabled):not([type="hidden"]), a[href], [tabindex]:not([tabindex="-1"])') ?? []].filter((element) => {
@@ -161,6 +171,7 @@ export function GuitarToolsRoom({ input, onClose, initialTool = "tuner", initial
       void playback.play(0, 0, true).catch(() => setError("Audio could not start. Try Start again."));
     }
   };
+  keyboard.current.toggleClick = toggleClick;
   const cycleDivision = () => setDivision(DIVISIONS[(DIVISIONS.indexOf(division) + 1) % DIVISIONS.length]);
   const changeMeter = (next: BeatsPerBar) => {
     if (next === beats || !METERS.includes(next)) return;

@@ -6,7 +6,7 @@ import type { LeadSheet } from "../tunes/musicxml";
 import type { Target, Timeline, Voice } from "../tunes/order";
 import { parsePassageId, passageId, passageLabel, passageTimeline, validPassage } from "../tunes/passage";
 import { chooseWindow, fingerLine, fitWindow, MAX_FRET, notesIn, windowAt, type Window } from "./fingering";
-import { analyze, makeScale, nice, parseChord, pretty, relativeKey, romanOf, spellForContext, spellIn, type Cadence, type Chord, type ChordEvent, type Harmony, type Scale } from "./harmony";
+import { analyze, makeScale, nice, parseChord, pretty, relativeKey, romanOf, scaleFromKeySignature, spellForContext, spellIn, type Cadence, type Chord, type ChordEvent, type Harmony, type Scale } from "./harmony";
 import { echoOfTune, earPhrase } from "./ear";
 import { ECHO_LEVELS, START_LEVEL } from "./echoStats";
 import { stringPrompts, thirdPrompts, tonePrompts, STRING_NAMES, type Prompt } from "./fretboard";
@@ -439,11 +439,19 @@ export function buildDeck(sheet: LeadSheet, tl: Timeline, opts: { window?: numbe
   const home = harmony.home;
   const homeScale = makeScale(home.tonic, home.mode === "minor" ? "naturalMinor" : "major", home.tonicName);
   const homeFallback: Context = { chord: null, scale: homeScale, next: null, roman: "" };
+  const scaleByBar: Scale[] = [];
+  let barScale = homeScale;
+  for (const bar of sheet.bars) {
+    if (bar.keyChange) barScale = scaleFromKeySignature(bar.keyChange);
+    scaleByBar.push(barScale);
+  }
   const plan = buildPlan(sheet, tl);
   const melodyTl: Timeline = fromFile ? tl : { ...tl, comp: songComp, bass: songBass };
   const melodyContext: (Context | null)[] = tl.targets.map((x) => {
     const s = allSpans.find((sp) => x.t >= sp.t - 1e-6 && x.t < sp.t + sp.dur - 1e-6);
-    return s ? { chord: s.chord, scale: s.scale, next: s.next, roman: s.roman } : homeFallback;
+    if (s) return { chord: s.chord, scale: s.scale, next: s.next, roman: s.roman };
+    const sc = scaleByBar[x.bar] ?? homeScale;
+    return sc === homeScale ? homeFallback : { chord: null, scale: sc, next: null, roman: "" };
   });
   // Each step of the plan builds on the one before it, except the opening section's first two
   // chunks, which are both open so the first session can work through them before joining.

@@ -173,6 +173,11 @@ export function Harm({ ctx, scale = false }: { ctx: Context | null | undefined; 
           {scale ? <span>{ctx.scale.name}</span> : null}
           {next ? <em>→ {pretty(next.symbol)}</em> : null}
         </>
+      ) : ctx?.scale ? (
+        <>
+          <b className="ss-harm-scale" key={ctx.scale.id}>{ctx.scale.name}</b>
+          <span>{ctx.scale.names.join(" · ")}</span>
+        </>
       ) : null}
     </div>
   );

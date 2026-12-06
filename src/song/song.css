@@ -812,6 +812,11 @@
   line-height: 1;
 }
 
+.ss-harm b.ss-harm-scale {
+  font-size: clamp(19px, 2.1vw, 25px);
+  color: var(--ink-soft);
+}
+
 .ss-harm i {
   font-style: normal;
   font-family: var(--font-mono);

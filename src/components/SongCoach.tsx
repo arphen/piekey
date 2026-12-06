@@ -31,6 +31,7 @@ import { Ear } from "./Ear";
 import { FreePlay } from "./FreePlay";
 import { drawerToneKeys, GuitarPad, ToneTag, toneKeysFor, useNoteKeys, useSummon, useToneKeys, type PadRow } from "./GuitarPad";
 import { type LabelMode } from "./Fretboard";
+import { claimSpace, isSpaceKey } from "./keyboard";
 import { PracticeAtmosphere } from "./PracticeAtmosphere";
 import { SessionSummary } from "./SessionSummary";
 import { PracticeWindowBoundary } from "../platform/PracticeWindowBoundary";
@@ -50,7 +51,7 @@ import "../song/coach-flow.css";
 import { Drawer, Gear } from "./coach/Drawer";
 import { Ready } from "./coach/Ready";
 import { Running } from "./coach/Running";
-import { flows, pitchClassesOf, playableShapes, type RoomTool } from "./coach/shared";
+import { SCORE_LABEL_MODES, flows, pitchClassesOf, playableShapes, readScoreLabels, saveScoreLabels, type RoomTool, type ScoreLabelMode } from "./coach/shared";
 
 // The practice session, quiet under the shell's header: one exercise at a time, hands on the guitar. The
 // guitar runs it: hold a note to begin, play to move on, start over whenever. Single notes the
@@ -75,6 +76,8 @@ interface SongCoachProps {
   initialCardId?: string; // an exercise chosen on the overview or a focused mode
   /** Start running `initialCardId` immediately on mount, skipping the Ready lobby. */
   autoStart?: boolean;
+  /** Reopen an unfinished exercise directly (paused) after a reload or modal return. */
+  autoResume?: boolean;
   /** Behind another tab: no input reaches the room, the session holds still, the pool rests. */
   parked?: boolean;
   /** Lets the host finish and save the session before it replaces the room's music. */
@@ -159,7 +162,7 @@ export function SongCoach(props: SongCoachProps) {
 }
 
 /** The practice room must remain inside a stable PracticeWindowBoundary while changing tunes. */
-export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_TUNES, skipSongs, skippedTunes, onIncludeSkipped, curriculum: curriculumLaunch = false, mixIds, focus: launchFocus = "all", initialCardId, autoStart = false, parked = false, handle, onLive, onSurface, request, served: servedRef }: SongCoachProps) {
+export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_TUNES, skipSongs, skippedTunes, onIncludeSkipped, curriculum: curriculumLaunch = false, mixIds, focus: launchFocus = "all", initialCardId, autoStart = false, autoResume = false, parked = false, handle, onLive, onSurface, request, served: servedRef }: SongCoachProps) {
   // a curriculum room can be narrowed to "just technique" from Ready (the session scope, F)
   const [scope, setScope] = useState<"full" | "technique">("full");
   const focus: Focus = launchFocus === "all" && scope === "technique" ? "technique" : launchFocus;
@@ -270,7 +273,28 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
   const [gapIds, setGapIds] = useState<ReadonlySet<string>>(() => new Set()); // a focus on time: these play with gaps in the band
   const [sessionBlocks, setSessionBlocks] = useState<SessionPlan["blocks"]>(() => direct?.blocks ?? []);
   const outputs = useOutputs();
-  const [labels, setLabels] = useState<LabelMode>("names");
+  const [labels, setLabelsState] = useState<LabelMode>(() => {
+    try { return localStorage.getItem("guitar-fret-labels") === "degrees" ? "degrees" : "names"; } catch { return "names"; }
+  });
+  const setLabels = useCallback((next: LabelMode | ((prev: LabelMode) => LabelMode)) => {
+    setLabelsState((prev) => {
+      const value = typeof next === "function" ? next(prev) : next;
+      try { localStorage.setItem("guitar-fret-labels", value); } catch { /* ignore */ }
+      return value;
+    });
+  }, []);
+  const [scoreLabels, setScoreLabelsState] = useState<ScoreLabelMode>(readScoreLabels);
+  const setScoreLabels = useCallback((mode: ScoreLabelMode) => {
+    saveScoreLabels(mode);
+    setScoreLabelsState(mode);
+  }, []);
+  const cycleScoreLabels = useCallback(() => {
+    setScoreLabelsState((cur) => {
+      const next = SCORE_LABEL_MODES[(SCORE_LABEL_MODES.indexOf(cur) + 1) % SCORE_LABEL_MODES.length];
+      saveScoreLabels(next);
+      return next;
+    });
+  }, []);
   const [menu, setMenu] = useState(false);
   const [free, setFree] = useState(false); // free play: nothing asked, a click that follows the player
   const [freeInstruments, setFreeInstruments] = useState(false);
@@ -428,19 +452,37 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     const snap = session.snapshot?.();
     if (snap) persistPartial(snap);
     else if (finished) clearPartialSession(sheet.id, focus);
-  }, [running, finished, session.pos, session.queue, session.log, session.phase, session.selfGuided, sheet.id, focus, persistPartial]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [running, finished, session.pos, session.queue, session.log, session.phase, session.selfGuided, session.bpm, session.bankedBpm, session.passes?.length, session.passLog?.length, session.paused, session.memoryStage, session.spot, menu, calib, tools, free, parked, sheet.id, focus, persistPartial]); // eslint-disable-line react-hooks/exhaustive-deps
+  // When reopening the app/room with an exercise that was left open, restore it directly (paused)
+  // so the current exercise stays open across reloads and Devices/Ear/Triads visits.
+  const autoResumed = useRef(false);
   useEffect(() => {
-    const onUnload = () => {
+    if (!autoResume || autoResumed.current || running || direct) return;
+    const saved = resolvePartialSession(loadPartialSession(sheet.id, focus), deck);
+    if (!saved) return;
+    autoResumed.current = true;
+    setGapIds(new Set(saved.gapIds));
+    setSessionBlocks(saved.blocks);
+    setChosenCard(undefined);
+    session.resumeFrom?.(saved, { paused: true });
+  }, [autoResume, running, direct, sheet.id, focus, deck]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const onSave = () => {
       const p = persistRef.current;
       if (!p.running) return;
       const snap = p.session.snapshot?.();
       if (snap) p.persistPartial(snap);
     };
-    window.addEventListener("pagehide", onUnload);
-    window.addEventListener("beforeunload", onUnload);
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") onSave();
+    };
+    window.addEventListener("pagehide", onSave);
+    window.addEventListener("beforeunload", onSave);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      window.removeEventListener("pagehide", onUnload);
-      window.removeEventListener("beforeunload", onUnload);
+      window.removeEventListener("pagehide", onSave);
+      window.removeEventListener("beforeunload", onSave);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
   const inputSetup = currentInputSetup();
@@ -882,7 +924,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
   ];
 
   // keys: all optional. Space pauses, arrows (or a page-turner pedal) skip and go again, −/+ tempo, S settings
-  const act = { session, menu, pad, calib, free, freeInstruments, choosingTune, tools, endCalib, close, beginNow, resumePartial, carryOnSession, partial, persistPartial, openMenu, closeMenu, openPad, closePad, openFree, closeFree, openTools, closeTools, inExercise, barAlone, flowing, hasScore, scoreZoom, parked, running, finished };
+  const act = { session, menu, pad, calib, free, freeInstruments, choosingTune, tools, endCalib, close, beginNow, resumePartial, carryOnSession, partial, persistPartial, openMenu, closeMenu, openPad, closePad, openFree, closeFree, openTools, closeTools, inExercise, barAlone, flowing, hasScore, scoreZoom, cycleScoreLabels, parked, running, finished };
   const actRef = useRef(act);
   actRef.current = act;
 
@@ -957,21 +999,41 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       const a = actRef.current;
       if (a.parked) return;
       const s = a.session;
-      const el = e.target as HTMLElement;
+      const el = e.target as HTMLElement | null;
       const k = e.key;
       if (a.choosingTune || a.tools || a.freeInstruments) return;
-      if (["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName)) return;
-      if (el.tagName === "BUTTON" && (k === " " || k === "Enter")) return;
       if (a.calib) {
-        if (k === "Escape") a.endCalib();
-        else return;
-      } else if (a.free) {
-        if (k === "Escape") a.closeFree();
-        else return;
-      } else if (k === "Escape") {
+        if (k === "Escape") { e.preventDefault(); a.endCalib(); }
+        return;
+      }
+      if (a.free) {
+        if (k === "Escape") { e.preventDefault(); a.closeFree(); }
+        return;
+      }
+      // Space owns pause/resume (and Ready/Result/Summary carry-on) outside overlays and text fields,
+      // even when a button, range slider, select or fretboard cell still holds focus.
+      if (a.pad === null && !a.menu && isSpaceKey(e)) {
+        if (!claimSpace(e)) return;
+        if (!s.running) {
+          if (a.partial) a.resumePartial();
+          else a.beginNow();
+        } else if (s.finished) {
+          a.carryOnSession();
+        } else if (s.phase === "result") {
+          s.next();
+        } else {
+          s.togglePause();
+        }
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (el && ["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName)) return;
+      if (el?.tagName === "BUTTON" && k === "Enter") return;
+      if (k === "Escape") {
         if (a.pad !== null) a.closePad();
         else if (a.menu) a.closeMenu();
         else if (!document.fullscreenElement) a.close();
@@ -986,16 +1048,15 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
       } else if (a.menu) return;
       else if (k === "f") a.openFree();
       else if (!s.running) {
-        if (k === " " || k === "Enter") {
+        if (k === "Enter") {
           if (a.partial) a.resumePartial();
           else a.beginNow();
         } else return;
       } else if (s.finished) {
-        if (k === " " || k === "Enter") {
+        if (k === "Enter") {
           a.carryOnSession();
         } else return;
-      } else if (s.phase === "result" && (k === " " || k === "Enter")) s.next();
-      else if (k === " ") s.togglePause();
+      } else if (s.phase === "result" && k === "Enter") s.next();
       else if (k === "ArrowRight" || k === "PageDown") s.skip();
       else if (k === "ArrowLeft" || k === "PageUp") s.again();
       else if (k === "h") s.hear();
@@ -1006,14 +1067,17 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
       else if (k === "+" || k === "=") s.tempo(4);
       else if (k === "c") s.setClick((c) => !c);
       else if (k === "g") s.updateSettings({ guide: !s.settings.guide });
-      else if (k === "l") setLabels((l) => (l === "names" ? "degrees" : "names"));
+      else if (k === "l") {
+        if (s.card?.view === "score") a.cycleScoreLabels();
+        else setLabels((l) => (l === "names" ? "degrees" : "names"));
+      }
       else if ((k === "z" || k === "x") && a.hasScore) a.scoreZoom.step(k === "z" ? 1 : -1);
       else return;
       e.preventDefault();
       (document.activeElement as HTMLElement | null)?.blur?.();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
   const fam = session.card?.family;
@@ -1149,6 +1213,8 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
           sheet={sheets.get(session.card?.tuneId ?? "") ?? sheet}
           input={input}
           labels={labels}
+          scoreLabels={scoreLabels}
+          onCycleScoreLabels={cycleScoreLabels}
           ring={summonRing}
           earTag={<ToneTag pc={tonesLive && !menu ? toneKeys[1] : null} lit={tapped === 1} />}
           held={held}
@@ -1182,6 +1248,8 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
           onWindow={(p) => (setWindowP(p), session.updateSettings({ window: p }))}
           labels={labels}
           onLabels={setLabels}
+          scoreLabels={scoreLabels}
+          onScoreLabels={setScoreLabels}
           full={full}
           onFull={toggleFull}
           tones={switchTones}

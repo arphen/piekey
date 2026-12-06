@@ -24,14 +24,14 @@ import { noteName } from "./deck";
 import { finishTake, record } from "../audio/recorder";
 import { keepPracticeWrite } from "../platform/practiceWindow";
 import { createEvidence, type EvidenceLog } from "./evidence";
-import { applyResult, carryOver, excludeCard, headStart, isExcluded, loadStores, logAttempt, planExtra, planSession, restoreCard, saveStores, seedUnits, today, unlocked as isUnlocked, type AttemptConditions, type LoopMode, type Result, type Settings, type Store } from "./leitner";
+import { applyResult, carryOver, excludeCard, headStart, isExcluded, loadStores, logAttempt, planExtra, planSession, restoreCard, saveStores, seedUnits, today, unlocked as isUnlocked, type AttemptConditions, type CardState, type LoopMode, type Result, type Settings, type Store } from "./leitner";
 import { absoluteId, saveCarry } from "./carry";
 import { assignNoteKeys, commandMidis } from "./notekeys";
 import { createTrouble, spotCard, spotOf, type Spot } from "./spot";
 import { meanShare } from "./stats";
 import { useChordFollower } from "./useChordFollower";
 import { isShared, tuneOf } from "./ids";
-import type { SessionSnapshot } from "./resume";
+import type { SessionSnapshot, VisitSnapshot } from "./resume";
 import { familyBest, familyStartBpm } from "./technique";
 import { barsHeard, createBreakdown, passageCeiling, updateBars, weakBars, type BarBook } from "./bars";
 import { afterPause, effectivePass, enoughBpm, manualTempo, startVisit, stay, visitPass, type VisitConfig, type VisitState } from "./visit";
@@ -238,7 +238,23 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   const [log, setLog] = useState<Outcome[]>([]);
   const [loopKey, setLoopKey] = useState(0);
   const [listenKey, setListenKey] = useState(0);
-  const [click, setClick] = useState(true);
+  const [click, setClickState] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem("guitar-session-click");
+      if (saved === "0") return false;
+      if (saved === "1") return true;
+    } catch {
+      // storage unavailable
+    }
+    return true;
+  });
+  const setClick = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    setClickState((prev) => {
+      const value = typeof next === "function" ? next(prev) : next;
+      try { localStorage.setItem("guitar-session-click", value ? "1" : "0"); } catch { /* ignore */ }
+      return value;
+    });
+  }, []);
   const [flow, setFlow] = useState(0.5); // how it is going right now, 0..1
   const [run, setRun] = useState(0); // notes landed in a row, right now
   const [nudge, setNudge] = useState(0); // times the app has spoken up in a silence, this card
@@ -276,6 +292,10 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   const priorBestRef = useRef<number | null>(null);
   const startBpmRef = useRef(initTempo);
   const bankedRef = useRef<{ bpm: number; share: number; conditions: AttemptConditions } | null>(null);
+  const cardPreVisitRef = useRef<CardState | undefined>(undefined);
+  const visitCommittedRef = useRef(false);
+  const pendingRestoreRef = useRef<VisitSnapshot | null>(null);
+  const pendingRestorePausedRef = useRef(false);
   const runBars = useRef<Outcome["bars"]>(undefined); // the last run-through, bar by bar
   const returnTo = useRef<Phase | null>(null); // where a "hear it again" goes back to
   const lostInput = useRef(false);
@@ -324,6 +344,38 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   const minTempo = tempoBounds?.minBpm ?? MIN_BPM;
   const maxTempo = tempoBounds?.targetBpm ?? MAX_BPM;
   const arrangementFor = (id: string) => options.arrangementFingerprints?.get(id) ?? (id === tuneIds[0] ? options.arrangementFingerprint : undefined);
+  const arrangementForRef = useRef(arrangementFor);
+  arrangementForRef.current = arrangementFor;
+  const deckRef = useRef(deck);
+  deckRef.current = deck;
+  const cardRef = useRef(card);
+  cardRef.current = card;
+  const spottedRef = useRef(spotted);
+  spottedRef.current = spotted;
+  const visitSnapRef = useRef<Omit<VisitSnapshot, "banked" | "memorySeen" | "exposed" | "cardMs" | "visitState"> | null>(null);
+  visitSnapRef.current = whole
+    ? {
+        cardId: whole.id,
+        phase,
+        bpm,
+        target,
+        startBpm: startBpmRef.current,
+        handTempo,
+        heardBpm,
+        passes,
+        passLog,
+        takes,
+        lastTake,
+        loopLocked,
+        freeRide,
+        wrapUp,
+        slowed,
+        backed,
+        spotted,
+        spot: spotState ? { from: spotState.from, to: spotState.to, first: spotState.first, last: spotState.last, asked: spotState.asked, band: spotState.band } : null,
+        memoryStage,
+      }
+    : null;
   const initialMemory = useMemo(() => {
     const day = today();
     const previous = [...(storeRef.current.history ?? [])].reverse().find((attempt) => attempt.id === whole?.id && attempt.result !== "skip");
@@ -523,7 +575,130 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
 
   const start = useCallback(() => begin(planSession(deck, storeRef.current, today())), [begin, deck]);
 
+  /** Persist bar-by-bar mastery immediately so reloading or navigating away never drops heard bars. */
+  const persistBars = useCallback(
+    (nextBars: BarBook) => {
+      if (selfGuidedRef.current) return;
+      if (nextBars === (storeRef.current.bars ?? {}) || !Object.keys(nextBars).length) return;
+      const n: Store = { ...storeRef.current, bars: nextBars };
+      storeRef.current = n;
+      saveStore(n);
+      setStore(n);
+    },
+    [saveStore],
+  );
+
+  /**
+   * Checkpoint a newly proven clean tempo into the card store mid-visit without incrementing box,
+   * seen/clean counts, or appending a duplicate history row yet (sync-safe: merge.ts takes max
+   * bestCleanBpm and keeps box/seen unchanged until conclude/commitBanked records the visit once).
+   */
+  const checkpointCleanBpm = useCallback(
+    (c: Card, cleanBpm: number) => {
+      if (selfGuidedRef.current || visitCommittedRef.current || !Number.isFinite(cleanBpm) || cleanBpm <= 0) return;
+      const before = storeRef.current;
+      const cur = before.cards[c.id];
+      const pre = cardPreVisitRef.current;
+      const farBelow = pre !== undefined && pre.box >= 2 && c.goalBpm - cleanBpm >= 20;
+      const step = farBelow ? 6 : 4;
+      const nextCardBpm = Math.max(cur?.bpm ?? c.bpm, Math.min(c.goalBpm, cleanBpm + step));
+      const nextBest = Math.max(cur?.bestCleanBpm ?? 0, cleanBpm);
+      if (cur && cur.bestCleanBpm === nextBest && cur.bpm === nextCardBpm) return;
+      const day = today();
+      const nextCard: CardState = cur
+        ? { ...cur, bpm: nextCardBpm, bestCleanBpm: nextBest }
+        : { box: 1, due: day, bpm: nextCardBpm, bestCleanBpm: nextBest, seen: 0, clean: 0, last: "clean" };
+      const n: Store = {
+        ...before,
+        cards: { ...before.cards, [c.id]: nextCard },
+        ...(barBook.current !== (before.bars ?? {}) && Object.keys(barBook.current).length ? { bars: barBook.current } : {}),
+      };
+      storeRef.current = n;
+      saveStore(n);
+      setStore(n);
+    },
+    [saveStore],
+  );
+
+  /**
+   * Permanently bank an already-earned clean pass if the player stops, leaves, or switches away
+   * before explicitly advancing past the exercise. Runs at most once per visit.
+   */
+  const commitBanked = useCallback((): Outcome | null => {
+    const c = cardRef.current;
+    const banked = bankedRef.current;
+    if (!c || !banked || selfGuidedRef.current || visitCommittedRef.current || phaseRef.current === "result") return null;
+    const before = storeRef.current;
+    const prev = cardPreVisitRef.current;
+    const day = today();
+    let nextState = applyResult(prev, c, "clean", banked.bpm, day);
+    let used = 0;
+    if (!prev) {
+      const head = headStart(nextState, before.credit?.[c.id] ?? 0, day);
+      nextState = head.state;
+      used = head.used;
+    }
+    const from = prev?.box ?? 0;
+    const prior = priorBestRef.current;
+    const newBest = Boolean(Number.isFinite(banked.bpm) && banked.bpm > 0 && c.goalBpm > c.bpm && (prior === null || banked.bpm > prior));
+    const unlocked = from < 2 && nextState.box >= 2
+      ? deckRef.current.cards.filter((entry) => entry.needs === c.id && !before.cards[entry.id]).slice(0, 2).map((entry) => entry.title)
+      : [];
+    const o: Outcome = {
+      id: c.id,
+      at: posRef.current,
+      result: "clean",
+      from,
+      to: nextState.box,
+      bpm: banked.bpm,
+      share: banked.share,
+      secs: Math.round(clock.current.card / 1000),
+      also: [],
+      spots: spottedRef.current,
+      secret: c.secret,
+      conditions: banked.conditions,
+      priorBest: prior,
+      startBpm: startBpmRef.current,
+      newBest,
+      ...(unlocked.length ? { unlocked } : {}),
+    };
+    let n: Store = { ...before, cards: { ...before.cards, [c.id]: nextState } };
+    if (barBook.current !== (before.bars ?? {}) && Object.keys(barBook.current).length) n = { ...n, bars: barBook.current };
+    if (used) n = { ...n, credit: { ...n.credit, [c.id]: (n.credit?.[c.id] ?? 0) - used } };
+    const carried = carryOver(n, deckRef.current, c, day);
+    n = carried.store;
+    o.also = carried.moved;
+    n = logAttempt(n, {
+      uid: crypto.randomUUID(),
+      id: c.id,
+      day,
+      at: Date.now(),
+      timingMeasured: latencyMeasured(),
+      goalBpm: c.goalBpm,
+      arrangementFingerprint: arrangementForRef.current(c.tuneId),
+      result: "clean",
+      bpm: banked.bpm,
+      share: o.share,
+      secs: o.secs,
+      from,
+      to: o.to,
+      ev: evidenceRef.current.done(),
+      conditions: banked.conditions,
+    });
+    storeRef.current = n;
+    saveStore(n);
+    setStore(n);
+    visitCommittedRef.current = true;
+    bankedRef.current = null;
+    setBankedBpm(null);
+    const nextLog = [...logRef.current, o];
+    logRef.current = nextLog;
+    setLog(nextLog);
+    return o;
+  }, [saveStore]);
+
   const finish = useCallback(() => {
+    commitBanked();
     stop();
     hush();
     setFinished(true);
@@ -557,13 +732,13 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     storeRef.current = n;
     saveStore(n);
     setStore(n);
-  }, [stop, saveStore]);
+  }, [commitBanked, stop, saveStore]);
 
   const currentConcluded = Boolean(outcome && outcome.at === pos && phase === "result");
   const resumePos = currentConcluded ? pos + 1 : pos;
   const remaining = running && queue.length > 0 ? Math.max(0, queue.length - resumePos) : 0;
 
-  /** Snapshot of an unfinished session so it can be resumed across exits or reloads. */
+  /** Snapshot of an unfinished session (including operational state of the open exercise) so it can be resumed across exits or reloads. */
   const snapshot = useCallback((includeInactive = false): SessionSnapshot | null => {
     if (!includeInactive && !runningRef.current) return null;
     const q = queueRef.current;
@@ -572,7 +747,24 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     const doneNow = Boolean(outcomeRef.current && outcomeRef.current.at === p && phaseRef.current === "result");
     const nextPos = doneNow ? p + 1 : p;
     if (nextPos >= q.length) return null;
-    if (nextPos === 0 && logRef.current.length === 0) return null;
+    const liveVisit = visitSnapRef.current;
+    const visitSnap: VisitSnapshot | null =
+      !doneNow && liveVisit && liveVisit.cardId === q[nextPos]
+        ? {
+            ...liveVisit,
+            passes: [...liveVisit.passes],
+            passLog: liveVisit.passLog.slice(-16),
+            takes: { ...liveVisit.takes },
+            lastTake: liveVisit.lastTake ? { ...liveVisit.lastTake } : null,
+            banked: bankedRef.current ? { ...bankedRef.current, conditions: { ...bankedRef.current.conditions } } : null,
+            memorySeen: [...memorySeen.current],
+            exposed: exposed.current,
+            committed: visitCommittedRef.current,
+            cardMs: Math.round(clock.current.card),
+            visitState: { ...visit.current, shares: [...visit.current.shares], push: visit.current.push ? { ...visit.current.push } : null },
+          }
+        : null;
+    if (nextPos === 0 && logRef.current.length === 0 && !visitSnap) return null;
     return {
       queue: [...q],
       pos: nextPos,
@@ -581,21 +773,27 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       activeMs: Math.round(clock.current.active),
       recordedOutcomes: recorded.current.outcomes,
       recordedMs: Math.round(recorded.current.ms),
+      visit: visitSnap,
     };
   }, []);
 
-  /** Restore a saved partial session right where the player left off. */
+  /** Restore a saved partial session right where the player left off, including mid-exercise operational state. */
   const resumeFrom = useCallback(
-    (saved: SessionSnapshot) => {
+    (saved: SessionSnapshot, opts?: { paused?: boolean }) => {
       if (!saved.queue.length || saved.pos >= saved.queue.length) return;
-      ensureAudio();
-      void Tone.start().catch(() => undefined);
+      const startPaused = Boolean(opts?.paused);
+      if (!startPaused) {
+        ensureAudio();
+        void Tone.start().catch(() => undefined);
+      }
+      pendingRestoreRef.current = saved.visit ?? null;
+      pendingRestorePausedRef.current = startPaused;
       setQueue([...saved.queue]);
       setPos(saved.pos);
       setFinished(false);
       setSelfGuided(saved.selfGuided);
       setEnding(false);
-      setPaused(false);
+      setPaused(startPaused);
       setAway(false);
       lostInput.current = false;
       const restoredLog = [...saved.log];
@@ -603,9 +801,9 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       setLog(restoredLog);
       recorded.current = { outcomes: saved.recordedOutcomes, ms: saved.recordedMs };
       const now = performance.now();
-      clock.current = { active: saved.activeMs, card: 0, heard: now, event: now, nudges: 0 };
+      clock.current = { active: saved.activeMs, card: saved.visit?.cardMs ?? 0, heard: now, event: now, nudges: 0 };
       setRunning(true);
-      if (!saved.selfGuided && (input.status === "idle" || input.status === "error")) void input.start();
+      if (!startPaused && !saved.selfGuided && (input.status === "idle" || input.status === "error")) void input.start();
     },
     [input],
   );
@@ -690,55 +888,76 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   useEffect(() => {
     if (!card) return;
     stop();
+    const restoredVisit = pendingRestoreRef.current && pendingRestoreRef.current.cardId === card.id ? pendingRestoreRef.current : null;
+    const restoredPaused = restoredVisit ? pendingRestorePausedRef.current : false;
+    pendingRestoreRef.current = null;
+    pendingRestorePausedRef.current = false;
+
+    const rawState = storeRef.current.cards[card.id];
+    const effectivePrev = rawState && rawState.seen > 0 ? rawState : undefined;
+    cardPreVisitRef.current = effectivePrev;
+    visitCommittedRef.current = false;
+
     timeStarts.current = 0;
-    bankedRef.current = null;
+    bankedRef.current = restoredVisit?.banked ? { ...restoredVisit.banked, conditions: { ...restoredVisit.banked.conditions } } : null;
     backFrom.current = null;
     parking.current = false;
     barBook.current = storeRef.current.bars ?? {};
-    checked.current = false;
+    checked.current = Boolean(restoredVisit && restoredVisit.passes.length > 0);
     unit.current = null;
     holds.current = 0;
     returnTo.current = null;
     ownTempo.current = null;
     memoryVisit.current = cardKey;
-    setMemoryStage(initialMemory.stage);
-    memorySeen.current = new Set(memoryExercise ? [initialMemory.stage] : []);
+    const stage = restoredVisit ? restoredVisit.memoryStage : initialMemory.stage;
+    setMemoryStage(stage);
+    memorySeen.current = new Set(
+      restoredVisit
+        ? restoredVisit.memorySeen.length ? restoredVisit.memorySeen : [stage]
+        : memoryExercise ? [initialMemory.stage] : [],
+    );
     // A later-day task is still rehearsed if this tune has already been practised today.
-    exposed.current = initialMemory.rehearsed;
-    interrupted.current = false;
+    exposed.current = restoredVisit ? restoredVisit.exposed || restoredVisit.passes.length > 0 : initialMemory.rehearsed;
+    interrupted.current = Boolean(restoredVisit);
     assessment.current = undefined;
     assessedBpm.current = undefined;
     manualTempoChanged.current = false;
     const now = performance.now();
-    clock.current = { ...clock.current, card: 0, event: now, nudges: 0 };
-    setPhase("intro");
-    setTakes({ clean: 0, unclean: 0 });
-    setLastTake(null);
-    setPasses([]);
-    setPassLog([]);
+    clock.current = { ...clock.current, card: restoredVisit?.cardMs ?? 0, event: now, nudges: 0 };
+    const restoredPhase: Phase = restoredVisit
+      ? restoredVisit.phase === "pace" || restoredVisit.phase === "time"
+        ? restoredVisit.phase
+        : restoredVisit.passes.length > 0 ? "time" : "intro"
+      : "intro";
+    setPhase(restoredPhase);
+    setTakes(restoredVisit ? { ...restoredVisit.takes } : { clean: 0, unclean: 0 });
+    setLastTake(restoredVisit?.lastTake ? { ...restoredVisit.lastTake } : null);
+    setPasses(restoredVisit && !restoredVisit.committed ? [...restoredVisit.passes] : []);
+    setPassLog(restoredVisit ? [...restoredVisit.passLog] : []);
     setSettling(false);
-    setLoopLocked(false);
+    setLoopLocked(Boolean(restoredVisit?.loopLocked));
     setTempoLift(null);
-    setBankedBpm(null);
-    setFreeRide(false);
+    setBankedBpm(restoredVisit?.banked?.bpm ?? null);
+    setFreeRide(Boolean(restoredVisit?.freeRide));
     setSuggestedSpot(null);
     setPushing(null);
-    setWrapUp(false);
-    setHandTempo(false);
-    setHeardBpm(null);
+    setWrapUp(Boolean(restoredVisit?.wrapUp));
+    setHandTempo(Boolean(restoredVisit?.handTempo));
+    setHeardBpm(restoredVisit?.heardBpm ?? null);
     setDecay(0);
     setSilent(0);
-    setSlowed(0);
-    setBacked(0);
+    setSlowed(restoredVisit?.slowed ?? 0);
+    setBacked(restoredVisit?.backed ?? 0);
     setWaiting(false);
     setOutcome(null);
     setNudge(0);
     setFlow(0.5);
     setRun(0);
-    setSpot(null);
-    setSpotted(0);
-    const cardState = storeRef.current.cards[card.id];
-    const prior = cardState?.bestCleanBpm ?? null;
+    setSpot(restoredVisit?.spot ? { ...restoredVisit.spot, key: `${card.id}:restored` } : null);
+    setSpotted(restoredVisit?.spotted ?? 0);
+    if (restoredPaused) setPaused(true);
+    const cardState = effectivePrev;
+    const prior = rawState?.bestCleanBpm ?? null;
     priorBestRef.current = prior;
     setPriorBest(prior);
     const day = today();
@@ -747,7 +966,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     const known = Math.max(prior ?? 0, todayBest);
     const climbs = card.goalBpm > card.bpm && !card.run;
     const isLearning = Boolean(card.family === "melody" && card.step && LEARNING_STEPS.has(card.step.kind) && !cardState && !memoryExercise);
-    const restored = cardState?.bpm ?? card.bpm;
+    const restored = rawState?.bpm ?? card.bpm;
     const canWarmIn = Boolean(climbs && !memoryExercise && known > 0);
     // a spider permutation met for the first time starts near the family's level, not at its own start
     const family = card.family === "technique" ? familyBest(card.id, storeRef.current.cards) : 0;
@@ -775,12 +994,14 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       targetAccuracy: storeRef.current.settings.targetAccuracy,
     };
     visitCfg.current = cfg;
-    visit.current = startVisit(cfg, performance.now());
+    visit.current = restoredVisit?.visitState ? afterPause({ ...restoredVisit.visitState, shares: [...(restoredVisit.visitState.shares ?? [])], push: null }) : startVisit(cfg, performance.now());
     setLearning(isLearning);
-    startBpmRef.current = tempo;
-    setBpm(tempo);
-    setTarget(ceiling);
-    if (storeRef.current.settings.voice) say(card.title);
+    const liveBpm = restoredVisit ? Math.min(maxTempo, Math.max(minTempo, restoredVisit.bpm)) : tempo;
+    const liveTarget = restoredVisit ? Math.min(maxTempo, Math.max(liveBpm, restoredVisit.target)) : ceiling;
+    startBpmRef.current = restoredVisit?.startBpm ?? tempo;
+    setBpm(liveBpm);
+    setTarget(liveTarget);
+    if (!restoredVisit && storeRef.current.settings.voice) say(card.title);
   }, [cardKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
@@ -833,12 +1054,15 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       if (!selfGuided && memoryExercise && (phase !== "time" || memoryStage !== "hidden" || spot)) result = "skip";
       stop();
       const before = storeRef.current;
-      const prev = before.cards[card.id];
+      const prev = cardPreVisitRef.current;
       const conditions = override?.conditions ?? (selfGuided ? conditionsFor(phase === "time" ? "fixed" : "own-pace") : assessment.current);
       const self = conditions?.source === "self";
       const playedBpm = override?.bpm ?? (self ? bpm : assessedBpm.current ?? bpm);
       const day = today();
       let nextState = applyResult(prev, card, result, playedBpm, day);
+      if (result === "clean" && before.cards[card.id]?.bestCleanBpm) {
+        nextState = { ...nextState, bestCleanBpm: Math.max(nextState.bestCleanBpm ?? 0, before.cards[card.id].bestCleanBpm!) };
+      }
       let used = 0;
       if (!self && !prev && result === "clean") {
         const head = headStart(nextState, before.credit?.[card.id] ?? 0, day);
@@ -859,6 +1083,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
         priorBest: prior, startBpm: startBpmRef.current, newBest, ...(unlocked.length ? { unlocked } : {}),
       };
       if (result !== "skip") {
+        visitCommittedRef.current = true;
         let n: Store = self ? before : { ...before, cards: { ...before.cards, [card.id]: nextState } };
         if (!self && barBook.current !== (before.bars ?? {}) && Object.keys(barBook.current).length) n = { ...n, bars: barBook.current };
         if (used) n = { ...n, credit: { ...n.credit, [card.id]: (n.credit?.[card.id] ?? 0) - used } };
@@ -1087,6 +1312,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       evidence.notes(card.tl.targets.map((t) => t.midi), card.steps, abs, heardAt, card.first, card.last);
     }
     barBook.current = updateBars(barBook.current, barsHeard(card, abs), { bpm: null, day: today(), tune: barTune });
+    persistBars(barBook.current);
     const sp = !spot && !clean && spotted < MAX_SPOTS ? trouble?.pass(abs) ?? null : null;
     afterTake.current = () => {
       if (ending) {
@@ -1434,6 +1660,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       ? p.at.map((off) => (off === null || off === undefined ? null : Math.abs(off - timing.fit!.offset) <= timing.limitMs))
       : undefined;
     barBook.current = updateBars(barBook.current, barsHeard(card, p.results, timedOk), { bpm: onTime ? assessedBpm.current : null, day: today(), tune: barTune });
+    persistBars(barBook.current);
     // breaking down a short unit: one bar that keeps failing while the rest holds goes alone
     const broken = !spot ? breakdown?.pass(p.results) ?? null : null;
     if (broken && step.quality !== "clean") {
@@ -1468,10 +1695,11 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
           return;
         }
       } else if (!spot) {
-        // Bank the highest clean pass of this visit: pushing on never costs it.
+        // Bank the highest clean pass of this visit and checkpoint its tempo permanently immediately.
         if (!bankedRef.current || assessedBpm.current >= bankedRef.current.bpm) {
           bankedRef.current = { bpm: assessedBpm.current, share: score, conditions: assessment.current! };
           setBankedBpm(assessedBpm.current);
+          checkpointCleanBpm(card, assessedBpm.current);
         }
         // the day's target reached: the room shifts, but nothing stops
         if (visitCfg.current.climbs && assessedBpm.current >= target) setFreeRide(true);
@@ -1684,6 +1912,9 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       stop();
       hush();
     } else {
+      ensureAudio();
+      void Tone.start().catch(() => undefined);
+      if (!selfGuidedRef.current && (input.status === "idle" || input.status === "error")) void input.start();
       lostInput.current = false;
       clock.current.event = performance.now();
       visit.current = afterPause(visit.current);
@@ -1691,7 +1922,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     }
     setAway(false);
     setPaused(!paused);
-  }, [paused, stop, phase]);
+  }, [paused, stop, phase, input]);
 
   const skip = useCallback(() => {
     if (!card) return;
@@ -1716,9 +1947,10 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     else finish();
   }, [card, phase, nextPhase, stop, conclude, pos, queue.length, finish, enterTime, spot, endSpot, selfGuided, passes]);
 
-  /** Step back to the previous exercise in this session. */
+  /** Step back to the previous exercise in this session, banking any earned clean pass first. */
   const prev = useCallback(() => {
     if (!running || finished || pos <= 0) return;
+    commitBanked();
     stop();
     hush();
     setPaused(false);
@@ -1727,7 +1959,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     setEnding(false);
     setSpot(null);
     setPos((p) => Math.max(0, p - 1));
-  }, [running, finished, pos, stop]);
+  }, [running, finished, pos, commitBanked, stop]);
 
   /** On to the next exercise, from wherever this one is. If a clean pass was already banked in Free Ride, bank it cleanly! */
   const next = useCallback(() => {

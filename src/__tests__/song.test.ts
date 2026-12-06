@@ -516,3 +516,79 @@ describe("phrase-aware melody chunking & 3-stage anchored song curriculum", () =
     expect(motif.proposal).toContain("G7");
   });
 });
+
+describe("chordless melody degrees and melodic intervals", () => {
+  it("falls back to key scale degrees with diatonic/outside roles when chords are absent, tracking key changes", async () => {
+    const { melodyOverChords, chordLandings } = await import("../tunes/learn");
+    const s = sheet();
+    s.keySignature = "C";
+    s.bars = [
+      {
+        barIndex: 0,
+        chordSymbols: [],
+        notes: [
+          { ...note(72, 0), vexKey: "c/5" },
+          { ...note(70, 1), vexKey: "a#/4", accidental: "#" },
+          { ...note(66, 2), vexKey: "f#/4", accidental: "#" },
+          { ...note(66, 3), vexKey: "gb/4", accidental: "b" },
+        ],
+      },
+      {
+        barIndex: 1,
+        keyChange: "G",
+        chordSymbols: [],
+        notes: [
+          { ...note(67, 0), vexKey: "g/4" },
+          { ...note(66, 1), vexKey: "f#/4" },
+          { ...note(61, 2), vexKey: "c#/4", accidental: "#" },
+        ],
+      },
+      {
+        barIndex: 2,
+        chordSymbols: ["Dm7", "N.C."],
+        chordBeats: [0, 2],
+        notes: [
+          { ...note(65, 0), vexKey: "f/4" },
+          { ...note(67, 2), vexKey: "g/4" },
+        ],
+      },
+    ];
+    s.barNumbers = ["1", "2", "3"];
+    const over = melodyOverChords(s);
+    expect(over.chord).toEqual([null, null, null, null, null, null, null, "Dm7", null]);
+    expect(over.degree).toEqual(["1", "♭7", "♯4", "♭5", "1", "7", "♯4", "♭3", "1"]);
+    expect(over.source).toEqual(["scale", "outside", "outside", "outside", "scale", "scale", "outside", "chord", "scale"]);
+
+    // chordLandings ignores chordless notes and only reports actual chords
+    const tl = buildTimeline(s);
+    expect(chordLandings(s, tl, { from: 0, to: 2 }, over)).toEqual([{ chord: "Dm7", note: "F", degree: "♭3" }]);
+  });
+
+  it("computes directed melodic intervals across bars while skipping rests and tied continuations", async () => {
+    const { melodyIntervals } = await import("../tunes/learn");
+    const s = sheet();
+    s.bars = [
+      {
+        barIndex: 0,
+        chordSymbols: [],
+        notes: [
+          { ...note(0, 0), rest: true, duration: "8", durationBeats: 0.5 },
+          { ...note(72, 0.5), vexKey: "c/5", duration: "q", durationBeats: 1 },
+          { ...note(70, 1.5), vexKey: "bb/4", duration: "8", durationBeats: 0.5, tieToNext: true },
+          { ...note(70, 2), vexKey: "bb/4", duration: "8", durationBeats: 0.5 },
+          { ...note(69, 2.5), vexKey: "a/4", duration: "8", durationBeats: 0.5 },
+          { ...note(69, 3), vexKey: "a/4", duration: "q", durationBeats: 1 },
+        ],
+      },
+      {
+        barIndex: 1,
+        chordSymbols: [],
+        notes: [
+          { ...note(72, 0), vexKey: "c/5", duration: "h", durationBeats: 2 },
+          { ...note(64, 2), vexKey: "e/4", duration: "h", durationBeats: 2 },
+        ],
+      },
+    ];
+    expect(melodyIntervals(s)).toEqual([null, "↓M2", null, "↓m2", "=", "↑m3", "↓m6"]);
+  });
+});

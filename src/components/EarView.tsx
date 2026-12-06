@@ -3,6 +3,7 @@ import type { InputApi } from "../listen/useInput";
 import { setNavMuted } from "../nav/useGuitarNav";
 import { noteName, useNoteKeys } from "./GuitarPad";
 import { Glyph } from "./Glyph";
+import { claimSpace, isSpaceKey } from "./keyboard";
 import { useEarTrainer, type EarTrainer } from "../ear/useEarTrainer";
 import {
   dirSymbol,
@@ -140,7 +141,14 @@ export function EarView({ input }: { input: InputApi }) {
 function useShortcuts(ear: EarTrainer, drawer: string | null, closeDrawer: () => void, toggleMap: () => void) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.metaKey || e.ctrlKey) return;
+      if (e.defaultPrevented) return;
+      if (!drawer && isSpaceKey(e)) {
+        if (!claimSpace(e)) return;
+        if (ear.playing) ear.stop();
+        else ear.play(true);
+        return;
+      }
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Escape" && drawer) {
         e.preventDefault();
         closeDrawer();
@@ -154,11 +162,7 @@ function useShortcuts(ear: EarTrainer, drawer: string | null, closeDrawer: () =>
       if (drawer) return;
       const q = ear.q;
       const done = q.kind === "chords" ? q.revealed : q.picked !== null;
-      if (e.key === " ") {
-        e.preventDefault();
-        if (ear.playing) ear.stop();
-        else ear.play(true);
-      } else if (e.key === "Enter") {
+      if (e.key === "Enter") {
         e.preventDefault();
         if (done) ear.next();
         else if (q.kind === "chords") ear.check();
@@ -178,8 +182,8 @@ function useShortcuts(ear: EarTrainer, drawer: string | null, closeDrawer: () =>
         if (q.kind === "names" && q.choices[i]) ear.pickName(q.choices[i].id);
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [ear, drawer, closeDrawer, toggleMap]);
 }
 

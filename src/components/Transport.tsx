@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import type { Mix, PlayerApi, Tune } from "../core/contract";
+import { claimSpace } from "./keyboard";
 
 interface TransportProps {
   player: PlayerApi;
@@ -16,17 +17,15 @@ const MIX_KEYS: { key: keyof Mix; label: string }[] = [
 ];
 
 export function Transport({ player, tune, guideAudible, onGuideAudible }: TransportProps) {
-  // Space toggles playback unless typing in a field.
+  // Space toggles playback unless typing in a text field, even if a button, slider or checkbox has focus.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== "Space") return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "BUTTON")) return;
-      e.preventDefault();
+      if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (!claimSpace(e)) return;
       void player.toggle();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [player]);
 
   const beats = [0, 1, 2, 3];

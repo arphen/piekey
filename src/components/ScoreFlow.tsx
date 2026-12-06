@@ -4,7 +4,7 @@ import type { Note } from "vexflow";
 import type { NoteResult, ReadingBar } from "../core/contract";
 import type { Flow } from "../tunes/flow";
 import { registerNoteBoxes, type NoteBox } from "../song/noteBoxes";
-import { barBeams, drawChord } from "./Score";
+import { barBeams, drawChord, type NoteLabelTone } from "./Score";
 import "../song/score-flow.css";
 
 // The score as a river: the tune as it is played, on one line that flows right to left under a
@@ -25,6 +25,7 @@ interface ScoreFlowProps {
   lookahead: number; // beats in view ahead of the line
   scale?: number; // but never smaller than this
   labels?: readonly (string | null)[] | null; // under each flow note
+  labelTones?: readonly (NoteLabelTone | null)[] | null; // colour role for each flow note label
   pulse?: number; // changes when the line should call for attention
   trackRef?: RefObject<HTMLDivElement>; // overlays drawn by note position travel inside it
   children?: ReactNode;
@@ -76,15 +77,23 @@ interface Layout {
   boxes: NoteBox[]; // river-unit notehead coordinates cached once from VexFlow
 }
 
-function render(host: HTMLDivElement, flow: Flow, labels: readonly (string | null)[] | null | undefined): Layout {
+function render(
+  host: HTMLDivElement,
+  flow: Flow,
+  labels: readonly (string | null)[] | null | undefined,
+  labelTones: readonly (NoteLabelTone | null)[] | null | undefined,
+): Layout {
   const css = getComputedStyle(host);
   const ink = css.getPropertyValue("--flow-ink").trim() || "#edf8f4";
   const soft = css.getPropertyValue("--flow-soft").trim() || "#a6c8cc";
   const chordInk = css.getPropertyValue("--flow-chord").trim() || "#e4c16a";
+  const outsideInk = css.getPropertyValue("--reading").trim() || "#7ad6e4";
+  const intervalInk = css.getPropertyValue("--ink-soft").trim() || "#9ec0c4";
   const ledgerInk = css.getPropertyValue("--flow-ledger").trim() || "rgba(210, 240, 234, 0.78)";
   const { bars } = flow.exercise;
   const ppb = beatWidth(bars);
-  const labelRoom = labels ? 26 : 0;
+  const hasLabels = Boolean(labels?.some(Boolean));
+  const labelRoom = hasLabels ? 26 : 0;
   const height = STAFF_BOTTOM + 68 + labelRoom;
 
   // where every bar goes: a barline, its own clef/key/meter if any, then its beats in proportion
@@ -248,18 +257,23 @@ function render(host: HTMLDivElement, flow: Flow, labels: readonly (string | nul
       chordBeat += fb.beats / bar.chordSymbols.length;
     });
 
-    if (labels) {
+    if (hasLabels && labels) {
       ctx.save();
-      ctx.setFont("JetBrains Mono, monospace", 11, "bold");
-      ctx.setFillStyle(chordInk);
       let k = drawn.length;
       bar.notes.forEach((m, ni) => {
         if (m.rest) return;
-        const label = labels[k++];
-        const lx = notes[ni].getAbsoluteX() - 2;
-        if (!label || lx < labelEnd + 4) return;
+        const idx = k++;
+        const label = labels[idx];
+        if (!label) return;
+        const tone = labelTones?.[idx];
+        const fontSize = label.length >= 3 ? 10 : 11;
+        const estW = label.length * fontSize * 0.62;
+        const lx = notes[ni].getAbsoluteX() + 5.5 - estW / 2;
+        if (lx < labelEnd + 3) return;
+        ctx.setFont("JetBrains Mono, monospace", fontSize, "bold");
+        ctx.setFillStyle(tone === "outside" ? outsideInk : tone === "interval" ? intervalInk : chordInk);
         ctx.fillText(label, lx, STAFF_BOTTOM + 58);
-        labelEnd = lx + label.length * 7;
+        labelEnd = lx + estW;
       });
       ctx.restore();
     }
@@ -351,7 +365,7 @@ const StickyClef = memo(function StickyClef({ keySpec, z, visible }: { keySpec: 
   return <div className={`flow-clef ${visible ? "is-on" : ""}`} ref={host} aria-hidden="true" />;
 });
 
-export const ScoreFlow = memo(function ScoreFlow({ flow, results, active, clock, heard, follow, hold = false, lookahead, scale = 1, labels = null, pulse = 0, trackRef, children, onZoom }: ScoreFlowProps) {
+export const ScoreFlow = memo(function ScoreFlow({ flow, results, active, clock, heard, follow, hold = false, lookahead, scale = 1, labels = null, labelTones = null, pulse = 0, trackRef, children, onZoom }: ScoreFlowProps) {
   const river = useRef<HTMLDivElement>(null);
   const ownTrack = useRef<HTMLDivElement>(null);
   const track = trackRef ?? ownTrack;
@@ -386,11 +400,11 @@ export const ScoreFlow = memo(function ScoreFlow({ flow, results, active, clock,
   useEffect(() => {
     const host = svgHost.current;
     if (!host || !hasWidth) return;
-    const l = render(host, flow, labels);
+    const l = render(host, flow, labels, labelTones);
     applied.current = { active: new Set(), results: [], hits: 0 };
     setLayout(l);
     pos.current = null;
-  }, [flow, labels, hasWidth]);
+  }, [flow, labels, labelTones, hasWidth]);
 
   // how close the river is: the beats ahead of the line fill what is in front of it
   const narrow = box.w < 700;

@@ -18,6 +18,37 @@ export const READY_KEYS = [46, 49, 56, 53, 51, 54, 48];
 
 export type RoomTool = "tuner" | "metronome" | "looper";
 
+export type ScoreLabelMode = "degrees" | "intervals" | "names" | "off";
+
+export const SCORE_LABEL_MODES: readonly ScoreLabelMode[] = ["degrees", "intervals", "names", "off"];
+
+export const SCORE_LABEL_TITLE: Record<ScoreLabelMode, string> = {
+  degrees: "Degrees",
+  intervals: "Intervals",
+  names: "Names",
+  off: "No labels",
+};
+
+const SCORE_LABELS_KEY = "guitar-score-labels";
+
+export function readScoreLabels(): ScoreLabelMode {
+  try {
+    const raw = localStorage.getItem(SCORE_LABELS_KEY);
+    if (raw && (SCORE_LABEL_MODES as readonly string[]).includes(raw)) return raw as ScoreLabelMode;
+  } catch {
+    // storage unavailable
+  }
+  return "degrees";
+}
+
+export function saveScoreLabels(mode: ScoreLabelMode): void {
+  try {
+    localStorage.setItem(SCORE_LABELS_KEY, mode);
+  } catch {
+    // storage unavailable
+  }
+}
+
 export const NECK_MS = 7000; // the neck stays this long after it was called for
 
 export const IV_LABEL: Record<number, string> = { 0: "R", 1: "♭9", 2: "9", 3: "♭3", 4: "3", 5: "4", 6: "♭5", 7: "5", 8: "♯5", 9: "6", 10: "♭7", 11: "7" };

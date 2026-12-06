@@ -15,7 +15,7 @@ import { BeatPulse } from "../PracticeAtmosphere";
 import { type ShapeOption } from "../../song/scaleShapes";
 import { RoomInstruments } from "./Ready";
 import { BoxPips, NotationGuide, ResultMark, StageBeatRail } from "./marks";
-import { RoomTool, flows, passName, useLately } from "./shared";
+import { RoomTool, SCORE_LABEL_TITLE, flows, passName, useLately, type ScoreLabelMode } from "./shared";
 import { ChordStage, EchoStage, FlowStage, ImprovStage, LineStage, MelodyStage, PromptStage, ShapePicker, StringStage } from "./stages";
 
 /** "bars 13–14": the bars a card plays, by the tune's own numbers where it is played on the tune. */
@@ -107,6 +107,8 @@ export function Running({
   sheet,
   input,
   labels,
+  scoreLabels = "degrees",
+  onCycleScoreLabels,
   ring,
   earTag,
   held,
@@ -125,6 +127,8 @@ export function Running({
   sheet: LeadSheet;
   input: InputApi;
   labels: LabelMode;
+  scoreLabels?: ScoreLabelMode;
+  onCycleScoreLabels?(): void;
   ring: RefObject<SVGCircleElement>;
   earTag: ReactNode;
   held: number | null; // the note key being held
@@ -207,6 +211,16 @@ export function Running({
         <div className="ss-head-bar">
           <RoomInstruments onOpen={onTools} />
           <div className="ss-head-utils">
+            {onCycleScoreLabels && card.view === "score" && !card.spot && !card.memory && (!s.memoryStage || s.memoryStage === "page") && card.rhythmPitch === undefined ? (
+              <button
+                type="button"
+                className={`ss-util-btn ${scoreLabels !== "off" ? "is-on" : ""}`}
+                onClick={onCycleScoreLabels}
+                title="Annotations under the staff: chord/scale degrees, melodic intervals, note names, or off (L)"
+              >
+                <span>{SCORE_LABEL_TITLE[scoreLabels]}</span>
+              </button>
+            ) : null}
             {card.view === "score" || card.view === "fretboard" ? (
               <button
                 type="button"
@@ -313,9 +327,9 @@ export function Running({
           {card.family === "ear" ? (
             <EchoStage card={card} session={s} sheet={sheet} labels={labels} />
           ) : card.view === "score" && flows(card) ? (
-            <FlowStage card={card} session={s} sheet={sheet} />
+            <FlowStage card={card} session={s} sheet={sheet} scoreLabels={scoreLabels} />
           ) : card.view === "score" ? (
-            <MelodyStage card={card} session={s} sheet={sheet} />
+            <MelodyStage card={card} session={s} sheet={sheet} scoreLabels={scoreLabels} />
           ) : card.view === "chords" ? (
             <ChordStage card={card} session={s} />
           ) : card.view === "improv" ? (
@@ -355,6 +369,7 @@ export function Running({
             </small>
             {s.listeningOff ? <button type="button" onClick={() => void input.start()} disabled={input.status === "starting"}>{input.status === "starting" ? "Opening input…" : input.paused ? "Resume listening" : input.status === "idle" ? "Enable listening" : "Reconnect input"}</button> : null}
             {s.listeningOff ? <button type="button" onClick={s.continueWithoutScoring}>{input.status === "idle" ? "Practise without scoring" : "Continue without scoring"}</button> : null}
+            {!s.listeningOff && !s.away ? <button type="button" onClick={s.togglePause}>Resume</button> : null}
           </span>
         ) : null}
         {s.phase === "result" && s.outcome ? (

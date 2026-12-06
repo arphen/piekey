@@ -21,6 +21,8 @@ import type { Note } from "vexflow";
 import type { NoteResult, ReadingBar, ReadingExercise } from "../core/contract";
 import { registerNoteBoxes, type NoteBox } from "../song/noteBoxes";
 
+export type NoteLabelTone = "chord" | "scale" | "outside" | "interval";
+
 interface ScoreProps {
   exercise: Pick<ReadingExercise, "bars" | "keySignature" | "timeSignature">;
   activeStep: number; // index among non-rest notes, -1 for none
@@ -35,7 +37,8 @@ interface ScoreProps {
   focusBars?: number[] | null; // notes outside these bars fade back
   hideBars?: number[] | null; // notes in these bars stay hidden until played (from memory)
   noteVisibility?: "played" | "landmarks" | "hidden"; // concealed bars: reveal results, bar starts only, or no notes
-  noteLabels?: (string | null)[] | null; // a label under each note, e.g. its degree over the chord
+  noteLabels?: readonly (string | null)[] | null; // a label under each note, e.g. its degree over the chord or scale
+  noteLabelTones?: readonly (NoteLabelTone | null)[] | null; // optional per-note colour role for noteLabels
   cursor?: boolean; // a lit column behind the active note: where the eyes come back to
   cursorPulse?: number; // changes when the cursor should call for attention
   reentryCue?: boolean; // last 2 beats before Bar 1 loops back: softly highlight note 0 as the landing target
@@ -273,6 +276,7 @@ export const Score = memo(function Score({
   hideBars = null,
   noteVisibility = "played",
   noteLabels = null,
+  noteLabelTones = null,
   cursor = false,
   cursorPulse = 0,
   reentryCue = false,
@@ -339,6 +343,8 @@ export const Score = memo(function Score({
     const ink = css.getPropertyValue("--ink").trim() || "#edf4ea";
     const soft = css.getPropertyValue("--ink-faint").trim() || "#6f8574";
     const chordInk = css.getPropertyValue("--brass").trim() || "#dfc068";
+    const outsideInk = css.getPropertyValue("--reading").trim() || "#7ad6e4";
+    const intervalInk = css.getPropertyValue("--ink-soft").trim() || "#9ec0c4";
     const ledgerInk = css.getPropertyValue("--score-ledger").trim() || "rgba(214, 236, 224, 0.78)";
 
     const room = Math.floor(width / Math.max(1, zoom)); // laid out in this much, then drawn across the whole width
@@ -396,7 +402,8 @@ export const Score = memo(function Score({
     const hasMarks = exercise.bars.some((b) => b.volta || b.section || b.tempo || b.jumps?.length);
     const markRoom = hasMarks ? MARK_ROOM : 0;
     const fingerRoom = showFingering ? 24 : 0;
-    const labelRoom = noteLabels ? 22 : 0;
+    const hasNoteLabels = Boolean(noteLabels?.some(Boolean));
+    const labelRoom = hasNoteLabels ? 26 : 0;
     const lineHeight = LINE_HEIGHT + fingerRoom + labelRoom + markRoom;
     const totalHeight = lines * lineHeight + BOTTOM_PAD;
     const svgWidth = renderWidth + 8;
@@ -421,6 +428,8 @@ export const Score = memo(function Score({
     let key = exercise.keySignature;
     let time = exercise.timeSignature;
     let chordEnd = -Infinity;
+    let labelEndTop = -Infinity;
+    let labelEndBot = -Infinity;
 
     exercise.bars.forEach((bar, i) => {
       const { line, col } = places[i];
@@ -431,7 +440,11 @@ export const Score = memo(function Score({
 
       const stave = new Stave(x, y, w);
       stave.setDefaultLedgerLineStyle({ strokeStyle: ledgerInk, lineWidth: 1.45 });
-      if (first) chordEnd = -Infinity;
+      if (first) {
+        chordEnd = -Infinity;
+        labelEndTop = -Infinity;
+        labelEndBot = -Infinity;
+      }
       const prevKey = key;
       if (bar.keyChange) key = bar.keyChange;
       if (bar.timeChange) time = bar.timeChange;
@@ -547,15 +560,30 @@ export const Score = memo(function Score({
         ctx.restore();
       }
 
-      if (noteLabels) {
+      if (hasNoteLabels && noteLabels) {
         ctx.save();
-        ctx.setFont("JetBrains Mono, monospace", 11, "bold");
-        ctx.setFillStyle(chordInk);
         let k = drawn.length;
+        const baseY = stave.getYForLine(4) + 54 + fingerRoom + 6;
         bar.notes.forEach((n, ni) => {
           if (n.rest) return;
-          const label = noteLabels[k++];
-          if (label) ctx.fillText(label, notes[ni].getAbsoluteX() - 3, stave.getYForLine(4) + 54 + fingerRoom + 6);
+          const idx = k++;
+          const label = noteLabels[idx];
+          if (!label) return;
+          const tone = noteLabelTones?.[idx];
+          const fontSize = label.length >= 3 ? 10 : 11;
+          const charW = fontSize * 0.62;
+          const estW = label.length * charW;
+          const lx = notes[ni].getAbsoluteX() + 5.5 - estW / 2;
+          let ly = baseY;
+          if (lx < labelEndTop + 2 && lx >= labelEndBot + 2) {
+            ly = baseY + 12;
+            labelEndBot = lx + estW;
+          } else {
+            labelEndTop = lx + estW;
+          }
+          ctx.setFont("JetBrains Mono, monospace", fontSize, "bold");
+          ctx.setFillStyle(tone === "outside" ? outsideInk : tone === "interval" ? intervalInk : chordInk);
+          ctx.fillText(label, lx, ly);
         });
         ctx.restore();
       }
@@ -655,7 +683,7 @@ export const Score = memo(function Score({
     };
     registerNoteBoxes(wrap, scaledFor(wrap));
     if (wrap.parentElement) registerNoteBoxes(wrap.parentElement, scaledFor(wrap.parentElement));
-  }, [exercise, width, barsPerLine, showFingering, noteLabels, zoom]);
+  }, [exercise, width, barsPerLine, showFingering, noteLabels, noteLabelTones, zoom]);
 
   // GPU-composited ghost playhead: reads the heard clock, smooths CoreAudio staircase jitter with
   // a light velocity filter, and moves an HTML overlay layer via translate3d — zero SVG repaints.
@@ -740,7 +768,7 @@ export const Score = memo(function Score({
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [playhead, exercise, width, barsPerLine, showFingering, noteLabels, zoom]);
+  }, [playhead, exercise, width, barsPerLine, showFingering, noteLabels, noteLabelTones, zoom]);
 
   // Incremental note class updates: O(changed) instead of touching every SVG note on every step.
   const activeKey = (activeNotes ?? [activeStep]).join(",");
@@ -805,7 +833,7 @@ export const Score = memo(function Score({
       prev.hideKey = hideKey;
       prev.vis = noteVisibility;
     }
-  }, [activeKey, focusKey, hideKey, noteVisibility, results, reentryCue, exercise, width, barsPerLine, showFingering, noteLabels, zoom]);
+  }, [activeKey, focusKey, hideKey, noteVisibility, results, reentryCue, exercise, width, barsPerLine, showFingering, noteLabels, noteLabelTones, zoom]);
 
   // GPU-composited HTML cursor slides behind the active note using cached coordinates — zero getBBox(), zero SVG repaints.
   useEffect(() => {
@@ -822,7 +850,7 @@ export const Score = memo(function Score({
       c.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
     }
     c.classList.toggle("is-on", Boolean(span && box));
-  }, [activeStep, exercise, width, barsPerLine, showFingering, noteLabels, cursor, zoom]);
+  }, [activeStep, exercise, width, barsPerLine, showFingering, noteLabels, noteLabelTones, cursor, zoom]);
 
   // Call-for-attention pulse via WAAPI (no forced getBoundingClientRect reflow).
   useEffect(() => {

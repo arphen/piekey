@@ -15,6 +15,7 @@ import { ROOM_MODES, useRoomRender, type RoomMode } from "../../pool/mode";
 import { ZOOM_NAMES, useScoreZoom } from "../../song/scoreZoom";
 import { MAX_NAV_SILENCE_S, MIN_NAV_SILENCE_S, useNavSilence } from "../../nav/silence";
 import { VolumePanel } from "../VolumeControl";
+import { SCORE_LABEL_MODES, type ScoreLabelMode } from "./shared";
 
 export function Gear() {
   return (
@@ -66,6 +67,8 @@ export function Drawer({
   onWindow,
   labels,
   onLabels,
+  scoreLabels,
+  onScoreLabels,
   full,
   onFull,
   tones,
@@ -83,6 +86,8 @@ export function Drawer({
   onWindow(p: number | null): void;
   labels: LabelMode;
   onLabels(l: LabelMode): void;
+  scoreLabels: ScoreLabelMode;
+  onScoreLabels(m: ScoreLabelMode): void;
   full: boolean;
   onFull(): void;
   tones: number[];
@@ -263,6 +268,23 @@ export function Drawer({
               { value: "degrees" as LabelMode, label: "degrees" },
             ]}
             onChange={onLabels}
+          />
+          <Seg
+            label="Score labels"
+            value={scoreLabels}
+            options={SCORE_LABEL_MODES.map((value) => ({
+              value,
+              label: value,
+              title:
+                value === "degrees"
+                  ? "Chord tones when chords exist, scale degrees from the key tonic when no chords"
+                  : value === "intervals"
+                    ? "Directed melodic intervals between consecutive notes (↑m3, ↓M2, P4…)"
+                    : value === "names"
+                      ? "Printed note names under the staff"
+                      : "Hide note annotations under the staff",
+            }))}
+            onChange={onScoreLabels}
           />
           <Seg
             label="Score size"

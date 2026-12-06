@@ -23,6 +23,8 @@ export interface RoomLaunch extends PracticeLaunchOptions {
   serial: number;
   tuneId: string | null;
   cardId?: string;
+  autoResume?: boolean;
+  chosenTuneId?: string | null;
 }
 
 /** The curriculum's lead tune: the current song if it is in the curriculum, else the first active song, else the non-song curriculum host. */
@@ -39,7 +41,7 @@ export function sessionLead(library: readonly TuneEntry[]): string | null {
 
 const trySaveTune = (id: string) => { try { saveCurrentTuneId(id); } catch { /* the save notice reports it */ } };
 
-export function PracticeRoom({ input, launch, parked, request, handle, onClose, onLive, onSurface, onOpenLibrary, onOpenCurriculum }: {
+export function PracticeRoom({ input, launch, parked, request, handle, onClose, onLive, onSurface, onChosenTune, onOpenLibrary, onOpenCurriculum }: {
   input: InputApi;
   launch: RoomLaunch;
   parked: boolean;
@@ -48,13 +50,14 @@ export function PracticeRoom({ input, launch, parked, request, handle, onClose, 
   onClose(): void;
   onLive(live: boolean): void;
   onSurface?(surface: RoomSurface): void;
+  onChosenTune?(tuneId: string): void;
   onOpenLibrary(): void;
   onOpenCurriculum?(): void;
 }) {
   const [library, setLibrary] = useState<TuneEntry[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   // a tune chosen inside the room replaces the launch's tune and drops its card and mix
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(() => launch.chosenTuneId ?? null);
 
   const hasLibrary = library !== null;
   useEffect(() => {
@@ -168,6 +171,7 @@ export function PracticeRoom({ input, launch, parked, request, handle, onClose, 
         parseTuneEntry(target); // Keep the current room if the next score cannot open.
         trySaveTune(id);
         setChosen(id);
+        onChosenTune?.(id);
       }}
       others={others}
       skipSongs={skipSongs}
@@ -178,6 +182,7 @@ export function PracticeRoom({ input, launch, parked, request, handle, onClose, 
       focus={options.focus}
       initialCardId={cardId}
       autoStart={options.autoStart}
+      autoResume={launch.autoResume}
     />
   );
 

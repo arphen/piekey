@@ -549,4 +549,33 @@ describe("Free play instruments boundary", () => {
     expect(freeRoom.active.at(-1)).toBe(false);
     expect(close).not.toHaveBeenCalled();
   });
+
+  it("toggles the metronome with Space even when another control has focus, while leaving the BPM field alone", async () => {
+    const actual = await vi.importActual<typeof import("../tools/GuitarTools")>("../tools/GuitarTools");
+    vi.spyOn(guitarTools, "GuitarToolsRoom").mockImplementation(actual.GuitarToolsRoom);
+    const context = new FakeContext();
+    context.state = "running";
+    scheduledClicks.length = 0;
+    await click('[aria-label="Open metronome"]');
+
+    const tapBtn = host.querySelector<HTMLButtonElement>('[aria-label="Tap tempo"]')!;
+    tapBtn.focus();
+    const startEvt = new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true });
+    await act(async () => { tapBtn.dispatchEvent(startEvt); });
+    expect(startEvt.defaultPrevented).toBe(true);
+    expect(host.querySelector(".guitar-tools-start")?.textContent).toContain("Stop click");
+    expect(document.activeElement).not.toBe(tapBtn);
+
+    const meter = host.querySelector<HTMLSelectElement>('[aria-label="Beats per bar"]')!;
+    meter.focus();
+    await act(async () => { meter.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true })); });
+    expect(host.querySelector(".guitar-tools-start")?.textContent).toContain("Start metronome");
+
+    const bpmInput = host.querySelector<HTMLInputElement>('[aria-label="Tempo in beats per minute"]')!;
+    bpmInput.focus();
+    const inputEvt = new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true });
+    await act(async () => { bpmInput.dispatchEvent(inputEvt); });
+    expect(inputEvt.defaultPrevented).toBe(false);
+    expect(host.querySelector(".guitar-tools-start")?.textContent).toContain("Start metronome");
+  });
 });

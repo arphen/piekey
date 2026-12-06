@@ -918,4 +918,70 @@ describe("session assessment trust", () => {
     await act(async () => session.finish());
     expect(session.store.sessions).toHaveLength(1);
   });
+
+  it("persists bars and clean tempo mid-exercise, restores Exercise 1 operational state paused, and commits banked progress on exit without double-counting", async () => {
+    const cards = deck.cards.filter((c) => c.family === "melody" && c.view === "score" && !c.once && !c.run && !c.memory).slice(0, 2);
+    expect(cards).toHaveLength(2);
+    await act(async () => session.begin(cards.map((c) => c.id)));
+    expect(session.pos).toBe(0);
+    await act(async () => session.go("time"));
+    await act(async () => vi.advanceTimersByTime(950));
+    const startBpm = session.bpm;
+
+    // Land two clean passes (climbing tempo) without clicking Next or finishing the card
+    await pass(cards[0], { bpm: startBpm });
+    const climbedBpm = session.bpm;
+    expect(climbedBpm).toBeGreaterThan(startBpm);
+    await pass(cards[0], { bpm: climbedBpm });
+    expect(session.bankedBpm).toBe(climbedBpm);
+
+    // Permanent store ALREADY retains bar mastery and the live clean tempo peak mid-visit
+    const midStore = loadStore(sheet.id);
+    expect(Object.keys(midStore.bars ?? {}).length).toBeGreaterThan(0);
+    expect(midStore.cards[cards[0].id]?.bestCleanBpm).toBe(climbedBpm);
+    expect(midStore.cards[cards[0].id]?.seen).toBe(0); // not double-counted before visit commits
+
+    // Operational snapshot works even on Exercise 1 (pos === 0, log === []) and captures full visit state
+    const snap = session.snapshot();
+    expect(snap).not.toBeNull();
+    expect(snap!.pos).toBe(0);
+    expect(snap!.visit?.cardId).toBe(cards[0].id);
+    expect(snap!.visit?.phase).toBe("time");
+    expect(snap!.visit?.banked?.bpm).toBe(climbedBpm);
+    expect(snap!.visit?.passLog.length).toBeGreaterThanOrEqual(2);
+
+    // Restoring paused (simulating reload/reopen) keeps Exercise 1 open, paused, at the climbed tempo & banked peak
+    const bpmBeforeReload = session.bpm;
+    await act(async () => session.resumeFrom(snap!, { paused: true }));
+    expect(session.running).toBe(true);
+    expect(session.paused).toBe(true);
+    expect(session.pos).toBe(0);
+    expect(session.phase).toBe("time");
+    expect(session.bpm).toBe(bpmBeforeReload);
+    expect(session.bankedBpm).toBe(climbedBpm);
+    expect(session.passLog.length).toBeGreaterThanOrEqual(2);
+
+    // Exiting mid-exercise (e.g. Devices/Triads/Stop) commits the banked clean pass permanently once
+    let exitSnap: ReturnType<typeof session.exit> = null;
+    await act(async () => { exitSnap = session.exit(); });
+    const afterExit = loadStore(sheet.id);
+    expect(afterExit.cards[cards[0].id]?.bestCleanBpm).toBe(climbedBpm);
+    expect(afterExit.cards[cards[0].id]?.seen).toBe(1);
+    expect(afterExit.cards[cards[0].id]?.clean).toBe(1);
+    expect(afterExit.cards[cards[0].id]?.box).toBeGreaterThanOrEqual(2);
+    expect((afterExit.history ?? []).filter((a) => a.id === cards[0].id && a.result === "clean")).toHaveLength(1);
+    expect(afterExit.sessions).toHaveLength(1);
+    expect(exitSnap).not.toBeNull();
+    expect(exitSnap!.pos).toBe(0);
+    expect(exitSnap!.visit?.committed).toBe(true);
+    expect(exitSnap!.visit?.banked).toBeNull();
+
+    // Resuming after exit keeps the exercise open at the climbed tempo and moving on never logs a duplicate attempt
+    await act(async () => session.resumeFrom(exitSnap!, { paused: true }));
+    expect(session.bpm).toBe(bpmBeforeReload);
+    await act(async () => session.next());
+    const afterNext = loadStore(sheet.id);
+    expect(afterNext.cards[cards[0].id]?.seen).toBe(1);
+    expect((afterNext.history ?? []).filter((a) => a.id === cards[0].id)).toHaveLength(1);
+  });
 });
