@@ -200,6 +200,7 @@ const NAVIGATION = [
   [["src/sync/"], "occasional two-way device exchange: immutable transaction journal, validated projection, merge, encrypted WebRTC transport, devices."],
   [["src/pool/"], "optional living-pool decoration: one-way bus, params, OKLCH stages, lazily loaded WebGL engine (`host.ts`, `engine/`)."],
   [["src/looper/"], "multi-track guitar looper: AudioWorklet capture engine, loop DSP (alignment, tightening), presets, `LooperRoom`."],
+  [["src/studio/"], "recording studio: multi-track AudioWorklet PCM capture, IndexedDB library, non-destructive trim/mix, fast-start M4A (AAC) & WAV export, `StudioRoom`."],
   [["src/tools/"], "guitar tools inside the practice boundary: tuner, tune check, timing."],
   [["src/ear/"], "ear-training engine, library, theory and session hook."],
   [["src/triads/"], "triads explorer and drill: box/triad model and `useTriads`."],

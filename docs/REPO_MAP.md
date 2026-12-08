@@ -22,6 +22,7 @@ Regenerate with `make map-update`; verify with `make map-check`.
 - `src/sync/` — occasional two-way device exchange: immutable transaction journal, validated projection, merge, encrypted WebRTC transport, devices.
 - `src/pool/` — optional living-pool decoration: one-way bus, params, OKLCH stages, lazily loaded WebGL engine (`host.ts`, `engine/`).
 - `src/looper/` — multi-track guitar looper: AudioWorklet capture engine, loop DSP (alignment, tightening), presets, `LooperRoom`.
+- `src/studio/` — recording studio: multi-track AudioWorklet PCM capture, IndexedDB library, non-destructive trim/mix, fast-start M4A (AAC) & WAV export, `StudioRoom`.
 - `src/tools/` — guitar tools inside the practice boundary: tuner, tune check, timing.
 - `src/ear/` — ear-training engine, library, theory and session hook.
 - `src/triads/` — triads explorer and drill: box/triad model and `useTriads`.
@@ -149,7 +150,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 
 ## src
 
-- `src/App.tsx` — `App:158`
+- `src/App.tsx` — `App:162`
 - `src/__tests__/attacks.test.ts`
 - `src/__tests__/audio-scoring.test.ts`
 - `src/__tests__/audio-synth.test.ts`
@@ -192,6 +193,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/__tests__/song.test.ts`
 - `src/__tests__/staff-shadow.test.ts`
 - `src/__tests__/storage.test.ts`
+- `src/__tests__/studio.test.tsx`
 - `src/__tests__/support.test.ts`
 - `src/__tests__/sync-exchange.test.ts`
 - `src/__tests__/sync-transport.test.ts`
@@ -225,7 +227,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/useTakePlayback.ts` — `useTakePlayback:23`
 - `src/audio/voices.ts` — `GuitarPlayOptions:21`, `playGuitar:29`, `StrumPlayOptions:70`, `playGuitarStrum:76`, `playPiano:100`, `playBass:125`, `playDrum:170`
 - `src/audio/volume.ts` — `AudioCategory:15`, `AudioVolumeState:17`, `VOLUME_STORAGE_KEY:30`, `MIN_MASTER:31`, `MAX_MASTER:32`, `MIN_CATEGORY:33`, `MAX_CATEGORY:34`, `BASE_MAKEUP_DB:35`, `MASTER_PRESETS:36`, `DEFAULT_AUDIO_VOLUME:38`, `parseAudioVolume:52`, `masterGainDb:70`, `categoryOffsetDb:78`, `categoryRoomScale:86`, `speechVolume:93`, `isDefaultAudioVolume:101` (+10 more)
-- `src/components/AbyssalWater.tsx` — `WaterScene:34`, `WaterDrive:46`, `setWaterLabOverride:76`, `publishPoolPace:82`, `setLivingPoolActive:87`, `publishWaterDrive:97`, `wakeWaterDrive:108`, `hasLiveAbyssalWater:113`, `useLiveAbyssalWater:123`, `AbyssalWater:804`
+- `src/components/AbyssalWater.tsx` — `WaterScene:34`, `WaterDrive:47`, `setWaterLabOverride:77`, `publishPoolPace:83`, `setLivingPoolActive:88`, `publishWaterDrive:98`, `wakeWaterDrive:109`, `hasLiveAbyssalWater:114`, `useLiveAbyssalWater:124`, `AbyssalWater:814`
 - `src/components/Calibrate.tsx` — `Calibrate:35`
 - `src/components/CampfireView.tsx` — `CampfireView:21`
 - `src/components/ChordBox.tsx` — `ChordBox:15`
@@ -263,7 +265,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/SessionSummary.tsx` — `SessionSummary:88`
 - `src/components/ShapesView.tsx` — `ShapesView:16`
 - `src/components/SkillTree.tsx` — `SkillTree:18`
-- `src/components/SongCoach.tsx` — `RoomSurface:95`, `RoomRequest:97`, `RoomHandle:102`, `openPractice:123`, `SongCoach:157`, `SongCoachRoom:165`
+- `src/components/SongCoach.tsx` — `RoomSurface:96`, `RoomRequest:98`, `RoomHandle:103`, `openPractice:124`, `SongCoach:158`, `SongCoachRoom:166`
 - `src/components/SongMap.tsx` — `SongMap:138`
 - `src/components/SpotifyRepertoirePanel.tsx` — `SpotifyRepertoirePanel:27`
 - `src/components/Transport.tsx` — `Transport:19`
@@ -275,7 +277,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/VolumeControl.tsx` — `VolumePanel:37`, `VolumeControl:233`
 - `src/components/WisteriaArt.tsx` — `scallopPath:12`, `calyxPath:30`, `leafPath:46`, `WisteriaDefs:205`, `WisteriaUnderlay:262`, `CoreMedallion:456`, `HubMedallion:486`, `SkillBlossom:553`, `NotableFrame:600`, `KeystoneFrame:649`, `TravelBead:704`, `PetalCradle:714`, `SongMedallion:728`
 - `src/components/coach/Drawer.tsx` — `Gear:20`, `Drawer:60`
-- `src/components/coach/Ready.tsx` — `RoomInstruments:72`, `ReadySongChip:85`, `Ready:96`
+- `src/components/coach/Ready.tsx` — `RoomInstruments:72`, `ReadySongChip:86`, `Ready:97`
 - `src/components/coach/Running.tsx` — `Running:104`
 - `src/components/coach/marks.tsx` — `BoxPips:14`, `NotationGuide:24`, `ResultMark:68`, `Harm:164`, `WrongNote:186`, `StageBeatRail:227`, `ScoreShadows:281`, `MistakeFlash:378`, `ScoreGlints:444`
 - `src/components/coach/shared.ts` — `FRET_COUNT:11`, `READY_KEYS:17`, `RoomTool:19`, `ScoreLabelMode:21`, `SCORE_LABEL_MODES:23`, `SCORE_LABEL_TITLE:25`, `readScoreLabels:34`, `saveScoreLabels:44`, `NECK_MS:52`, `IV_LABEL:54`, `ghostSpot:75`, `playedName:95`, `degreeOf:98`, `boardNotes:108`, `segmentOf:140`, `shapeOf:155` (+5 more)
@@ -427,6 +429,13 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/visit.ts` — `PassQuality:17`, `DEFAULT_TARGET_ACCURACY:19`, `MIN_TARGET_ACCURACY:20`, `MAX_TARGET_ACCURACY:21`, `GAP_CLEAN:23`, `GAP_MINOR:24`, `ABOVE_STEP:25`, `MAX_STEP:26`, `MAX_STEP_SHARE:27`, `CONFIRM_CLEANS:28`, `MANUAL_HOLD_CLEANS:29`, `DOWN_SHARE:30`, `ORIENTATION:31`, `AFTER_PAUSE:32`, `BURST_SHARE:33`, `BURST_MAX_STEP:34` (+24 more)
 - `src/song/voicings.ts` — `VoicingNote:10`, `Voicing:17`, `voiceChords:75`
 - `src/storage.ts` — `setStorageChangeRecorder:7`, `StorageIssue:12`, `pendingStorageWrites:22`, `getStoredItem:23`, `storedKeys:26`, `retryStorageWrites:40`, `getStorageIssues:46`, `subscribeStorageIssues:47`, `reportStorageError:52`, `clearStorageError:61`, `setStoredItem:67`, `removeStoredItem:82`
+- `src/studio/StudioRoom.tsx` — `StudioView:38`, `StudioRoom:223`
+- `src/studio/encode.ts` — `RenderedMix:16`, `ExportResult:23`, `renderProjectMix:149`, `encodeWav:259`, `buildAacAudioSpecificConfig:314`, `muxAacToM4a:378`, `isM4aEncodingSupported:524`, `encodeM4a:546`, `exportStudioProject:635`, `triggerAudioDownload:653`
+- `src/studio/engine.ts` — `StudioTrackPlayback:80`, `LiveInputMeter:105`, `StudioAudioEngine:111`
+- `src/studio/model.ts` — `StudioTone:6`, `InputChannelMode:7`, `StudioTonePreset:9`, `STUDIO_TONES:22`, `STUDIO_TONE_ORDER:85`, `WaveformPeak:87`, `StudioTrackMeta:92`, `StudioRecordingMeta:110`, `newStudioId:129`, `defaultRecordingTitle:136`, `sanitizeFilename:145`, `projectDurationS:156`, `effectiveTrimBounds:165`, `formatStudioTime:173`, `formatRelativeDate:188`, `formatByteSize:202` (+5 more)
+- `src/studio/storage.ts` — `listStudioProjects:69`, `saveStudioProject:91`, `saveStudioTrackAudio:114`, `loadStudioTrackAudio:149`, `loadStudioProjectAudio:173`, `deleteStudioTrackAudio:205`, `deleteStudioProject:222`, `resetStudioMemoryCacheForTests:243`
+- `src/studio/studio.css`
+- `src/studio/useStudio.ts` — `StudioPhase:28`, `StudioApi:30`, `useStudio:77`
 - `src/styles.css`
 - `src/sync/devices.ts` — `RememberedDevice:3`, `DevicePreferences:4`, `loadDevicePreferences:7`, `saveDevicePreferences:20`
 - `src/sync/exchange.ts` — `RecordingDescriptor:12`, `ExchangeProgress:25`, `ExchangeResult:26`, `parseRecordingManifest:36`, `recordingHash:57`, `exchangeState:96`, `createTransferFile:155`, `importTransferFile:168`

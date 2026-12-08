@@ -31,6 +31,7 @@ import { saveCurrentTuneId } from "./tunes/library";
 import { getStoredItem, setStoredItem } from "./storage";
 import { GuitarTools } from "./tools/GuitarTools";
 import { LooperView } from "./looper/LooperRoom";
+import { StudioView } from "./studio/StudioRoom";
 import "./practice.css";
 import "./shell.css";
 
@@ -50,14 +51,16 @@ const TABS: { id: Tab; label: string; glyph: GlyphName | UtilityGlyphName }[] = 
 /** The guitar walks the primary tabs and then Play, the room they lead to. */
 const TAB_CYCLE: Tab[] = ["tutor", "curriculum", "tunes", "progress", "play"];
 const primaryTab = (tab: Tab) => tab === "curriculum" || tab === "tunes" || tab === "progress" ? tab : tab === "play" ? "play" : tab === "free" ? "free" : "tutor";
-type ShellTool = "tuner" | "metronome" | "looper";
+type ShellTool = "tuner" | "metronome" | "looper" | "studio";
 const tabRank = (route: Route, tool: ShellTool | null = null, surface: RoomSurface = "practice") => {
   if (tool === "looper") return 3.8;
+  if (tool === "studio") return 3.9;
   if (tool === "tuner") return 4;
   if (tool === "metronome") return 4.5;
   if (route.tab === "play") {
     if (surface === "metronome") return 4.5;
     if (surface === "tuner") return 4;
+    if (surface === "studio") return 3.9;
     if (surface === "looper") return 3.8;
     if (surface === "free") return 3.5;
     return 3;
@@ -95,6 +98,7 @@ function markMorphSource(from: Element | null): () => void {
 const BOUNDARY_SETTLED = '.platform-practice[data-state="blocked"], .platform-practice[data-state="error"], .platform-practice[data-state="unsupported"]';
 const stageReadySelector = (tab: Tab, tool: ShellTool | null = null, surface: RoomSurface = "practice"): string | undefined => {
   if (tool === "looper" || (tab === "play" && surface === "looper")) return `.looper-room, ${BOUNDARY_SETTLED}`;
+  if (tool === "studio" || (tab === "play" && surface === "studio")) return `.studio-room, ${BOUNDARY_SETTLED}`;
   if (tool === "tuner" || (tab === "play" && surface === "tuner")) return `.guitar-tools.is-tuner, ${BOUNDARY_SETTLED}`;
   if (tool === "metronome" || (tab === "play" && surface === "metronome")) return `.guitar-tools.is-metronome, ${BOUNDARY_SETTLED}`;
   if (tab === "free" || (tab === "play" && surface === "free")) return `.fp-room, ${BOUNDARY_SETTLED}`;
@@ -543,6 +547,7 @@ export default function App() {
   const onPlay = tab === "play" && !toolsOpen && roomSurface === "practice";
   const onFree = !toolsOpen && (tab === "free" || (tab === "play" && roomSurface === "free"));
   const onLooper = toolsTool === "looper" || (tab === "play" && !toolsOpen && roomSurface === "looper");
+  const onStudio = toolsTool === "studio" || (tab === "play" && !toolsOpen && roomSurface === "studio");
   const onTuner = toolsTool === "tuner" || (tab === "play" && !toolsOpen && roomSurface === "tuner");
   const onMetronome = toolsTool === "metronome" || (tab === "play" && !toolsOpen && roomSurface === "metronome");
   const waterScene: WaterScene =
@@ -594,6 +599,9 @@ export default function App() {
               <button type="button" className={`tab-tool ${onLooper ? "is-on" : ""}`} aria-current={onLooper ? "page" : undefined} onClick={() => openTools("looper")} title="Guitar looper">
                 <Glyph name="loop" size={20} /><span>Looper</span>{onLooper ? <i className="tab-ink" aria-hidden="true" /> : null}
               </button>
+              <button type="button" className={`tab-tool ${onStudio ? "is-on" : ""}`} aria-current={onStudio ? "page" : undefined} onClick={() => openTools("studio")} title="Recording Studio">
+                <Glyph name="record" size={20} /><span>Record</span>{onStudio ? <i className="tab-ink" aria-hidden="true" /> : null}
+              </button>
               <button type="button" className={`tab-tool ${onTuner ? "is-on" : ""}`} aria-current={onTuner ? "page" : undefined} onClick={() => openTools("tuner")} title="Chromatic tuner">
                 <Glyph name="tools" size={20} /><span>Tuner</span>{onTuner ? <i className="tab-ink" aria-hidden="true" /> : null}
               </button>
@@ -611,7 +619,7 @@ export default function App() {
           <SaveNotice />
           <PlatformStatus />
 
-          {devicesOpen ? <main className="device-sync-placeholder" aria-hidden="true" /> : toolsTool === "looper" ? <LooperView input={input} onClose={closeTools} /> : toolsTool ? <GuitarTools input={input} initialTool={toolsTool} onToolChange={(next) => { toolsRef.current = next; setToolsTool(next); }} onClose={closeTools} /> : tab === "play" ? null : tab === "tutor" ? (
+          {devicesOpen ? <main className="device-sync-placeholder" aria-hidden="true" /> : toolsTool === "looper" ? <LooperView input={input} onClose={closeTools} /> : toolsTool === "studio" ? <StudioView input={input} onClose={closeTools} /> : toolsTool ? <GuitarTools input={input} initialTool={toolsTool} onToolChange={(next) => { toolsRef.current = next; setToolsTool(next); }} onClose={closeTools} /> : tab === "play" ? null : tab === "tutor" ? (
             <OverviewView key={stateRevision} input={input} onOpenMode={openMode} onOpenSong={openSong} onOpenLibrary={openLibrary} onOpenCurriculum={openCurriculum} onListenSong={listenSong} onStartPractice={startTune} />
           ) : tab === "curriculum" ? (
             <CurriculumView key={stateRevision} input={input} onPracticeCurriculum={startCurriculum} onStartPractice={startTune} onOpenSong={openSong} onOpenLibrary={openLibrary} onOpenMode={openMode} />

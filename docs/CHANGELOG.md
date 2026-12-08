@@ -6,6 +6,17 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Recording Studio with M4A/WAV export & multi-track foundation (2026-12-08)
+
+- **Multi-track recording studio (`src/studio/model.ts`, `src/studio/storage.ts`, `src/studio/engine.ts`, `src/studio/encode.ts`, `src/studio/useStudio.ts`, `src/studio/StudioRoom.tsx`, `src/studio/studio.css`)**:
+  - Added a dedicated **Record** (`StudioRoom` / `StudioView`) surface in the topbar tool rail beside Looper and inside `SongCoach`'s practice boundary, sharing Piekey's microphone/audio-interface stream and `AudioContext`.
+  - Captures uncompressed PCM via an `AudioWorklet` (`piekey-studio-capture` with `ScriptProcessorNode` fallback) that automatically detects the active channel on 2-input audio interfaces (with `Auto` / `Input 1` / `Input 2` / `Mix 1+2` override), live input level/clip metering, scrolling live waveform, optional headphone-only click & 1-bar count-in, and optional direct monitoring.
+  - Persists projects locally in IndexedDB (`guitar-studio-v1`) as multi-track projects (metadata + cached waveform peaks + per-track 16-bit PCM) with in-memory rescue fallback on storage error, inline renaming, non-destructive trim bounds, per-track tone presets (`Raw`/`Clean`/`Warm`/`Bright`/`Room`), volume, pan, mute/solo, latency-compensated overdubbing, and external audio-file import.
+  - Built an offline mixdown renderer (with optional `-1 dBFS` auto-leveling & soft-limiting for phone speakers) plus a zero-dependency fast-start ISO BMFF `.m4a` (AAC-LC via WebCodecs `AudioEncoder`) exporter for compact Discord/iOS/Android inline playback (~1 MB/min), lossless 16-bit `.wav` export, and Web Share API file sharing where supported.
+- **Shell & room wiring (`src/App.tsx`, `src/components/SongCoach.tsx`, `src/components/coach/shared.ts`, `src/components/coach/Ready.tsx`, `src/components/AbyssalWater.tsx`, `src/song/resume.ts`, `scripts/generate-repo-map.mjs`)**:
+  - Wired `"studio"` across `ShellTool`, `RoomSurface`, `RoomRequest`, `RoomTool`, `WaterScene`, persisted room state, and repo-map navigation.
+- **Verified:** `make check` (including new `src/__tests__/studio.test.tsx` covering model/mixdown/WAV/M4A muxer/IndexedDB/mounted `StudioRoom`), `npm run build:quiet`, and macOS CoreAudio `afinfo`/`afconvert` binary validation of fast-start `.m4a` output (`m4af`, `optimized`, clean round-trip decode). **Runtime-unverified:** live guitar microphone/interface recording, WebCodecs `AudioEncoder` in a physical browser, and uploading to Discord/iOS/Android.
+
 ## Prevent 1-note / thin standalone lessons & fix chord accidental spacing (2026-12-06)
 
 - **Lesson chunking floor (`src/tunes/learn.ts`, `src/song/deck.ts`)**:

@@ -54,6 +54,7 @@ launch leads to; the focused modes are reached from Home:
 | Ear | `EarHub` → `FocusView` / `EarView` | Tune echoes and the original chord quiz. |
 | Free play | `FreePlayView` | Existing adaptive engine without requiring a tune. |
 | Instruments | `GuitarTools` / `GuitarToolsRoom` | Shared-input A440 tuner and heard-clock metronome, embedded in the guitar room or opened from shell Tools. |
+| Record (Studio) | `StudioView` / `StudioRoom` | Multi-track PCM recorder, local IndexedDB library, non-destructive trim/mix/tone, and fast-start M4A (AAC) + lossless WAV export. |
 
 The header keeps real icon-labelled buttons and the existing played cursor. This hierarchy is an
 implemented design proposal; improved task finding has not been demonstrated with students.
@@ -85,6 +86,7 @@ delivery notes there, newest first, and change this file only where a feature's 
 
 | Date | Area |
 | --- | --- |
+| 2026-12-08 | [Recording Studio with M4A/WAV export & multi-track foundation](CHANGELOG.md#recording-studio-with-m4awav-export--multi-track-foundation-2026-12-08) |
 | 2026-12-06 | [Repository review fixes, cycle/hooks guards & SongCoach split](CHANGELOG.md#repository-review-fixes-cyclehooks-guards--songcoach-split-2026-12-06) |
 | 2026-12-06 | [Studio CC0 sample playback & expressive feel](CHANGELOG.md#studio-cc0-sample-playback--expressive-feel-2026-12-06) |
 | 2026-12-05 | [Off-guitar Ear interval trainer, felt piano & ghostly HUDs](CHANGELOG.md#off-guitar-ear-interval-trainer-felt-piano--ghostly-huds-2026-12-05) |
@@ -535,6 +537,7 @@ card. Progressions are not logged to `guitar-freeplay` or the map yet.
 | `guitar-latency` | `audio/latency.ts` | Measured input lag bound to input device/sample rate and output route. |
 | `guitar-arc` | `song/planner.ts` | The planner's current focus (mistake class, start day, strength). |
 | `guitar-recordings` (IndexedDB) | `audio/recorder.ts` | Run-through takes per tune. |
+| `guitar-studio-v1` (IndexedDB) | `studio/storage.ts` | Saved Recording Studio projects (metadata, trim/mix settings, waveform peaks) and per-track 16-bit PCM audio. |
 | `guitar-tune-files` (IndexedDB) | `tunes/database.ts` | Large imported XML, referenced by the library index. |
 | `guitar-sync-v1` (IndexedDB) | `sync/journal.ts` | Immutable transaction log, causal device identity/vector and committed outbox batch tokens. |
 | `fretboard-sync-outbox-v1` | `sync/journal.ts` | Pending journal mutations written before materialized state; retried after reload with batch deduplication. |

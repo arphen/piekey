@@ -16,7 +16,7 @@ const PAGE = 8; // notes of a long run shown on the fretboard at once
 // off the open strings is in use; the metronome is one switch inside the instruments room.
 export const READY_KEYS = [46, 49, 56, 53, 51, 54, 48];
 
-export type RoomTool = "tuner" | "metronome" | "looper";
+export type RoomTool = "tuner" | "metronome" | "looper" | "studio";
 
 export type ScoreLabelMode = "degrees" | "intervals" | "names" | "off";
 

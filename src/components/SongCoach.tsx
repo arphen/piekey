@@ -43,6 +43,7 @@ import { knownLine, placeOwn, variantId } from "../song/scaleShapes";
 import { useHeardPass } from "../song/useHeardPass";
 import { GuitarToolsRoom } from "../tools/GuitarTools";
 import { LooperRoom } from "../looper/LooperRoom";
+import { StudioRoom } from "../studio/StudioRoom";
 import { isTuned } from "../tools/TuneCheck";
 import { PoolRoom, usePoolCalm, usePoolEmit } from "../pool/PoolRoom";
 import { computeRoomIntensity, type RoomMoment, type RoomStage } from "../pool/stage";
@@ -92,11 +93,11 @@ interface SongCoachProps {
   served?: MutableRefObject<number>;
 }
 
-export type RoomSurface = "practice" | "free" | "looper" | "tuner" | "metronome";
+export type RoomSurface = "practice" | "free" | "looper" | "studio" | "tuner" | "metronome";
 
 export interface RoomRequest {
   serial: number;
-  kind: "practice" | "looper" | "tuner" | "metronome" | "free" | "settings";
+  kind: "practice" | "looper" | "studio" | "tuner" | "metronome" | "free" | "settings";
 }
 
 export interface RoomHandle {
@@ -1263,6 +1264,8 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
       {choosingTune ? <TunePicker input={input} sources={themeSources} currentTuneId={sheet.id} session={sessionSet} onCancel={closeTunePicker} onChoose={chooseTune} /> : null}
       {tools === "looper" ? (
         <LooperRoom input={input} initialBpm={session.bpm} onClose={closeTools} />
+      ) : tools === "studio" ? (
+        <StudioRoom input={input} initialBpm={session.bpm} onClose={closeTools} />
       ) : tools ? (
         <GuitarToolsRoom input={input} initialTool={tools} initialBpm={session.bpm} onToolChange={setTools} onClose={closeTools} />
       ) : null}

@@ -39,6 +39,7 @@ export type WaterScene =
   | "practice"
   | "free"
   | "looper"
+  | "studio"
   | "tuner"
   | "metronome";
 
@@ -200,6 +201,15 @@ const SCENES: Record<WaterScene, SceneConfig> = {
     flareRgb: [0.24, 0.92, 0.78], // warm turquoise pulse
     calmCenter: 0.42,
     vortex: 0.36,
+  },
+  studio: {
+    panX: 4.75,
+    heroTex: 1,
+    abyssRgb: [0.007, 0.021, 0.058], // deep midnight recording room navy
+    glowRgb: [0.14, 0.80, 0.64], // quiet teal-emerald studio glow
+    flareRgb: [0.26, 0.88, 0.76], // clear aqua highlight
+    calmCenter: 0.46,
+    vortex: 0.26,
   },
   tuner: {
     panX: 4.95,

@@ -75,6 +75,7 @@ export function RoomInstruments({ onOpen, ready = false, held = null, disabled =
       <button type="button" onClick={() => onOpen("tuner")} disabled={disabled} title={ready ? "Hold C in any octave" : "Tuner · Guitar menu → Tune & session"}><Glyph name="tools" size={ready ? 15 : 14} /><span>Tuner</span>{ready ? <NoteTag midi={READY_KEYS[6]} held={held === 6} octave={false} /> : null}</button>
       <button type="button" onClick={() => onOpen("metronome")} disabled={disabled} title={ready ? "Hold C for the instruments, then switch with the guitar menu" : "Metronome · Guitar menu → Tune & session"}><Glyph name="free" size={ready ? 15 : 15} /><span>Metronome</span></button>
       <button type="button" onClick={() => onOpen("looper")} disabled={disabled} title="Guitar looper"><Glyph name="loop" size={ready ? 15 : 14} /><span>Looper</span></button>
+      <button type="button" onClick={() => onOpen("studio")} disabled={disabled} title="Recording Studio"><Glyph name="record" size={ready ? 15 : 14} /><span>Record</span></button>
     </nav>
   );
 }
