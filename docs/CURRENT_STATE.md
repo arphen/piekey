@@ -55,6 +55,7 @@ launch leads to; the focused modes are reached from Home:
 | Free play | `FreePlayView` | Existing adaptive engine without requiring a tune. |
 | Instruments | `GuitarTools` / `GuitarToolsRoom` | Shared-input A440 tuner and heard-clock metronome, embedded in the guitar room or opened from shell Tools. |
 | Record (Studio) | `StudioView` / `StudioRoom` | Multi-track PCM recorder, local IndexedDB library, non-destructive trim/mix/tone, and fast-start M4A (AAC) + lossless WAV export. |
+| Sing | `SingView` / `SingRoom` | SingStar-style vocal pitch mode: scrolling pitch-bar highway, live cents alignment gauge, 2i2 channel selection, GP/MusicXML vocal track & synced lyrics, phrase looping, and optional external backing audio. |
 
 The header keeps real icon-labelled buttons and the existing played cursor. This hierarchy is an
 implemented design proposal; improved task finding has not been demonstrated with students.
@@ -86,6 +87,7 @@ delivery notes there, newest first, and change this file only where a feature's 
 
 | Date | Area |
 | --- | --- |
+| 2026-12-09 | [SingStar-style vocal pitch mode (`src/sing/`)](CHANGELOG.md#singstar-style-vocal-pitch-mode-2026-12-09) |
 | 2026-12-08 | [Recording Studio with M4A/WAV export & multi-track foundation](CHANGELOG.md#recording-studio-with-m4awav-export--multi-track-foundation-2026-12-08) |
 | 2026-12-06 | [Repository review fixes, cycle/hooks guards & SongCoach split](CHANGELOG.md#repository-review-fixes-cyclehooks-guards--songcoach-split-2026-12-06) |
 | 2026-12-06 | [Studio CC0 sample playback & expressive feel](CHANGELOG.md#studio-cc0-sample-playback--expressive-feel-2026-12-06) |

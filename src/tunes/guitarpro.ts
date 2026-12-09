@@ -185,14 +185,25 @@ function parseRhythm(el: Element): RhythmInfo {
 
 /** Tokenize a GP Lyrics <Line><Text> string into syllables aligned with sounding vocal beats. */
 function tokenizeLyrics(raw: string): string[] {
+  const trimmed = raw.replace(/\r\n?/g, "\n").trim();
+  if (!trimmed) return [];
   const tokens: string[] = [];
-  const words = raw.replace(/\r\n/g, "\n").split(/\s+/).filter(Boolean);
-  for (const word of words) {
-    // GP splits multi-syllable words with '-' and joins tied syllables with '+'
-    const parts = word.split("-").filter((p) => p.length > 0);
-    if (!parts.length) continue;
+  // In Guitar Pro lyrics, each space or newline advances by one non-tied sounding beat
+  // (consecutive spaces encode empty melisma beats). Hyphens split syllables across beats;
+  // '+' joins multiple words onto a single beat.
+  const segments = trimmed.split(/[ \n]/);
+  for (const seg of segments) {
+    if (!seg) {
+      tokens.push("");
+      continue;
+    }
+    const parts = seg.split("-");
     parts.forEach((part, idx) => {
       const cleanPart = part.replace(/\+/g, " ");
+      if (!cleanPart) {
+        if (idx > 0 && idx < parts.length - 1) tokens.push("");
+        return;
+      }
       tokens.push(idx < parts.length - 1 ? `${cleanPart}-` : cleanPart);
     });
   }
@@ -469,16 +480,16 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
       }
     }
 
-    // Track-level lyrics
+    // Track-level lyrics (preserve raw spacing so consecutive spaces keep melisma beats aligned)
     let lyricOffset = 0;
     let lyricTokens: string[] = [];
     const lyricsEl = child(t, "Lyrics");
     if (lyricsEl) {
       for (const line of kids(lyricsEl, "Line")) {
-        const txt = clean(childText(line, "Text"));
-        if (txt) {
+        const rawTxt = child(line, "Text")?.textContent ?? "";
+        if (rawTxt.trim()) {
           lyricOffset = Number(childText(line, "Offset") || "0") || 0;
-          lyricTokens = tokenizeLyrics(txt);
+          lyricTokens = tokenizeLyrics(rawTxt);
           break;
         }
       }

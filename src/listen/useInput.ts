@@ -20,6 +20,8 @@ export interface InputFrame {
   sampleRate: number;
   now: number; // performance.now()
   rms: number;
+  channels?: readonly Float32Array[]; // raw per-channel buffers (e.g. Ch 1 / Ch 2 on a 2i2 interface)
+  channelRms?: readonly number[]; // per-channel RMS corresponding to `channels`
   attacks?: readonly Attack[]; // audio-thread stamped attacks since the previous frame (when AudioWorklet is active)
   timingSource?: "worklet" | "analyser";
 }
@@ -297,6 +299,8 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
             sampleRate: ctx.sampleRate,
             now: performance.now(),
             rms: rms[pick],
+            channels: bufs,
+            channelRms: rms,
             attacks: drained,
             timingSource: srcMode,
           };

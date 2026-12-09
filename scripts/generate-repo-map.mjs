@@ -201,6 +201,7 @@ const NAVIGATION = [
   [["src/pool/"], "optional living-pool decoration: one-way bus, params, OKLCH stages, lazily loaded WebGL engine (`host.ts`, `engine/`)."],
   [["src/looper/"], "multi-track guitar looper: AudioWorklet capture engine, loop DSP (alignment, tightening), presets, `LooperRoom`."],
   [["src/studio/"], "recording studio: multi-track AudioWorklet PCM capture, IndexedDB library, non-destructive trim/mix, fast-start M4A (AAC) & WAV export, `StudioRoom`."],
+  [["src/sing/"], "SingStar-style vocal pitch mode: voice-tuned NSDF tracking, 2i2 channel selection, scrolling pitch-bar highway, synced GP/MusicXML lyrics, continuous scoring, and optional backing audio (`SingRoom`)."],
   [["src/tools/"], "guitar tools inside the practice boundary: tuner, tune check, timing."],
   [["src/ear/"], "ear-training engine, library, theory and session hook."],
   [["src/triads/"], "triads explorer and drill: box/triad model and `useTriads`."],

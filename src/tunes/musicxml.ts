@@ -509,6 +509,9 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
           note.string = s - 1;
           note.fret = f;
         } else note.fret = -1; // fingered below
+
+        const noteLyric = text(child(el, "lyric"), "text");
+        if (noteLyric) note.lyric = noteLyric;
       }
       bar.notes.push(note);
     }

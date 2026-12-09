@@ -23,6 +23,7 @@ Regenerate with `make map-update`; verify with `make map-check`.
 - `src/pool/` — optional living-pool decoration: one-way bus, params, OKLCH stages, lazily loaded WebGL engine (`host.ts`, `engine/`).
 - `src/looper/` — multi-track guitar looper: AudioWorklet capture engine, loop DSP (alignment, tightening), presets, `LooperRoom`.
 - `src/studio/` — recording studio: multi-track AudioWorklet PCM capture, IndexedDB library, non-destructive trim/mix, fast-start M4A (AAC) & WAV export, `StudioRoom`.
+- `src/sing/` — SingStar-style vocal pitch mode: voice-tuned NSDF tracking, 2i2 channel selection, scrolling pitch-bar highway, synced GP/MusicXML lyrics, continuous scoring, and optional backing audio (`SingRoom`).
 - `src/tools/` — guitar tools inside the practice boundary: tuner, tune check, timing.
 - `src/ear/` — ear-training engine, library, theory and session hook.
 - `src/triads/` — triads explorer and drill: box/triad model and `useTriads`.
@@ -150,7 +151,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 
 ## src
 
-- `src/App.tsx` — `App:162`
+- `src/App.tsx` — `App:166`
 - `src/__tests__/attacks.test.ts`
 - `src/__tests__/audio-scoring.test.ts`
 - `src/__tests__/audio-synth.test.ts`
@@ -188,6 +189,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/__tests__/session-trust.test.tsx`
 - `src/__tests__/session.test.ts`
 - `src/__tests__/shapes.test.ts`
+- `src/__tests__/sing.test.tsx`
 - `src/__tests__/smoke.test.tsx`
 - `src/__tests__/song-browse.test.tsx`
 - `src/__tests__/song.test.ts`
@@ -227,7 +229,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/useTakePlayback.ts` — `useTakePlayback:23`
 - `src/audio/voices.ts` — `GuitarPlayOptions:21`, `playGuitar:29`, `StrumPlayOptions:70`, `playGuitarStrum:76`, `playPiano:100`, `playBass:125`, `playDrum:170`
 - `src/audio/volume.ts` — `AudioCategory:15`, `AudioVolumeState:17`, `VOLUME_STORAGE_KEY:30`, `MIN_MASTER:31`, `MAX_MASTER:32`, `MIN_CATEGORY:33`, `MAX_CATEGORY:34`, `BASE_MAKEUP_DB:35`, `MASTER_PRESETS:36`, `DEFAULT_AUDIO_VOLUME:38`, `parseAudioVolume:52`, `masterGainDb:70`, `categoryOffsetDb:78`, `categoryRoomScale:86`, `speechVolume:93`, `isDefaultAudioVolume:101` (+10 more)
-- `src/components/AbyssalWater.tsx` — `WaterScene:34`, `WaterDrive:47`, `setWaterLabOverride:77`, `publishPoolPace:83`, `setLivingPoolActive:88`, `publishWaterDrive:98`, `wakeWaterDrive:109`, `hasLiveAbyssalWater:114`, `useLiveAbyssalWater:124`, `AbyssalWater:814`
+- `src/components/AbyssalWater.tsx` — `WaterScene:34`, `WaterDrive:48`, `setWaterLabOverride:78`, `publishPoolPace:84`, `setLivingPoolActive:89`, `publishWaterDrive:99`, `wakeWaterDrive:110`, `hasLiveAbyssalWater:115`, `useLiveAbyssalWater:125`, `AbyssalWater:824`
 - `src/components/Calibrate.tsx` — `Calibrate:35`
 - `src/components/CampfireView.tsx` — `CampfireView:21`
 - `src/components/ChordBox.tsx` — `ChordBox:15`
@@ -243,7 +245,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/FreePlay.tsx` — `FreePlay:108`
 - `src/components/FreePlayView.tsx` — `FreePlayView:16`
 - `src/components/Fretboard.tsx` — `LabelMode:4`, `FretGhost:7`, `FretPulse:15`, `Fretboard:103`
-- `src/components/Glyph.tsx` — `UtilityGlyphName:4`, `Glyph:82`
+- `src/components/Glyph.tsx` — `UtilityGlyphName:4`, `Glyph:83`
 - `src/components/GoalChooser.tsx` — `GoalChooser:9`
 - `src/components/GuitarNav.tsx` — `GuitarNav:17`
 - `src/components/GuitarPad.tsx` — `PAD_NOTES:23`, `SUMMON_HINT:99`, `SummonVisual:102`, `useSummon:118`, `toneKeysFor:189`, `drawerToneKeys:201`, `useToneKeys:218`, `noteName:269`, `useNoteKeys:276`, `NoteTag:334`, `ToneTag:344`, `PadRow:354`, `GuitarPad:360`
@@ -265,7 +267,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/SessionSummary.tsx` — `SessionSummary:88`
 - `src/components/ShapesView.tsx` — `ShapesView:16`
 - `src/components/SkillTree.tsx` — `SkillTree:18`
-- `src/components/SongCoach.tsx` — `RoomSurface:96`, `RoomRequest:98`, `RoomHandle:103`, `openPractice:124`, `SongCoach:158`, `SongCoachRoom:166`
+- `src/components/SongCoach.tsx` — `RoomSurface:97`, `RoomRequest:99`, `RoomHandle:105`, `openPractice:126`, `SongCoach:160`, `SongCoachRoom:168`
 - `src/components/SongMap.tsx` — `SongMap:138`
 - `src/components/SpotifyRepertoirePanel.tsx` — `SpotifyRepertoirePanel:27`
 - `src/components/Transport.tsx` — `Transport:19`
@@ -313,7 +315,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/listen/pitch.ts` — `pitchOf:9`, `midiOf:19`
 - `src/listen/spectrum.ts` — `HeardNote:6`, `fft:32`, `spectrumDb:69`, `detectNotes:90`, `strongPitchClasses:133`
 - `src/listen/timingAudit.ts` — `TimingSource:17`, `TimingAuditVerdict:18`, `TimingAuditResult:20`, `analyzeTimingAudit:50`, `saveTimingAudit:110`, `loadTimingAudit:119`, `measuredNoiseFloorMs:153`, `isTimingTrusted:165`, `TimingAuditHandle:171`, `startTimingAudit:179`
-- `src/listen/useInput.ts` — `InputFrame:18`, `InputStatus:27`, `InputApi:29`, `useInput:94`
+- `src/listen/useInput.ts` — `InputFrame:18`, `InputStatus:29`, `InputApi:31`, `useInput:96`
 - `src/listen/virtualGuitar.ts` — `VirtualVoice:22`, `VirtualGuitarControl:24`, `virtualGuitarRequested:35`, `renderFrame:47`, `createVirtualGuitar:66`, `useVirtualGuitar:163`
 - `src/looper/LooperRoom.tsx` — `LooperView:36`, `LooperRoom:260`
 - `src/looper/dsp.ts` — `LoopTransient:7`, `CleanTakeOptions:13`, `PocketEstimate:20`, `TightenMarker:27`, `TightenResult:35`, `FreeLoopAlignment:43`, `WaveformBucket:53`, `cleanGuitarTake:76`, `detectLoopTransients:160`, `findFirstAttack:268`, `wrapLoopBuffer:296`, `circularShift:353`, `estimateLoopBpm:370`, `alignFreeLoop:421`, `estimatePocketShift:556`, `tightenLoopGroove:656` (+2 more)
@@ -364,6 +366,15 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/reading/index.ts` — `generateReading:1`, `readingToPattern:1`, `keySpecFor:1`, `READING_LEVELS:2`, `readingTitle:2`, `readingLevelFromExercise:2`
 - `src/reading/levels.ts` — `READING_LEVELS:3`, `readingTitle:11`, `readingLevelFromExercise:13`
 - `src/shell.css`
+- `src/sing/PitchHighway.tsx` — `VerdictBanner:7`, `PitchHighwayData:15`, `PitchHighway:89`, `verdictFromPhraseScore:654`
+- `src/sing/SingRoom.tsx` — `SingView:25`, `SingRoom:57`
+- `src/sing/backingAudio.ts` — `LoadedBackingAudio:10`, `decodeBackingAudioFile:16`, `BackingAudioPlayer:32`
+- `src/sing/history.ts` — `SING_HISTORY_KEY:5`, `SING_PREFS_KEY:6`, `SingSongRecord:8`, `SingPrefs:18`, `DEFAULT_SING_PREFS:29`, `loadSingHistory:40`, `recordSingAttempt:52`, `loadSingPrefs:80`, `saveSingPrefs:100`
+- `src/sing/phrases.ts` — `VocalPhrase:8`, `VocalChordMark:21`, `VocalSectionMark:26`, `findVocalPartId:41`, `joinSyllables:74`, `buildVocalPhrases:91`, `buildChordMarks:172`, `buildSectionMarks:192`, `buildSingTimeline:209`
+- `src/sing/scoring.ts` — `SingTolerance:5`, `HitTier:6`, `PhraseVerdict:7`, `SingRank:8`, `ToleranceBounds:10`, `TOLERANCE_PRESETS:17`, `NoteProgress:23`, `PhraseScore:35`, `WeakPhraseReport:44`, `SingSummary:54`, `FrameEval:67`, `pitchErrorCents:83`, `classifyCents:91`, `rankForScore:99`, `VocalScorer:126`
+- `src/sing/sing.css`
+- `src/sing/useSing.ts` — `SingHudSnapshot:56`, `SingApi:92`, `useSing:172`
+- `src/sing/vocalPitch.ts` — `VocalChannel:10`, `VocalGate:11`, `VOCAL_MIN_HZ:13`, `VOCAL_MAX_HZ:14`, `VOCAL_GATE_TUNING:16`, `VocalSample:22`, `TracePoint:36`, `formatMidiNote:44`, `selectChannelBuffer:51`, `detectVocalPitch:67`, `VocalPitchTracker:93`
 - `src/song/atmosphere.css`
 - `src/song/bars.ts` — `BarMastery:12`, `BarBook:21`, `WEAK_LAND:23`, `HOLD_SHARE:24`, `barKey:27`, `barsHeard:30`, `updateBars:50`, `passageCeiling:67`, `weakBars:74`, `isValidBarBook:85`, `Breakdown:95`, `createBreakdown:112`
 - `src/song/carry.ts` — `CARRY_KEY:13`, `Carry:16`, `validCarry:22`, `loadCarry:29`, `saveCarry:40`, `absoluteId:53`, `carriedIn:58`
@@ -468,13 +479,13 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/tunes/demos.ts` — `DemoStudy:5`, `DemoTune:18`, `BLUE_HOUR_ENTRY:26`, `DEMO_TUNES:33`, `getDemoStudy:65`
 - `src/tunes/demos/blue-hour.musicxml`
 - `src/tunes/flow.ts` — `FlowBar:10`, `FlowSection:20`, `Flow:30`, `flowOf:85`
-- `src/tunes/guitarpro.ts` — `describeGuitarTuning:45`, `inferKeyFromChords:284`, `respellChordFlats:374`, `gpifToMusicXml:392`
+- `src/tunes/guitarpro.ts` — `describeGuitarTuning:45`, `inferKeyFromChords:295`, `respellChordFlats:385`, `gpifToMusicXml:403`
 - `src/tunes/learn.ts` — `StepKind:17`, `Step:19`, `MIN_UNIT_NOTES:33`, `buildPlan:37`, `scaleDegreeOf:228`, `DegreeSource:238`, `melodyOverChords:245`, `melodicInterval:285`, `melodyIntervals:297`, `chordLandings:317`, `PartDensity:337`, `partDensity:351`
 - `src/tunes/library.css`
 - `src/tunes/library.ts` — `TuneEntry:9`, `LibraryIssue:24`, `LARGE_TUNE_CHARS:34`, `getLibraryIssues:42`, `subscribeLibraryIssues:43`, `isLibraryBusy:59`, `subscribeLibraryOperations:60`, `withLibraryOperation:66`, `readStored:76`, `writeStored:85`, `loadLibrary:130`, `loadLibraryAsync:138`, `loadCompleteLibraryAsync:166`, `saveLibrary:175`, `removeLibraryEntry:225`, `newTuneId:232` (+5 more)
 - `src/tunes/musicxml-assets.d.ts`
-- `src/tunes/musicxml.ts` — `CompEvent:13`, `LeadSheet:20`, `MusicXmlOptions:34`, `MusicXmlPart:41`, `MusicXmlSource:48`, `parseMusicXml:301`, `loadTuneFile:862`
-- `src/tunes/order.ts` — `Slot:8`, `Target:17`, `Voice:33`, `Timeline:39`, `playOrder:51`, `buildTimeline:131`, `slotOfBar:183`, `firstTargetAt:188`, `printedResults:197`
+- `src/tunes/musicxml.ts` — `CompEvent:13`, `LeadSheet:20`, `MusicXmlOptions:34`, `MusicXmlPart:41`, `MusicXmlSource:48`, `parseMusicXml:301`, `loadTuneFile:865`
+- `src/tunes/order.ts` — `Slot:8`, `Target:17`, `Voice:35`, `Timeline:41`, `playOrder:53`, `buildTimeline:133`, `slotOfBar:187`, `firstTargetAt:192`, `printedResults:201`
 - `src/tunes/passage.ts` — `PassageRange:5`, `validPassage:7`, `passageOccurrences:13`, `passageLabel:23`, `passageId:33`, `parsePassageId:37`, `passageTimeline:46`
 - `src/tunes/repertoire.ts` — `REPERTOIRE_KEY:5`, `MAX_WISHLIST:6`, `MAX_TUNE_TAGS:7`, `MAX_TAGS_PER_TUNE:8`, `MAX_TUNE_LINKS:9`, `MAX_PLAYLISTS_PER_TRACK:10`, `RepertoireTrack:12`, `RepertoireStore:24`, `EMPTY_REPERTOIRE:31`, `ParsedTrack:38`, `ParsedPlaylist:49`, `PlaylistSuggestion:56`, `ImportResult:61`, `validRepertoireStore:97`, `loadRepertoire:203`, `saveRepertoire:207` (+20 more)
 - `src/tunes/scoring.ts` — `matchesPitch:4`, `PitchSample:7`, `PitchWindow:13`, `judgePitch:29`, `TimingFit:51`, `fitTiming:60`, `timingTolerance:82`, `timingPhaseLimit:90`, `ScatterBand:92`, `TimingAssessOptions:94`, `TimingAssessment:101`, `assessTiming:125`, `timingReady:178`, `TimingPatternKind:182`, `TimingPattern:184`, `TimedNoteContext:190` (+1 more)

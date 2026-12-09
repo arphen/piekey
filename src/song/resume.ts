@@ -84,7 +84,7 @@ export interface PersistedAppState {
   route: { tab: string; song: string | null };
   room: PersistedRoomLaunch | null;
   roomLive: boolean;
-  surface: "practice" | "free" | "looper" | "studio" | "tuner" | "metronome";
+  surface: "practice" | "free" | "looper" | "studio" | "sing" | "tuner" | "metronome";
 }
 
 export const partialSessionKey = (tuneId: string, focus: Focus): string => `${tuneId}\u0000${focus}`;
@@ -253,7 +253,7 @@ export function loadAppState(now = Date.now()): PersistedAppState | null {
     const parsed = JSON.parse(raw) as Partial<PersistedAppState> | null;
     if (!parsed || parsed.v !== 1 || typeof parsed.savedAt !== "number" || now - parsed.savedAt > MAX_AGE_MS) return null;
     if (!parsed.route || typeof parsed.route.tab !== "string") return null;
-    const surface = parsed.surface === "free" || parsed.surface === "looper" || parsed.surface === "studio" || parsed.surface === "tuner" || parsed.surface === "metronome" ? parsed.surface : "practice";
+    const surface = parsed.surface === "free" || parsed.surface === "looper" || parsed.surface === "studio" || parsed.surface === "sing" || parsed.surface === "tuner" || parsed.surface === "metronome" ? parsed.surface : "practice";
     const room = parsed.room && typeof parsed.room === "object" && (parsed.room.tuneId === null || typeof parsed.room.tuneId === "string") ? parsed.room : null;
     return {
       v: 1,

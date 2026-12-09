@@ -6,6 +6,20 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## SingStar-style vocal pitch mode (2026-12-09)
+
+- **Vocal pitch & scoring engine (`src/sing/vocalPitch.ts`, `src/sing/phrases.ts`, `src/sing/scoring.ts`, `src/sing/history.ts`, `src/sing/backingAudio.ts`)**:
+  - Added voice-tuned NSDF pitch detection (`70–1200 Hz`, ignoring guitar calibration profiles) with 3-frame median smoothing, octave-glitch suppression, adjustable noise gate (`Sensitive`/`Normal`/`Tight`), and per-channel selection (`Auto` / `Ch 1` / `Ch 2`) for 2-input audio interfaces like the Focusrite Scarlett 2i2.
+  - Built automatic vocal `<part>` detection (`findVocalPartId`), key/octave transposition with synthesized fallback guitar comping and root bass, lyrical phrase segmentation, and a 10,000-point continuous SingStar scorer (`Relaxed`/`Standard`/`Strict`, optional octave-free matching, per-note fill, phrase streak multipliers `×1`–`×4`, intonation cents bias/stability diagnostics, weakest-phrase reporting, and `guitar-sing-v1` high-score history).
+  - Added optional beat-synced external backing audio playback (`.mp3`/`.wav`/`.m4a`/`.ogg`/`.flac`) with millisecond sync offset and volume controls.
+- **SingStar highway & room UI (`src/sing/PitchHighway.tsx`, `src/sing/useSing.ts`, `src/sing/SingRoom.tsx`, `src/sing/sing.css`)**:
+  - Implemented a high-DPI 60fps canvas pitch-bar highway driven by `usePlayback`'s heard beat clock, featuring adaptive pitch framing, glowing fill bars, live vocal pitch ribbon + directional flat/sharp cues, live cents alignment gauge, dual-channel 2i2 meters, synchronized syllable lyrics, clickable section/phrase loop map, direct `.gp`/MusicXML drag-and-drop import, intro skip, and post-song summary with one-click weak-phrase looping.
+- **GP/MusicXML lyric precision & shell wiring (`src/tunes/guitarpro.ts`, `src/core/contract.ts`, `src/tunes/musicxml.ts`, `src/tunes/order.ts`, `src/listen/useInput.ts`, `src/App.tsx`, `src/components/SongCoach.tsx`, `src/components/TuneView.tsx`, `src/components/Glyph.tsx`, `src/components/AbyssalWater.tsx`, `src/song/resume.ts`, `scripts/generate-repo-map.mjs`)**:
+  - Preserved consecutive-space melisma beats in Guitar Pro `<Lyrics>` tokenization and carried per-note `lyric` onto `ReadingNote` and `Target`.
+  - Exposed raw per-channel buffers/RMS (`channels`, `channelRms`) on `InputFrame` for channel locking without affecting existing guitar listeners.
+  - Added **Sing** to the topbar tool rail, `SongCoach` surfaces, and `TuneView` song header.
+- **Verified:** `make check` (including `src/__tests__/sing.test.tsx` and `guitarpro.test.ts`) and `npm run build:quiet`. **Runtime-unverified:** physical 2i2 microphone input, live singing pitch tracking, and real-time audio/backing balance.
+
 ## Recording Studio with M4A/WAV export & multi-track foundation (2026-12-08)
 
 - **Multi-track recording studio (`src/studio/model.ts`, `src/studio/storage.ts`, `src/studio/engine.ts`, `src/studio/encode.ts`, `src/studio/useStudio.ts`, `src/studio/StudioRoom.tsx`, `src/studio/studio.css`)**:

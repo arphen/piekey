@@ -243,6 +243,7 @@ export interface ReadingNote {
   tuplet?: { actual: number; normal: number; edge?: "start" | "stop" }; // e.g. 3 in the time of 2
   slur?: { start?: number; stop?: number }; // slur numbers starting / ending on this note
   vibrato?: "start" | "stop" | "both"; // wavy line over a span of notes
+  lyric?: string; // optional note-aligned vocal syllable from MusicXML <lyric>
 }
 
 // Navigation marks of loaded tunes. The playing order follows them (src/tunes/order.ts).

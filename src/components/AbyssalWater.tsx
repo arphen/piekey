@@ -40,6 +40,7 @@ export type WaterScene =
   | "free"
   | "looper"
   | "studio"
+  | "sing"
   | "tuner"
   | "metronome";
 
@@ -210,6 +211,15 @@ const SCENES: Record<WaterScene, SceneConfig> = {
     flareRgb: [0.26, 0.88, 0.76], // clear aqua highlight
     calmCenter: 0.46,
     vortex: 0.26,
+  },
+  sing: {
+    panX: 4.85,
+    heroTex: 2,
+    abyssRgb: [0.009, 0.020, 0.055], // deep vocal stage twilight indigo
+    glowRgb: [0.82, 0.66, 0.28], // warm golden stage spotlight
+    flareRgb: [0.26, 0.86, 0.66], // emerald-gold lock aura
+    calmCenter: 0.48,
+    vortex: 0.30,
   },
   tuner: {
     panX: 4.95,

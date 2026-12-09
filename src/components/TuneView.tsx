@@ -59,7 +59,7 @@ interface Launch extends PracticeLaunchOptions {
 
 type PendingImport = Omit<TuneEntry, "id"> & { repairId?: string };
 
-export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPractice }: {
+export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPractice, onSing }: {
   input: InputApi;
   launch?: Launch;
   onLaunched?: () => void;
@@ -68,6 +68,8 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
   onSong?(id: string | null, replace?: boolean): void;
   /** Practice happens in the Play tab's room; `prepared` once the click has already primed sound. */
   onStartPractice?(tuneId: string, cardId?: string, prepared?: boolean): void;
+  /** Open this tune directly in SingStar vocal pitch mode. */
+  onSing?(tuneId: string): void;
 }) {
   const [library, setLibrary] = useState<TuneEntry[]>(() => loadLibrary());
   const [demoPreview, setDemoPreview] = useState<TuneEntry | null>(null);
@@ -702,6 +704,7 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
           <div className="tunes-mode-switch" role="group" aria-label="Song view mode">
             <button type="button" className="is-on" aria-pressed="true"><Glyph name="reading" size={15} />Score</button>
             <button type="button" onClick={() => { stop(); setCampfire({ open: true, tuneId: sheet.id }); }} disabled={loading || busy}><Glyph name="chords" size={15} />Chords &amp; lyrics</button>
+            {onSing ? <button type="button" onClick={() => { stop(); onSing(sheet.id); }} disabled={loading || busy}><Glyph name="mic" size={15} />Sing</button> : null}
           </div>
           {library.some((tune) => tune.id === sheet.id) ? <button type="button" className="tunes-session-toggle" aria-pressed={sessionSet.has(sheet.id)} onClick={() => sessionSet.toggle(sheet.id)}>
             <Glyph name={sessionSet.has(sheet.id) ? "check" : "plus"} size={17} />{sessionSet.has(sheet.id) ? "In next session" : "Next session"}

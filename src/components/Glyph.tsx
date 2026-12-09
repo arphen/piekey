@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { GlyphName } from "../overview/modes";
 
-export type UtilityGlyphName = "home" | "play" | "library" | "curriculum" | "record" | "loop" | "arrow" | "clock" | "check" | "devices" | "sync" | "close" | "copy" | "plus" | "download" | "progress" | "tools" | "gear" | "search" | "spark" | "volume" | "volumeLow" | "volumeMute";
+export type UtilityGlyphName = "home" | "play" | "library" | "curriculum" | "record" | "loop" | "mic" | "arrow" | "clock" | "check" | "devices" | "sync" | "close" | "copy" | "plus" | "download" | "progress" | "tools" | "gear" | "search" | "spark" | "volume" | "volumeLow" | "volumeMute";
 
 const PATHS: Record<GlyphName | UtilityGlyphName, ReactNode> = {
   home: <><path d="m3 11 9-7 9 7" /><path d="M5 10v10h5v-6h4v6h5V10" /></>,
@@ -10,6 +10,7 @@ const PATHS: Record<GlyphName | UtilityGlyphName, ReactNode> = {
   curriculum: <><rect x="4" y="4" width="16" height="16" rx="2.5" /><path d="M8 9h8M8 13h5M8 17h6" /><circle cx="16.5" cy="14.5" r="1.4" fill="currentColor" stroke="none" /></>,
   record: <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="3.6" fill="currentColor" stroke="none" /></>,
   loop: <><path d="M17 4l3 3-3 3" /><path d="M3 11V9a4 4 0 0 1 4-4h13" /><path d="M7 20l-3-3 3-3" /><path d="M21 13v2a4 4 0 0 1-4 4H4" /></>,
+  mic: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6" /></>,
   arrow: <path d="M4 12h16m-6-6 6 6-6 6" />,
   clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3 2" /></>,
   check: <path d="m5 12 4 4L19 6" />,

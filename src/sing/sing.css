@@ -1,0 +1,853 @@
+/* SingStar-style Vocal Mode — cohesive abyssal lagoon & glass styling */
+
+.sing-room {
+  position: relative;
+  min-height: calc(100vh - var(--topbar-h, 58px));
+  padding: 14px 18px 24px;
+  color: #e8f4f8;
+  display: flex;
+  flex-direction: column;
+}
+
+.sing-shell {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+}
+
+.sing-topbar,
+.sing-audio-bar,
+.sing-hud,
+.sing-stage-card,
+.sing-map-bar,
+.sing-controls {
+  background: rgba(8, 22, 31, 0.72);
+  border: 1px solid rgba(182, 218, 232, 0.16);
+  border-radius: 14px;
+  backdrop-filter: blur(14px);
+}
+
+.sing-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.sing-song-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.sing-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(243, 201, 105, 0.16);
+  border: 1px solid rgba(243, 201, 105, 0.35);
+  color: #f6dc96;
+  font-weight: 600;
+  font-size: 0.82rem;
+  letter-spacing: 0.02em;
+}
+
+.sing-select-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.sing-select {
+  background: rgba(14, 34, 46, 0.86);
+  color: #ecf7fa;
+  border: 1px solid rgba(182, 218, 232, 0.24);
+  border-radius: 9px;
+  padding: 6px 10px;
+  font-size: 0.86rem;
+  max-width: 260px;
+  text-overflow: ellipsis;
+}
+
+.sing-select:focus-visible {
+  outline: 2px solid #f3c969;
+  outline-offset: 2px;
+}
+
+.sing-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sing-best-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(86, 214, 154, 0.14);
+  border: 1px solid rgba(86, 214, 154, 0.35);
+  color: #9aecc3;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.78rem;
+}
+
+.sing-btn,
+.sing-chip,
+.sing-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 9px;
+  border: 1px solid rgba(182, 218, 232, 0.22);
+  background: rgba(16, 39, 52, 0.78);
+  color: #e4f2f7;
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.sing-btn {
+  padding: 6px 11px;
+}
+
+.sing-chip {
+  padding: 4px 8px;
+  font-size: 0.76rem;
+  border-radius: 7px;
+}
+
+.sing-icon-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+
+.sing-btn:hover,
+.sing-chip:hover,
+.sing-icon-btn:hover {
+  background: rgba(28, 62, 80, 0.88);
+  border-color: rgba(214, 238, 248, 0.42);
+}
+
+.sing-btn.is-accent,
+.sing-chip.is-on {
+  background: rgba(243, 201, 105, 0.22);
+  border-color: rgba(243, 201, 105, 0.65);
+  color: #f9e3a8;
+}
+
+.sing-chip.is-clear {
+  border-color: rgba(224, 113, 113, 0.45);
+  color: #f4b2b2;
+}
+
+.sing-error {
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: rgba(186, 52, 52, 0.24);
+  border: 1px solid rgba(235, 115, 115, 0.45);
+  color: #ffd0d0;
+  font-size: 0.85rem;
+}
+
+.sing-audio-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 14px;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+}
+
+.sing-audio-name {
+  color: #c8e0ea;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sing-offset-group,
+.sing-vol-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sing-mono {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.78rem;
+  min-width: 44px;
+  text-align: center;
+}
+
+.sing-mini-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(186, 218, 232, 0.65);
+}
+
+/* HUD: Score + Pitch Alignment Gauge + 2i2 Mic */
+.sing-hud {
+  display: grid;
+  grid-template-columns: minmax(175px, 0.85fr) minmax(260px, 1.4fr) minmax(230px, 1fr);
+  gap: 14px;
+  align-items: center;
+  padding: 10px 16px;
+}
+
+.sing-score-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sing-score-main {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.sing-score-val {
+  font-family: "Fraunces", Georgia, serif;
+  font-size: 1.7rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #f8e5b0;
+  font-variant-numeric: tabular-nums;
+}
+
+.sing-score-max {
+  font-size: 0.76rem;
+  color: rgba(186, 218, 232, 0.6);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
+
+.sing-score-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: #c4dee9;
+}
+
+.sing-mult {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(182, 218, 232, 0.14);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-weight: 700;
+}
+
+.sing-mult.is-hot {
+  background: rgba(243, 201, 105, 0.25);
+  color: #f8dd94;
+}
+
+.sing-streak {
+  color: #7ee3b1;
+  font-weight: 600;
+}
+
+/* Live Pitch Alignment Meter */
+.sing-align-gauge {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sing-align-notes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sing-align-you,
+.sing-align-target {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.sing-align-you small,
+.sing-align-target small {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgba(186, 218, 232, 0.62);
+}
+
+.sing-align-you strong,
+.sing-align-target strong {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.96rem;
+  min-width: 28px;
+}
+
+.sing-align-status {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(182, 218, 232, 0.1);
+  color: #cde3ed;
+}
+
+.sing-align-status.is-perfect {
+  background: rgba(243, 201, 105, 0.24);
+  color: #f9e19f;
+}
+
+.sing-align-status.is-good {
+  background: rgba(86, 214, 154, 0.22);
+  color: #8ee8bc;
+}
+
+.sing-align-status.is-off {
+  background: rgba(224, 113, 113, 0.22);
+  color: #f6a4a4;
+}
+
+.sing-meter-track {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sing-meter-label {
+  font-size: 0.8rem;
+  color: rgba(186, 218, 232, 0.6);
+  width: 12px;
+  text-align: center;
+}
+
+.sing-meter-rail {
+  position: relative;
+  flex: 1;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(5, 14, 20, 0.8);
+  border: 1px solid rgba(182, 218, 232, 0.16);
+  overflow: hidden;
+}
+
+.sing-meter-zone {
+  position: absolute;
+  left: 34%;
+  width: 32%;
+  top: 0;
+  bottom: 0;
+  background: rgba(86, 214, 154, 0.16);
+}
+
+.sing-meter-center {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  transform: translateX(-1px);
+  background: rgba(243, 201, 105, 0.65);
+}
+
+.sing-meter-needle {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: #8ec2e6;
+  opacity: 0.35;
+  transition: left 60ms linear, background 100ms ease, opacity 100ms ease;
+}
+
+.sing-meter-needle.is-active {
+  opacity: 1;
+  box-shadow: 0 0 10px currentColor;
+}
+
+.sing-meter-needle.is-perfect {
+  background: #f3c969;
+  color: #f3c969;
+}
+
+.sing-meter-needle.is-good {
+  background: #56d69a;
+  color: #56d69a;
+}
+
+.sing-meter-needle.is-off {
+  background: #e07171;
+  color: #e07171;
+}
+
+/* 2i2 Mic & Dual-Channel Meters */
+.sing-mic-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sing-mic-top {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.sing-ch-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.sing-dual-meters {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-left: 4px;
+}
+
+.sing-ch-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.64rem;
+  color: rgba(186, 218, 232, 0.7);
+}
+
+.sing-ch-bar i {
+  font-style: normal;
+  width: 8px;
+}
+
+.sing-ch-bar b {
+  display: block;
+  width: 44px;
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.sing-ch-bar em {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #56d69a, #f3c969);
+  transition: width 55ms linear;
+}
+
+/* Pitch Highway Stage */
+.sing-stage-card {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 360px;
+}
+
+.sing-highway-wrap {
+  position: relative;
+  width: 100%;
+  flex: 1;
+  min-height: 320px;
+  cursor: crosshair;
+}
+
+.sing-highway-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.sing-lyrics-strip {
+  padding: 12px 18px 14px;
+  border-top: 1px solid rgba(182, 218, 232, 0.14);
+  background: rgba(5, 14, 21, 0.72);
+  text-align: center;
+  min-height: 62px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+}
+
+.sing-lyric-current {
+  font-family: "Fraunces", Georgia, serif;
+  font-size: 1.24rem;
+  font-weight: 600;
+  color: #f9ecc6;
+  letter-spacing: 0.01em;
+}
+
+.sing-lyric-next {
+  font-size: 0.86rem;
+  color: rgba(186, 218, 232, 0.62);
+}
+
+/* Section & Phrase Loop Map */
+.sing-map-bar {
+  padding: 9px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sing-sections {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sing-phrase-strip {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+}
+
+.sing-phrase-pip {
+  flex: 1;
+  height: 10px;
+  min-width: 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(182, 218, 232, 0.2);
+  background: rgba(154, 198, 218, 0.16);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 100ms ease, background 120ms ease;
+}
+
+.sing-phrase-pip:hover {
+  transform: scaleY(1.35);
+  border-color: rgba(243, 201, 105, 0.75);
+}
+
+.sing-phrase-pip.is-perfect {
+  background: #f3c969;
+  border-color: #f8de9c;
+}
+
+.sing-phrase-pip.is-great {
+  background: #56d69a;
+  border-color: #8ee8bc;
+}
+
+.sing-phrase-pip.is-good {
+  background: #67c3d8;
+  border-color: #9be0ee;
+}
+
+.sing-phrase-pip.is-miss {
+  background: rgba(224, 113, 113, 0.72);
+  border-color: rgba(245, 160, 160, 0.8);
+}
+
+.sing-phrase-pip.is-cur {
+  box-shadow: 0 0 0 2px #ffffff;
+}
+
+.sing-phrase-pip.is-loop {
+  box-shadow: 0 0 0 2px #f3c969;
+}
+
+/* Bottom Controls */
+.sing-controls {
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sing-transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sing-play-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(243, 201, 105, 0.7);
+  background: linear-gradient(135deg, rgba(243, 201, 105, 0.28), rgba(86, 214, 154, 0.22));
+  color: #fff6db;
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.sing-play-btn:hover {
+  background: linear-gradient(135deg, rgba(243, 201, 105, 0.4), rgba(86, 214, 154, 0.32));
+}
+
+.sing-play-btn.is-playing {
+  background: rgba(224, 113, 113, 0.26);
+  border-color: rgba(224, 113, 113, 0.72);
+  color: #ffe3e3;
+}
+
+.sing-loop-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(243, 201, 105, 0.18);
+  border: 1px solid rgba(243, 201, 105, 0.45);
+  color: #f8de9c;
+  font-size: 0.78rem;
+}
+
+.sing-loop-badge button {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font-size: 0.95rem;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.sing-params {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sing-stepper,
+.sing-toggles {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+/* Drag overlay */
+.sing-drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(4, 13, 20, 0.78);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.sing-drop-card {
+  padding: 28px 36px;
+  border-radius: 18px;
+  border: 2px dashed rgba(243, 201, 105, 0.75);
+  background: rgba(9, 25, 36, 0.92);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: #f8e4ae;
+  text-align: center;
+}
+
+.sing-drop-card span {
+  font-size: 0.85rem;
+  color: #bdd7e2;
+}
+
+/* Post-Song Summary Dialog */
+.sing-summary-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(4, 12, 18, 0.78);
+  backdrop-filter: blur(8px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.sing-summary-card {
+  width: 100%;
+  max-width: 520px;
+  background: rgba(10, 26, 37, 0.96);
+  border: 1px solid rgba(243, 201, 105, 0.32);
+  border-radius: 18px;
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.sing-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sing-summary-eyebrow {
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(186, 218, 232, 0.68);
+}
+
+.sing-summary-head h2 {
+  margin: 2px 0 0;
+  font-family: "Fraunces", Georgia, serif;
+  font-size: 1.4rem;
+}
+
+.sing-rank-badge {
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  font-family: "Fraunces", Georgia, serif;
+  font-size: 1.8rem;
+  font-weight: 800;
+  background: rgba(243, 201, 105, 0.22);
+  border: 1px solid rgba(243, 201, 105, 0.65);
+  color: #fae19c;
+}
+
+.sing-rank-badge.rank-A {
+  background: rgba(86, 214, 154, 0.2);
+  border-color: rgba(86, 214, 154, 0.6);
+  color: #8ee8bc;
+}
+
+.sing-new-best {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(243, 201, 105, 0.24);
+  color: #fae19c;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.sing-summary-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.sing-summary-stats > div {
+  padding: 10px 8px;
+  border-radius: 11px;
+  background: rgba(17, 42, 56, 0.62);
+  border: 1px solid rgba(182, 218, 232, 0.14);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sing-summary-stats strong {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 1.05rem;
+  color: #f6e7bd;
+}
+
+.sing-summary-stats span {
+  font-size: 0.7rem;
+  color: rgba(186, 218, 232, 0.68);
+}
+
+.sing-summary-bias {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #d2e7f0;
+}
+
+.sing-weak-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sing-weak-list h3 {
+  margin: 0;
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(186, 218, 232, 0.7);
+}
+
+.sing-weak-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(17, 42, 56, 0.52);
+  border: 1px solid rgba(182, 218, 232, 0.14);
+}
+
+.sing-weak-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sing-weak-row strong {
+  font-size: 0.86rem;
+  color: #f1f8fb;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sing-weak-row span {
+  font-size: 0.74rem;
+  color: rgba(186, 218, 232, 0.68);
+}
+
+.sing-summary-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .sing-hud {
+    grid-template-columns: 1fr;
+  }
+  .sing-mic-top,
+  .sing-ch-row {
+    justify-content: flex-start;
+  }
+  .sing-summary-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
