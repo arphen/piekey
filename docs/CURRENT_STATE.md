@@ -56,6 +56,7 @@ launch leads to; the focused modes are reached from Home:
 | Instruments | `GuitarTools` / `GuitarToolsRoom` | Shared-input A440 tuner and heard-clock metronome, embedded in the guitar room or opened from shell Tools. |
 | Record (Studio) | `StudioView` / `StudioRoom` | Multi-track PCM recorder, local IndexedDB library, non-destructive trim/mix/tone, and fast-start M4A (AAC) + lossless WAV export. |
 | Sing | `SingView` / `SingRoom` | SingStar-style vocal pitch mode: scrolling pitch-bar highway, live cents alignment gauge, 2i2 channel selection, GP/MusicXML vocal track & synced lyrics, phrase looping, and optional external backing audio. |
+| Phone mic (`#mic=`) | `RemoteMicControl` / `RemoteMicSender` | Wireless phone microphone via QR code + PeerJS/STUN WebRTC into the shared `useInput` pipeline, with Opus guitar SDP tuning, live route/RTT readout, and dedicated mobile sender screen (Code-verified; runtime-unverified). |
 
 The header keeps real icon-labelled buttons and the existing played cursor. This hierarchy is an
 implemented design proposal; improved task finding has not been demonstrated with students.

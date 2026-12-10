@@ -3,6 +3,7 @@ import { midiOf } from "../listen/pitch";
 import type { InputApi } from "../listen/useInput";
 import { pitchClassToName } from "../musicTheory";
 import { Glyph } from "./Glyph";
+import { RemoteMicControl } from "./RemoteMicControl";
 
 interface InputBarProps {
   input: InputApi;
@@ -88,6 +89,7 @@ export function InputBar({ input, prominent = false }: InputBarProps) {
           ))}
         </select>
       ) : null}
+      <RemoteMicControl input={input} variant="bar" />
       {input.paused ? <span className="input-note">Click anywhere so the browser lets the app hear you</span> : null}
       {!input.paused && quiet ? (
           <span className="input-note">Play a string. If the meter stays still, check the input level or choose another microphone.</span>

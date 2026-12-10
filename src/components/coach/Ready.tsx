@@ -188,7 +188,15 @@ export function Ready({
     [activeQueue, byId],
   );
 
-  const inputLabel = listening ? "Listening" : input.status === "starting" ? "Connecting…" : input.paused ? "Audio paused" : "Input off";
+  const inputLabel = listening
+    ? input.remoteMic?.status === "connected"
+      ? `${input.remoteMic.phoneName ?? "Phone"} mic${input.remoteMic.phoneMuted ? " (muted)" : ""}`
+      : "Listening"
+    : input.status === "starting"
+      ? "Connecting…"
+      : input.paused
+        ? "Audio paused"
+        : "Input off";
   const startLabel = listening ? (partial ? "Resume session" : "Begin session") : input.status === "starting" ? "Connecting…" : input.paused ? "Wake audio" : input.status === "error" ? "Reconnect" : "Enable mic";
   const isWholeSelected = Boolean(wholeCardId && plan.length === 1 && plan[0] === wholeCardId);
   const cycleWindow = () => {

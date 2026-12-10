@@ -6,6 +6,18 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Wireless phone microphone via QR + WebRTC (2026-12-10)
+
+- **WebRTC phone microphone transport (`src/listen/remoteMic.ts`)**:
+  - Added ephemeral PeerJS signaling + STUN/TURN WebRTC audio streaming so a phone (e.g. iPhone) can serve as a wireless acoustic guitar microphone for the laptop browser without macOS Continuity Camera.
+  - Secures pairing with a 256-bit secret kept strictly in the URL fragment (`#mic=...`), rejects `localhost` and non-HTTPS phone URLs, runs a mutual HMAC-SHA256 handshake over the control DataChannel before accepting a single-use call token, tunes Opus SDP for acoustic guitar (`usedtx=0`, `maxaveragebitrate=128000`, `minptime=10`, `a=ptime:10`), configures low-latency WebRTC receiver hints, and reports live ICE route (`Local Wi-Fi` / `Direct (STUN)` / `Relayed (TURN)`) and RTT.
+- **Shared input integration (`src/listen/useInput.ts`)**:
+  - Wired the incoming remote `MediaStream` into the existing shared `AudioContext`, high-pass filter, `AnalyserNode`, `AttackWorklet`, and `input.stream()` pipeline (including a muted `<audio>` sink to keep Chromium's WebRTC audio pull graph active without speaker feedback), with its own `InputSetup` (`remote-mic`) so calibration and latency compensation stay separate from hardware interfaces.
+  - Preserves a primed `AudioContext` across QR scanning, never silently falls back to the laptop mic on disconnect, and allows seamless phone-side reconnection after mobile interruptions.
+- **Setup & phone sender UI (`src/components/RemoteMicModal.tsx`, `src/components/RemoteMicControl.tsx`, `src/components/RemoteMicSender.tsx`, `src/listen/remote-mic.css`, `src/components/coach/Drawer.tsx`, `src/components/InputBar.tsx`, `src/components/coach/Ready.tsx`, `src/components/Glyph.tsx`, `src/App.tsx`)**:
+  - Added Phone microphone QR setup in the Settings drawer Listening section and `InputBar` across tools/rooms, plus a dedicated lightweight mobile sender view on `#mic=...` with raw `getUserMedia` capture, live volume ring, Screen Wake Lock, mute toggle, and reconnect recovery.
+- **Verified:** `make check` (including new `src/__tests__/remote-mic.test.tsx`) and `npm run build:quiet`. **Runtime-unverified:** physical iPhone Safari → laptop WebRTC audio stream, Wi-Fi latency/jitter, and acoustic guitar pitch/attack detection over the wireless link.
+
 ## SingStar-style vocal pitch mode (2026-12-09)
 
 - **Vocal pitch & scoring engine (`src/sing/vocalPitch.ts`, `src/sing/phrases.ts`, `src/sing/scoring.ts`, `src/sing/history.ts`, `src/sing/backingAudio.ts`)**:

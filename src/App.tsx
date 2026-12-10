@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { getKey } from "./core";
 import type { KeyInfo } from "./core/contract";
@@ -163,7 +163,39 @@ const toPersistedRoom = (room: RoomLaunch | null): PersistedRoomLaunch | null =>
       }
     : null;
 
+const RemoteMicSender = lazy(() => import("./components/RemoteMicSender"));
+
+function readMicFragment(): string | null {
+  try {
+    return new URLSearchParams(location.hash.slice(1)).get("mic");
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
+  const [micInvite, setMicInvite] = useState<string | null>(readMicFragment);
+
+  useEffect(() => {
+    const onHash = () => {
+      const next = readMicFragment();
+      if (next) setMicInvite(next);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  if (micInvite) {
+    return (
+      <Suspense fallback={<div className="rm-sender" role="status"><div className="rm-sender-main"><p className="rm-sender-sub">Opening wireless microphone…</p></div></div>}>
+        <RemoteMicSender rawInvite={micInvite} onExit={() => setMicInvite(null)} />
+      </Suspense>
+    );
+  }
+  return <MainApp />;
+}
+
+function MainApp() {
   const [initialApp] = useState(() => loadAppState());
   const [route, setRoute] = useState<Route>(() => {
     const fromHistory = routeOf(history.state);

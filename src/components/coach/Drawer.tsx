@@ -15,6 +15,7 @@ import { ROOM_MODES, useRoomRender, type RoomMode } from "../../pool/mode";
 import { ZOOM_NAMES, useScoreZoom } from "../../song/scoreZoom";
 import { MAX_NAV_SILENCE_S, MIN_NAV_SILENCE_S, useNavSilence } from "../../nav/silence";
 import { VolumePanel } from "../VolumeControl";
+import { RemoteMicControl } from "../RemoteMicControl";
 import { SCORE_LABEL_MODES, type ScoreLabelMode } from "./shared";
 
 export function Gear() {
@@ -145,6 +146,7 @@ export function Drawer({
               </select>
             </label>
           ) : null}
+          <RemoteMicControl input={input} variant="drawer" />
           {outputs.supported ? (
             <label className="ss-select">
               <span>Sound output</span>

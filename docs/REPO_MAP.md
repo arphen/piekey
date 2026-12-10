@@ -151,7 +151,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 
 ## src
 
-- `src/App.tsx` — `App:166`
+- `src/App.tsx` — `App:176`
 - `src/__tests__/attacks.test.ts`
 - `src/__tests__/audio-scoring.test.ts`
 - `src/__tests__/audio-synth.test.ts`
@@ -181,6 +181,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/__tests__/reading.test.ts`
 - `src/__tests__/recorder.test.ts`
 - `src/__tests__/recording-playback.test.tsx`
+- `src/__tests__/remote-mic.test.tsx`
 - `src/__tests__/repertoire.test.ts`
 - `src/__tests__/roman.test.ts`
 - `src/__tests__/scaleShapes.test.ts`
@@ -245,11 +246,11 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/FreePlay.tsx` — `FreePlay:108`
 - `src/components/FreePlayView.tsx` — `FreePlayView:16`
 - `src/components/Fretboard.tsx` — `LabelMode:4`, `FretGhost:7`, `FretPulse:15`, `Fretboard:103`
-- `src/components/Glyph.tsx` — `UtilityGlyphName:4`, `Glyph:83`
+- `src/components/Glyph.tsx` — `UtilityGlyphName:4`, `Glyph:84`
 - `src/components/GoalChooser.tsx` — `GoalChooser:9`
 - `src/components/GuitarNav.tsx` — `GuitarNav:17`
 - `src/components/GuitarPad.tsx` — `PAD_NOTES:23`, `SUMMON_HINT:99`, `SummonVisual:102`, `useSummon:118`, `toneKeysFor:189`, `drawerToneKeys:201`, `useToneKeys:218`, `noteName:269`, `useNoteKeys:276`, `NoteTag:334`, `ToneTag:344`, `PadRow:354`, `GuitarPad:360`
-- `src/components/InputBar.tsx` — `InputBar:17`
+- `src/components/InputBar.tsx` — `InputBar:18`
 - `src/components/LibraryGrid.tsx` — `LibraryGrid:39`
 - `src/components/OverviewView.tsx` — `OverviewView:75`
 - `src/components/PassiveTree.tsx` — `TreeView:9`, `NodeSkinProps:16`, `NodeSkin:25`, `TreeSkins:32`, `stagePoint:39`, `progressClasses:44`, `PassiveTree:49`
@@ -259,6 +260,9 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/PracticeRoom.tsx` — `RoomLaunch:22`, `sessionLead:31`, `PracticeRoom:44`
 - `src/components/ProgressView.tsx` — `ProgressView:598`
 - `src/components/RecordingStatus.tsx` — `RecordingStatus:13`, `downloadTake:21`, `RecordingRecovery:32`
+- `src/components/RemoteMicControl.tsx` — `RemoteMicControl:9`
+- `src/components/RemoteMicModal.tsx` — `RemoteMicModal:13`
+- `src/components/RemoteMicSender.tsx` — `RemoteMicSender:69`
 - `src/components/RenderedWater.tsx` — `RenderedWaterProps:253`, `RenderedWater:287`
 - `src/components/SaveNotice.tsx` — `SaveNotice:7`
 - `src/components/ScalesView.tsx` — `ScalesView:12`
@@ -278,7 +282,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/UnitCard.tsx` — `UnitCard:22`
 - `src/components/VolumeControl.tsx` — `VolumePanel:37`, `VolumeControl:233`
 - `src/components/WisteriaArt.tsx` — `scallopPath:12`, `calyxPath:30`, `leafPath:46`, `WisteriaDefs:205`, `WisteriaUnderlay:262`, `CoreMedallion:456`, `HubMedallion:486`, `SkillBlossom:553`, `NotableFrame:600`, `KeystoneFrame:649`, `TravelBead:704`, `PetalCradle:714`, `SongMedallion:728`
-- `src/components/coach/Drawer.tsx` — `Gear:20`, `Drawer:60`
+- `src/components/coach/Drawer.tsx` — `Gear:21`, `Drawer:61`
 - `src/components/coach/Ready.tsx` — `RoomInstruments:72`, `ReadySongChip:86`, `Ready:97`
 - `src/components/coach/Running.tsx` — `Running:104`
 - `src/components/coach/marks.tsx` — `BoxPips:14`, `NotationGuide:24`, `ResultMark:68`, `Harm:164`, `WrongNote:186`, `StageBeatRail:227`, `ScoreShadows:281`, `MistakeFlash:378`, `ScoreGlints:444`
@@ -313,9 +317,11 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/listen/attacks.ts` — `Attack:14`, `createAttacks:31`
 - `src/listen/calibration.ts` — `StringTake:17`, `StringReport:22`, `Profile:29`, `soundsLike:72`, `fitProfile:77`, `loadProfile:114`, `applyProfile:124`, `saveProfile:129`, `initCalibration:142`
 - `src/listen/pitch.ts` — `pitchOf:9`, `midiOf:19`
+- `src/listen/remote-mic.css`
+- `src/listen/remoteMic.ts` — `REMOTE_MIC_PROTOCOL:4`, `REMOTE_MIC_DEVICE_ID:5`, `REMOTE_MIC_INVITE_LIFETIME_MS:6`, `DEFAULT_REMOTE_MIC_ICE_SERVERS:8`, `RemoteMicInvite:13`, `RemoteMicRoute:21`, `RemoteMicMetrics:23`, `RemoteMicNetworkConfig:28`, `RemoteMicHostCallbacks:33`, `RemoteMicHost:45`, `RemoteMicSenderCallbacks:50`, `RemoteMicSenderSession:60`, `encodeRemoteMicInvite:137`, `decodeRemoteMicInvite:141`, `isLocalhostName:154`, `buildRemoteMicUrl:159` (+4 more)
 - `src/listen/spectrum.ts` — `HeardNote:6`, `fft:32`, `spectrumDb:69`, `detectNotes:90`, `strongPitchClasses:133`
 - `src/listen/timingAudit.ts` — `TimingSource:17`, `TimingAuditVerdict:18`, `TimingAuditResult:20`, `analyzeTimingAudit:50`, `saveTimingAudit:110`, `loadTimingAudit:119`, `measuredNoiseFloorMs:153`, `isTimingTrusted:165`, `TimingAuditHandle:171`, `startTimingAudit:179`
-- `src/listen/useInput.ts` — `InputFrame:18`, `InputStatus:29`, `InputApi:31`, `useInput:96`
+- `src/listen/useInput.ts` — `InputFrame:28`, `InputStatus:39`, `RemoteMicStatus:40`, `RemoteMicApi:42`, `InputApi:58`, `useInput:131`
 - `src/listen/virtualGuitar.ts` — `VirtualVoice:22`, `VirtualGuitarControl:24`, `virtualGuitarRequested:35`, `renderFrame:47`, `createVirtualGuitar:66`, `useVirtualGuitar:163`
 - `src/looper/LooperRoom.tsx` — `LooperView:36`, `LooperRoom:260`
 - `src/looper/dsp.ts` — `LoopTransient:7`, `CleanTakeOptions:13`, `PocketEstimate:20`, `TightenMarker:27`, `TightenResult:35`, `FreeLoopAlignment:43`, `WaveformBucket:53`, `cleanGuitarTake:76`, `detectLoopTransients:160`, `findFirstAttack:268`, `wrapLoopBuffer:296`, `circularShift:353`, `estimateLoopBpm:370`, `alignFreeLoop:421`, `estimatePocketShift:556`, `tightenLoopGroove:656` (+2 more)

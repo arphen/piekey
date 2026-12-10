@@ -1,0 +1,428 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createRemoteMicSender,
+  decodeRemoteMicInvite,
+  routeLabel,
+  type RemoteMicInvite,
+  type RemoteMicRoute,
+  type RemoteMicSenderSession,
+} from "../listen/remoteMic";
+import { rootMeanSquare } from "../pitchDetection";
+import { Glyph } from "./Glyph";
+import "../listen/remote-mic.css";
+
+type SenderPhase = "ready" | "connecting" | "connected" | "interrupted" | "disconnected" | "error";
+
+interface WakeLockSentinelLike {
+  release(): Promise<void>;
+}
+
+function phoneDeviceLabel(): string {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  if (/iPhone/i.test(ua)) return "iPhone";
+  if (/iPad/i.test(ua)) return "iPad";
+  if (/Android/i.test(ua)) return "Android";
+  return "Phone";
+}
+
+function micErrorText(err: unknown): string {
+  const name = err instanceof DOMException || err instanceof Error ? err.name : "";
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    return "Microphone permission was blocked. Allow microphone access in your browser settings and try again.";
+  }
+  if (name === "NotFoundError" || name === "OverconstrainedError") {
+    return "No microphone was found on this device.";
+  }
+  if (name === "NotReadableError") {
+    return "Another app is currently using the microphone. Close it and try again.";
+  }
+  return err instanceof Error && err.message ? err.message : "Could not open the microphone.";
+}
+
+async function openRawPhoneMic(): Promise<MediaStream> {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error(
+      window.isSecureContext === false
+        ? "Phone microphone access requires HTTPS."
+        : "This browser cannot access the microphone.",
+    );
+  }
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: { ideal: 1 },
+      },
+      video: false,
+    });
+  } catch (err) {
+    const name = err instanceof DOMException || err instanceof Error ? err.name : "";
+    if (name === "OverconstrainedError") {
+      return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    }
+    throw err;
+  }
+}
+
+export default function RemoteMicSender({
+  rawInvite,
+  onExit,
+}: {
+  rawInvite: string;
+  onExit(): void;
+}) {
+  const parsed = useMemo<{ invite: RemoteMicInvite | null; error: string | null }>(() => {
+    try {
+      return { invite: decodeRemoteMicInvite(rawInvite), error: null };
+    } catch (err) {
+      return { invite: null, error: err instanceof Error ? err.message : "Invalid phone mic QR code." };
+    }
+  }, [rawInvite]);
+
+  const [phase, setPhase] = useState<SenderPhase>(() => (parsed.invite ? "ready" : "error"));
+  const [error, setError] = useState<string | null>(() => parsed.error);
+  const [muted, setMuted] = useState(false);
+  const [route, setRoute] = useState<RemoteMicRoute>("unknown");
+  const [rttMs, setRttMs] = useState<number | null>(null);
+  const [wakeLocked, setWakeLocked] = useState(false);
+
+  const glowRef = useRef<HTMLSpanElement>(null);
+  const sessionRef = useRef<RemoteMicSenderSession | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const meterCtxRef = useRef<AudioContext | null>(null);
+  const meterTimerRef = useRef<number | null>(null);
+  const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
+  const mountedRef = useRef(true);
+  const connectedOnceRef = useRef(false);
+  const mutedRef = useRef(false);
+  mutedRef.current = muted;
+
+  // Strip the pairing secret from the URL fragment immediately after reading it.
+  useEffect(() => {
+    try {
+      const fragment = new URLSearchParams(location.hash.slice(1));
+      if (fragment.has("mic")) {
+        fragment.delete("mic");
+        history.replaceState(null, "", `${location.pathname}${location.search}${fragment.size ? `#${fragment}` : ""}`);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const releaseWakeLock = useCallback(() => {
+    const lock = wakeLockRef.current;
+    wakeLockRef.current = null;
+    setWakeLocked(false);
+    if (lock) void lock.release().catch(() => undefined);
+  }, []);
+
+  const acquireWakeLock = useCallback(() => {
+    const nav = navigator as Navigator & { wakeLock?: { request(type: "screen"): Promise<WakeLockSentinelLike> } };
+    if (!nav.wakeLock?.request) return;
+    void nav.wakeLock
+      .request("screen")
+      .then((lock) => {
+        if (!mountedRef.current) {
+          void lock.release().catch(() => undefined);
+          return;
+        }
+        wakeLockRef.current = lock;
+        setWakeLocked(true);
+      })
+      .catch(() => setWakeLocked(false));
+  }, []);
+
+  const stopMeter = useCallback(() => {
+    if (meterTimerRef.current !== null) {
+      window.clearInterval(meterTimerRef.current);
+      meterTimerRef.current = null;
+    }
+    if (meterCtxRef.current) {
+      void meterCtxRef.current.close().catch(() => undefined);
+      meterCtxRef.current = null;
+    }
+    if (glowRef.current) glowRef.current.style.transform = "scale(0.65)";
+  }, []);
+
+  const stopResources = useCallback(() => {
+    stopMeter();
+    releaseWakeLock();
+    const session = sessionRef.current;
+    sessionRef.current = null;
+    session?.close();
+    const s = streamRef.current;
+    streamRef.current = null;
+    s?.getTracks().forEach((track) => {
+      track.onended = null;
+      track.stop();
+    });
+  }, [releaseWakeLock, stopMeter]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      stopResources();
+    };
+  }, [stopResources]);
+
+  // Re-acquire Screen Wake Lock when returning to Safari while streaming.
+  useEffect(() => {
+    if (phase !== "connected") return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") acquireWakeLock();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [phase, acquireWakeLock]);
+
+  const startLocalMeter = useCallback(
+    (stream: MediaStream) => {
+      stopMeter();
+      try {
+        const Ctor = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!Ctor) return;
+        const ctx = new Ctor({ latencyHint: "interactive" });
+        meterCtxRef.current = ctx;
+        const src = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 1024;
+        analyser.smoothingTimeConstant = 0.2;
+        src.connect(analyser);
+        const buf = new Float32Array(analyser.fftSize);
+        if (ctx.state === "suspended") void ctx.resume().catch(() => undefined);
+        meterTimerRef.current = window.setInterval(() => {
+          if (!glowRef.current) return;
+          if (mutedRef.current || ctx.state !== "running") {
+            glowRef.current.style.transform = "scale(0.65)";
+            return;
+          }
+          analyser.getFloatTimeDomainData(buf);
+          const lvl = Math.min(1, Math.sqrt(rootMeanSquare(buf)) * 2.4);
+          glowRef.current.style.transform = `scale(${(0.68 + lvl * 0.42).toFixed(3)})`;
+        }, 80);
+      } catch {
+        // Level ring is visual feedback only.
+      }
+    },
+    [stopMeter],
+  );
+
+  const startStreaming = () => {
+    const invite = parsed.invite;
+    if (!invite) return;
+    stopResources();
+    setPhase("connecting");
+    setError(null);
+    setMuted(false);
+    setRoute("unknown");
+    setRttMs(null);
+
+    // Call getUserMedia synchronously inside the tap gesture (required on iOS Safari).
+    const micPromise = openRawPhoneMic();
+    acquireWakeLock();
+
+    void (async () => {
+      let micStream: MediaStream;
+      try {
+        micStream = await micPromise;
+      } catch (err) {
+        if (!mountedRef.current) return;
+        releaseWakeLock();
+        setPhase("error");
+        setError(micErrorText(err));
+        return;
+      }
+
+      if (!mountedRef.current) {
+        micStream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      streamRef.current = micStream;
+      const track = micStream.getAudioTracks()[0];
+      if (track) {
+        track.onended = () => {
+          if (!mountedRef.current || streamRef.current !== micStream) return;
+          stopResources();
+          setPhase("interrupted");
+          setError("Your phone paused the microphone (for example after locking the screen or a call).");
+        };
+      }
+
+      const session = createRemoteMicSender({
+        deviceName: phoneDeviceLabel(),
+        onMetrics: (metrics) => {
+          if (!mountedRef.current || sessionRef.current !== session) return;
+          setRoute(metrics.route);
+          setRttMs(metrics.rttMs);
+        },
+        onDisconnect: ({ intentional, message }) => {
+          if (!mountedRef.current || sessionRef.current !== session) return;
+          stopResources();
+          setPhase(intentional ? "disconnected" : "interrupted");
+          setError(intentional ? null : message);
+        },
+        onError: (err) => {
+          if (!mountedRef.current || sessionRef.current !== session) return;
+          setError(err.message);
+        },
+      });
+      sessionRef.current = session;
+
+      try {
+        await session.connect(invite, micStream, { allowExpiredReconnect: connectedOnceRef.current });
+        if (!mountedRef.current || sessionRef.current !== session) return;
+        connectedOnceRef.current = true;
+        startLocalMeter(micStream);
+        setPhase("connected");
+      } catch (err) {
+        if (!mountedRef.current) return;
+        stopResources();
+        setPhase("error");
+        setError(err instanceof Error ? err.message : "Could not connect to your computer.");
+      }
+    })();
+  };
+
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    sessionRef.current?.setMuted(next);
+  };
+
+  const disconnect = () => {
+    stopResources();
+    setMuted(false);
+    setRoute("unknown");
+    setRttMs(null);
+    setError(null);
+    setPhase("disconnected");
+  };
+
+  const hostName = parsed.invite?.hostName ?? "your computer";
+  const statusLine =
+    muted
+      ? "Muted"
+      : rttMs !== null
+        ? `Live · ${routeLabel(route)} · ${rttMs} ms`
+        : `Live · ${routeLabel(route)}`;
+
+  return (
+    <div className="rm-sender">
+      <header className="rm-sender-head">
+        <span className="rm-sender-brand">
+          <Glyph name="melody" size={18} />
+          <span>Piekey</span>
+        </span>
+        {parsed.invite ? <span className="rm-sender-host">Mic for {hostName}</span> : null}
+      </header>
+
+      <main className="rm-sender-main">
+        <div
+          className={`rm-orb-wrap ${phase === "connected" ? (muted ? "is-muted" : "is-live") : "is-idle"}`}
+          aria-hidden="true"
+        >
+          <span className="rm-orb-glow" ref={glowRef} />
+          <span className="rm-orb-core">
+            <Glyph name={muted ? "volumeMute" : "mic"} size={38} />
+          </span>
+        </div>
+
+        {phase === "ready" ? (
+          <>
+            <h1>Wireless microphone</h1>
+            <p className="rm-sender-sub">
+              Stream this phone’s mic straight to <strong>{hostName}</strong> for acoustic guitar practice—raw capture, no echo or noise suppression.
+            </p>
+            <button type="button" className="rm-sender-cta" onClick={startStreaming}>
+              <Glyph name="mic" size={20} />
+              <span>Start microphone</span>
+            </button>
+          </>
+        ) : null}
+
+        {phase === "connecting" ? (
+          <>
+            <h1>Connecting…</h1>
+            <p className="rm-sender-sub">Linking directly to {hostName} over WebRTC.</p>
+          </>
+        ) : null}
+
+        {phase === "connected" ? (
+          <>
+            <h1>{muted ? "Microphone muted" : "Listening for guitar"}</h1>
+            <span className={`rm-sender-pill ${muted ? "is-muted" : ""}`} role="status">
+              <span className={`rm-dot ${muted ? "is-muted" : ""}`} aria-hidden="true" />
+              <span>{statusLine}</span>
+            </span>
+            <p className="rm-sender-sub">
+              Set your phone facing the guitar’s 12th fret. Keep this tab open while playing.
+            </p>
+            <div className="rm-sender-controls">
+              <button type="button" className={muted ? "is-muted" : ""} onClick={toggleMute}>
+                <Glyph name={muted ? "mic" : "volumeMute"} size={18} />
+                <span>{muted ? "Unmute" : "Mute"}</span>
+              </button>
+              <button type="button" className="is-stop" onClick={disconnect}>
+                <Glyph name="close" size={18} />
+                <span>Disconnect</span>
+              </button>
+            </div>
+            {wakeLocked ? <span className="rm-sender-wake">Screen stays awake while connected</span> : null}
+          </>
+        ) : null}
+
+        {phase === "interrupted" ? (
+          <>
+            <h1>Microphone paused</h1>
+            <p className="rm-sender-sub">{error ?? "The connection was interrupted."}</p>
+            <button type="button" className="rm-sender-cta" onClick={startStreaming}>
+              <Glyph name="sync" size={20} />
+              <span>Reconnect microphone</span>
+            </button>
+          </>
+        ) : null}
+
+        {phase === "disconnected" ? (
+          <>
+            <h1>Disconnected</h1>
+            <p className="rm-sender-sub">
+              Your phone’s microphone is off. Scan a new QR code on {hostName} whenever you want to use it again.
+            </p>
+          </>
+        ) : null}
+
+        {phase === "error" ? (
+          <>
+            <h1>Could not connect</h1>
+            <p className="rm-sender-sub" role="alert">
+              {error ?? "Could not start wireless microphone."}
+            </p>
+            {parsed.invite ? (
+              <button type="button" className="rm-sender-cta" onClick={startStreaming}>
+                <Glyph name="sync" size={20} />
+                <span>Try again</span>
+              </button>
+            ) : null}
+          </>
+        ) : null}
+      </main>
+
+      <footer className="rm-sender-foot">
+        <button
+          type="button"
+          onClick={() => {
+            stopResources();
+            onExit();
+          }}
+        >
+          Open full Piekey app
+        </button>
+      </footer>
+    </div>
+  );
+}
