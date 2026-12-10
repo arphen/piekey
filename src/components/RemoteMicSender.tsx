@@ -27,43 +27,59 @@ function phoneDeviceLabel(): string {
 
 function micErrorText(err: unknown): string {
   const name = err instanceof DOMException || err instanceof Error ? err.name : "";
+  const rawMessage = err instanceof Error && err.message ? err.message : "";
+  const detail = name && rawMessage && rawMessage !== name ? `${name}: ${rawMessage}` : name || rawMessage;
   if (name === "NotAllowedError" || name === "SecurityError") {
-    return "Microphone permission was blocked. Allow microphone access in your browser settings and try again.";
+    return "Microphone permission was blocked. Allow microphone access in Safari settings and tap Try again.";
   }
   if (name === "NotFoundError" || name === "OverconstrainedError") {
-    return "No microphone was found on this device.";
+    return `No microphone was found on this device${detail ? ` (${detail})` : ""}. Open this link in Safari (not an in-app browser) and check iOS Settings → Privacy & Security → Microphone.`;
   }
   if (name === "NotReadableError") {
     return "Another app is currently using the microphone. Close it and try again.";
   }
-  return err instanceof Error && err.message ? err.message : "Could not open the microphone.";
+  return detail || "Could not open the microphone.";
 }
 
-async function openRawPhoneMic(): Promise<MediaStream> {
+function rawAudioConstraints(): MediaTrackConstraints | true {
+  const supported = navigator.mediaDevices?.getSupportedConstraints?.();
+  if (!supported) return { echoCancellation: false };
+  const constraints: MediaTrackConstraints = {};
+  if (supported.echoCancellation) constraints.echoCancellation = false;
+  if (supported.noiseSuppression) constraints.noiseSuppression = false;
+  if (supported.autoGainControl) constraints.autoGainControl = false;
+  return Object.keys(constraints).length > 0 ? constraints : true;
+}
+
+export async function openRawPhoneMic(): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error(
       window.isSecureContext === false
         ? "Phone microphone access requires HTTPS."
-        : "This browser cannot access the microphone.",
+        : "This browser cannot access the microphone. Open this link in Safari.",
     );
   }
-  try {
-    return await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-        channelCount: { ideal: 1 },
-      },
-      video: false,
-    });
-  } catch (err) {
-    const name = err instanceof DOMException || err instanceof Error ? err.name : "";
-    if (name === "OverconstrainedError") {
-      return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-    }
-    throw err;
+  const preferred = rawAudioConstraints();
+  const attempts: MediaStreamConstraints[] = [{ audio: preferred, video: false }];
+  if (preferred !== true && Object.keys(preferred).length > 1) {
+    attempts.push({ audio: { echoCancellation: false }, video: false });
   }
+  if (preferred !== true) {
+    attempts.push({ audio: true, video: false });
+  }
+  let lastError: unknown;
+  for (const constraints of attempts) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (err) {
+      lastError = err;
+      const name = err instanceof DOMException || err instanceof Error ? err.name : "";
+      // Only stop early on explicit permission denial. iOS Safari can throw NotFoundError or
+      // OverconstrainedError for unsupported audio constraints, so fall back to simpler constraints.
+      if (name === "NotAllowedError" || name === "SecurityError") throw err;
+    }
+  }
+  throw lastError;
 }
 
 export default function RemoteMicSender({
@@ -223,7 +239,6 @@ export default function RemoteMicSender({
 
     // Call getUserMedia synchronously inside the tap gesture (required on iOS Safari).
     const micPromise = openRawPhoneMic();
-    acquireWakeLock();
 
     void (async () => {
       let micStream: MediaStream;
@@ -241,6 +256,8 @@ export default function RemoteMicSender({
         micStream.getTracks().forEach((t) => t.stop());
         return;
       }
+
+      acquireWakeLock();
 
       streamRef.current = micStream;
       const track = micStream.getAudioTracks()[0];

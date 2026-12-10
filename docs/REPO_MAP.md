@@ -262,7 +262,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/RecordingStatus.tsx` — `RecordingStatus:13`, `downloadTake:21`, `RecordingRecovery:32`
 - `src/components/RemoteMicControl.tsx` — `RemoteMicControl:9`
 - `src/components/RemoteMicModal.tsx` — `RemoteMicModal:13`
-- `src/components/RemoteMicSender.tsx` — `RemoteMicSender:69`
+- `src/components/RemoteMicSender.tsx` — `openRawPhoneMic:54`, `RemoteMicSender:85`
 - `src/components/RenderedWater.tsx` — `RenderedWaterProps:253`, `RenderedWater:287`
 - `src/components/SaveNotice.tsx` — `SaveNotice:7`
 - `src/components/ScalesView.tsx` — `ScalesView:12`

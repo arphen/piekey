@@ -17,6 +17,7 @@ import {
   type RemoteMicSenderSession,
 } from "../listen/remoteMic";
 import { useInput, type InputApi } from "../listen/useInput";
+import { openRawPhoneMic } from "../components/RemoteMicSender";
 
 const network = vi.hoisted(() => {
   class Events {
@@ -330,6 +331,27 @@ describe("remote phone microphone transport", () => {
 
     // Stats report local Wi-Fi host candidates and RTT.
     expect(metricsEvents.some((m) => m.route === "local" && m.rttMs === 14)).toBe(true);
+  });
+
+  it("falls back to basic audio constraints when iOS Safari throws NotFoundError on raw constraints", async () => {
+    const fallbackStream = makeFakeStream("ios-mic").stream;
+    const getUserMedia = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException("The object can not be found here.", "NotFoundError"))
+      .mockRejectedValueOnce(new DOMException("The object can not be found here.", "NotFoundError"))
+      .mockResolvedValueOnce(fallbackStream);
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia,
+        getSupportedConstraints: () => ({ echoCancellation: true, noiseSuppression: true, autoGainControl: true }),
+      },
+    });
+    const stream = await openRawPhoneMic();
+    expect(stream).toBe(fallbackStream);
+    expect(getUserMedia).toHaveBeenCalledTimes(3);
+    expect(getUserMedia).toHaveBeenLastCalledWith({ audio: true, video: false });
+    Reflect.deleteProperty(navigator, "mediaDevices");
   });
 });
 
