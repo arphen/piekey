@@ -94,7 +94,8 @@
   color: #fce2a6;
 }
 
-.lp-bpm-input {
+.lp-bpm-input,
+.lp-bars-input {
   width: 48px;
   height: 28px;
   border: 1px solid var(--line);
@@ -105,9 +106,43 @@
   text-align: center;
   appearance: textfield;
 }
+.lp-bars-input {
+  width: 42px;
+}
 .lp-bpm-input::-webkit-inner-spin-button,
-.lp-bpm-input::-webkit-outer-spin-button {
+.lp-bpm-input::-webkit-outer-spin-button,
+.lp-bars-input::-webkit-inner-spin-button,
+.lp-bars-input::-webkit-outer-spin-button {
   appearance: none;
+}
+
+.lp-bar-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 2px;
+}
+
+.lp-switch-led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(160, 210, 200, 0.3);
+  transition: background-color 0.12s, box-shadow 0.12s;
+}
+
+.lp-switch-pill.is-on .lp-switch-led {
+  background: rgba(90, 232, 107, 0.65);
+}
+
+.lp-switch-led.is-lit {
+  background: #9cffae !important;
+  box-shadow: 0 0 10px rgba(90, 232, 107, 0.95);
+}
+
+.lp-switch-pill.is-flash {
+  border-color: rgba(156, 255, 174, 0.9);
+  box-shadow: 0 0 18px rgba(90, 232, 107, 0.42);
 }
 
 .lp-meter-select select {
@@ -201,9 +236,10 @@
 
 .looper-room.phase-count-in .lp-dial-card,
 .looper-room.phase-armed-strum .lp-dial-card,
-.looper-room.phase-armed-overdub .lp-dial-card {
-  border-color: rgba(230, 184, 92, 0.6);
-  box-shadow: 0 22px 58px rgba(0, 6, 16, 0.6), 0 0 38px rgba(230, 184, 92, 0.15);
+.looper-room.phase-armed-overdub .lp-dial-card,
+.looper-room.is-count-out .lp-dial-card {
+  border-color: rgba(230, 184, 92, 0.65);
+  box-shadow: 0 22px 58px rgba(0, 6, 16, 0.6), 0 0 38px rgba(230, 184, 92, 0.18);
 }
 
 .looper-room.phase-playing .lp-dial-card {
@@ -393,6 +429,12 @@
   border-color: rgba(242, 107, 107, 0.72);
 }
 
+.lp-action-btn.is-warn {
+  background: linear-gradient(180deg, rgba(196, 146, 48, 0.42), rgba(132, 92, 24, 0.54));
+  border-color: rgba(230, 184, 92, 0.72);
+  color: #fff0c7;
+}
+
 .lp-action-btn kbd {
   padding: 2px 6px;
   border-radius: 5px;
@@ -468,9 +510,32 @@
   font: 600 11px/1 var(--font-mono);
 }
 
-.lp-layer-title strong {
+.lp-layer-title strong,
+.lp-layer-name-input {
   font: 600 13.5px/1.2 var(--font-sans);
   color: var(--ink);
+}
+
+.lp-layer-name-input {
+  width: 112px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.lp-layer-name-input:hover,
+.lp-layer-name-input:focus {
+  border-color: var(--line);
+  background: rgba(6, 18, 34, 0.65);
+  outline: none;
+}
+
+.lp-tone-btn.is-fx-on {
+  border-color: rgba(230, 184, 92, 0.62);
+  background: rgba(164, 118, 36, 0.28);
+  color: #fce2a6;
 }
 
 .lp-layer-meta {
@@ -665,6 +730,245 @@
 .lp-pocket-nudge .lp-auto-btn {
   border-color: rgba(82, 217, 198, 0.42);
   color: #a9f4ea;
+}
+
+/* ---------- Per-Track Guitar FX Rack ---------- */
+
+.lp-fx-rack {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-top: 2px;
+  border-radius: 12px;
+  border: 1px solid rgba(230, 184, 92, 0.26);
+  background: rgba(4, 14, 28, 0.72);
+}
+
+.lp-fx-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.lp-fx-knobs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+
+.lp-slider-fx input[type="range"] {
+  accent-color: var(--lp-arm);
+}
+
+.lp-fx-delay-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.lp-div-pills {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.lp-div-btn {
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: rgba(8, 22, 38, 0.72);
+  color: var(--ink-soft);
+  font: 500 10.5px/1 var(--font-mono);
+  cursor: pointer;
+}
+
+.lp-div-btn.is-on {
+  border-color: rgba(230, 184, 92, 0.65);
+  background: rgba(164, 118, 36, 0.34);
+  color: #fce2a6;
+}
+
+/* ---------- Song Block Arranger ---------- */
+
+.lp-arrange {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--lp-card);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.lp-arrange-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lp-arrange-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.lp-arrange-title strong {
+  font: 600 14px/1.2 var(--font-sans);
+  color: var(--ink);
+}
+
+.lp-arrange-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.lp-arrange-empty {
+  margin: 0;
+  font: 400 12.5px/1.45 var(--font-sans);
+  color: var(--ink-soft);
+}
+
+.lp-blocks-scroller {
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.lp-blocks-grid {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  min-width: min-content;
+}
+
+.lp-block-card {
+  width: 172px;
+  flex: 0 0 172px;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(4, 14, 28, 0.78);
+  transition: border-color 0.16s, box-shadow 0.16s;
+}
+
+.lp-block-card.is-live {
+  border-color: rgba(90, 232, 107, 0.78);
+  box-shadow: 0 0 22px rgba(90, 232, 107, 0.22);
+}
+
+.lp-block-card.is-solo-block {
+  border-color: rgba(230, 184, 92, 0.75);
+}
+
+.lp-block-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.lp-block-name {
+  width: 96px;
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: 600 12.5px/1.2 var(--font-sans);
+}
+
+.lp-block-name:hover,
+.lp-block-name:focus {
+  border-color: var(--line);
+  background: rgba(10, 28, 46, 0.7);
+  outline: none;
+}
+
+.lp-block-bars {
+  font: 600 11px/1 var(--font-mono);
+  color: var(--lp-jade);
+  white-space: nowrap;
+}
+
+.lp-block-repeats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.lp-block-rep-val {
+  font: 600 12px/1 var(--font-mono);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-block-matrix {
+  display: grid;
+  gap: 4px;
+}
+
+.lp-block-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid rgba(120, 180, 180, 0.16);
+  border-radius: 7px;
+  background: rgba(8, 20, 34, 0.48);
+  color: var(--ink-faint);
+  font: 500 11.5px/1 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.lp-block-cell.is-active {
+  border-color: rgba(86, 228, 142, 0.56);
+  background: rgba(34, 128, 82, 0.34);
+  color: var(--ink);
+}
+
+.lp-block-cell.lp-block-groove.is-active {
+  border-color: rgba(82, 217, 198, 0.55);
+  background: rgba(28, 108, 114, 0.34);
+}
+
+.lp-cell-num {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.08);
+  font: 600 10px/1 var(--font-mono);
+  flex-shrink: 0;
+}
+
+.lp-cell-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-block-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(120, 180, 180, 0.14);
 }
 
 /* ---------- Empty Tips ---------- */

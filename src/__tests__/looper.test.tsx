@@ -15,7 +15,35 @@ import {
   tightenLoopGroove,
   wrapLoopBuffer,
 } from "../looper/dsp";
-import { defaultLayerMix, loadDefaultTighten, loadLooperOffsetTrim, saveDefaultTighten, saveLooperOffsetTrim } from "../looper/presets";
+import {
+  addLayerToArrangement,
+  buildAutoArrangement,
+  createBlock,
+  duplicateArrangementBlock,
+  moveArrangementBlock,
+  removeArrangementBlock,
+  removeLayerFromArrangement,
+  resolveArrangementCycle,
+  toggleLayerInBlock,
+  totalArrangementBars,
+  totalArrangementCycles,
+} from "../looper/arrangement";
+import {
+  clampLoopBars,
+  defaultLayerFx,
+  defaultLayerMix,
+  loadCountOutBars,
+  loadDefaultTighten,
+  loadLooperOffsetTrim,
+  loadSwitchSensitivity,
+  loadSwitchTriggerEnabled,
+  saveCountOutBars,
+  saveDefaultTighten,
+  saveLooperOffsetTrim,
+  saveSwitchSensitivity,
+  saveSwitchTriggerEnabled,
+} from "../looper/presets";
+import { createSwitchDetector, declickSwitchFrames } from "../looper/switchDetector";
 
 const SR = 48000;
 
@@ -235,11 +263,23 @@ describe("looper DSP alignment & audio conditioning", () => {
     expect(host.textContent).toContain("Record loop");
     expect(host.textContent).toContain("Auto-Align");
 
-    // Switch to Free bars
+    // Switch to Free bars, then set custom 6-bar length via custom bar stepper
     const freeBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Free");
     expect(freeBtn).toBeDefined();
     await act(async () => { freeBtn!.click(); });
     expect(freeBtn!.getAttribute("aria-pressed")).toBe("true");
+
+    const moreBarsBtn = host.querySelector<HTMLButtonElement>('button[aria-label="More bars"]');
+    expect(moreBarsBtn).not.toBeNull();
+    await act(async () => { moreBarsBtn!.click(); });
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Custom loop bars"]')?.value).toBe("5");
+
+    // Verify pickup switch trigger toggle & Last bar default mode
+    const switchBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Switch");
+    expect(switchBtn).toBeDefined();
+    expect(switchBtn!.getAttribute("aria-pressed")).toBe("true");
+    const lastBarBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Last bar");
+    expect(lastBarBtn?.getAttribute("aria-pressed")).toBe("true");
 
     // Open Sync calibration panel and close with Escape (should close panel first, not room)
     const syncBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Sync ·"));
@@ -261,5 +301,113 @@ describe("looper DSP alignment & audio conditioning", () => {
 
     await act(async () => { root.unmount(); });
     host.remove();
+  });
+
+  it("detects >15 kHz pickup-switch impulses in silence and mid-chord while rejecting low-passed guitar playing, and de-clicks cleanly", () => {
+    const det = createSwitchDetector(SR, "balanced");
+
+    // 1. Realistic pickup-filtered guitar chord (no energy above ~6 kHz) should NEVER false-trigger.
+    const chord = new Float32Array(SR);
+    for (let i = 0; i < chord.length; i++) {
+      const t = i / SR;
+      chord[i] =
+        0.22 * Math.sin(2 * Math.PI * 196 * t) +
+        0.12 * Math.sin(2 * Math.PI * 392 * t) +
+        0.05 * Math.sin(2 * Math.PI * 1176 * t);
+    }
+    let falseHits = 0;
+    for (let off = 0; off < chord.length; off += 512) {
+      if (det.process(chord.subarray(off, off + 512), off)) falseHits++;
+    }
+    expect(falseHits).toBe(0);
+
+    // 2. Inject a realistic sub-millisecond electrical switch impulse right on top of the ringing chord!
+    const clickSample = Math.round(SR * 0.45);
+    const withClick = new Float32Array(chord);
+    withClick[clickSample] += 0.018;
+    withClick[clickSample + 1] -= 0.014;
+    withClick[clickSample + 2] += 0.008;
+
+    det.reset();
+    let hitFrame: number | null = null;
+    for (let off = 0; off < withClick.length; off += 512) {
+      const ev = det.process(withClick.subarray(off, off + 512), off);
+      if (ev && hitFrame === null) hitFrame = ev.frame;
+    }
+    expect(hitFrame).not.toBeNull();
+    expect(Math.abs(hitFrame! - clickSample)).toBeLessThan(64);
+
+    // 3. De-clicking removes the electrical impulse so the detector no longer sees a click.
+    const declicked = declickSwitchFrames(withClick, SR, [hitFrame!]);
+    det.reset();
+    let residualHits = 0;
+    for (let off = 0; off < declicked.length; off += 512) {
+      if (det.process(declicked.subarray(off, off + 512), off)) residualHits++;
+    }
+    expect(residualHits).toBe(0);
+  });
+
+  it("arranges tracks into repeatable song blocks and resolves cycling playback positions accurately", () => {
+    const auto = buildAutoArrangement(["l1", "l2", "l3"]);
+    expect(auto.length).toBeGreaterThanOrEqual(4);
+    expect(auto[0].name).toBe("Intro");
+    expect(auto[0].activeLayerIds).toEqual(["l1"]);
+    expect(auto[0].groove).toBe(false);
+
+    const blocks = [
+      createBlock("Intro", ["l1"], 1, false, "b1"),
+      createBlock("Chorus", ["l1", "l2"], 2, true, "b2"),
+    ];
+    expect(totalArrangementCycles(blocks)).toBe(3);
+    expect(totalArrangementBars(blocks, 4)).toBe(12);
+
+    // Cycle 0 = Intro (rep 0), Cycle 1 = Chorus (rep 0), Cycle 2 = Chorus (rep 1), Cycle 3 wraps to Intro!
+    expect(resolveArrangementCycle(blocks, 0)?.block.id).toBe("b1");
+    expect(resolveArrangementCycle(blocks, 1)?.block.id).toBe("b2");
+    expect(resolveArrangementCycle(blocks, 1)?.repeatIndex).toBe(0);
+    expect(resolveArrangementCycle(blocks, 2)?.repeatIndex).toBe(1);
+    expect(resolveArrangementCycle(blocks, 3)?.block.id).toBe("b1");
+
+    const toggled = toggleLayerInBlock(blocks, "b1", "l2");
+    expect(toggled[0].activeLayerIds).toEqual(["l1", "l2"]);
+
+    const added = addLayerToArrangement(blocks, "l3");
+    expect(added[1].activeLayerIds).toContain("l3");
+    const stripped = removeLayerFromArrangement(added, "l3");
+    expect(stripped[1].activeLayerIds).not.toContain("l3");
+
+    const duped = duplicateArrangementBlock(blocks, "b1");
+    expect(duped.length).toBe(3);
+    const moved = moveArrangementBlock(duped, "b1", 1);
+    expect(moved[1].id).toBe("b1");
+    const removed = removeArrangementBlock(moved, "b1");
+    expect(removed.length).toBe(2);
+  });
+
+  it("clamps custom bar counts, builds tone-aware FX defaults, and persists switch/count-out prefs", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+
+    expect(clampLoopBars(0)).toBe(1);
+    expect(clampLoopBars(7)).toBe(7);
+    expect(clampLoopBars(120)).toBe(64);
+    expect(defaultLayerFx("ambient").reverb).toBeGreaterThan(50);
+    expect(defaultLayerFx("lead").drive).toBeGreaterThan(0);
+
+    expect(loadSwitchTriggerEnabled()).toBe(true);
+    saveSwitchTriggerEnabled(false);
+    expect(loadSwitchTriggerEnabled()).toBe(false);
+
+    expect(loadSwitchSensitivity()).toBe("balanced");
+    saveSwitchSensitivity("strict");
+    expect(loadSwitchSensitivity()).toBe("strict");
+
+    expect(loadCountOutBars()).toBe("last-bar");
+    saveCountOutBars(4);
+    expect(loadCountOutBars()).toBe(4);
   });
 });

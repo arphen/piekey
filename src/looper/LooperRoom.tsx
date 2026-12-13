@@ -9,20 +9,34 @@ import { PracticeWindowBoundary } from "../platform/PracticeWindowBoundary";
 import { PoolRoom } from "../pool/PoolRoom";
 import { useRoomRender } from "../pool/mode";
 import { clampToolBpm, MAX_TOOL_BPM, MIN_TOOL_BPM, tapTempo } from "../tools/timing";
+import { totalArrangementBars, totalArrangementCycles, type ArrangementBlock } from "./arrangement";
 import {
   BAR_CHOICES,
+  clampLoopBars,
+  COUNT_OUT_OPTIONS,
+  DELAY_DIVISIONS,
+  FX_PRESETS,
   GROOVE_STYLES,
+  MAX_LOOP_BARS,
+  MIN_LOOP_BARS,
   TONE_ORDER,
   TONE_PRESETS,
   type BarChoice,
-  type LayerTone,
+  type DelayDivision,
+  type LayerFx,
 } from "./presets";
-import { useLooper, type LooperLayer } from "./useLooper";
+import type { SwitchSensitivity } from "./switchDetector";
+import { useLooper, type LooperLayer, type LooperLayerPatch } from "./useLooper";
 import "../song/song.css";
 import "../tools/tools.css";
 import "./looper.css";
 
 const METERS = [2, 3, 4, 5, 6, 7] as const;
+const SWITCH_SENS_OPTIONS: readonly { id: SwitchSensitivity; label: string }[] = [
+  { id: "sensitive", label: "Sensitive" },
+  { id: "balanced", label: "Balanced" },
+  { id: "strict", label: "Strict" },
+];
 const RING_R = 108;
 const RING_C = 2 * Math.PI * RING_R;
 
@@ -54,6 +68,23 @@ function formatPan(pan: number): string {
   return pan < 0 ? `${pct}L` : `${pct}R`;
 }
 
+function formatDuration(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${String(rem).padStart(2, "0")}`;
+}
+
+function activeFxCount(fx: LayerFx): number {
+  let n = 0;
+  if (fx.drive > 2) n++;
+  if (fx.chorus > 2) n++;
+  if (fx.delay > 2) n++;
+  if (fx.reverb > 35) n++;
+  if (fx.comp > 35) n++;
+  return n;
+}
+
 function LayerLane({
   layer,
   index,
@@ -72,12 +103,15 @@ function LayerLane({
   beatsPerBar: number;
   soloed: boolean;
   registerCursor(id: string, el: HTMLDivElement | null): void;
-  onUpdate(patch: { volume?: number; pan?: number; tone?: LayerTone; muted?: boolean; pocketShiftMs?: number; tighten?: number }): void;
+  onUpdate(patch: LooperLayerPatch): void;
   onAutoAlign(): void;
   onSolo(): void;
   onRemove(): void;
 }) {
+  const [fxOpen, setFxOpen] = useState(false);
   const totalBeats = bars * beatsPerBar;
+  const fxBadge = activeFxCount(layer.fx);
+
   const wavePath = useMemo(() => {
     const peaks = layer.peaks;
     if (peaks.length === 0) return "";
@@ -116,7 +150,14 @@ function LayerLane({
       <div className="lp-layer-head">
         <div className="lp-layer-title">
           <span className="lp-layer-num">{index + 1}</span>
-          <strong>{layer.name}</strong>
+          <input
+            type="text"
+            className="lp-layer-name-input"
+            aria-label={`Track ${index + 1} name`}
+            value={layer.name}
+            maxLength={24}
+            onChange={(e) => onUpdate({ name: e.currentTarget.value })}
+          />
           <span className="lp-layer-meta">{alignSummary}</span>
         </div>
         <div className="lp-layer-tones" role="group" aria-label={`Tone for ${layer.name}`}>
@@ -132,6 +173,15 @@ function LayerLane({
               {TONE_PRESETS[toneId].shortLabel}
             </button>
           ))}
+          <button
+            type="button"
+            className={`lp-tone-btn lp-fx-toggle ${fxOpen || fxBadge > 0 ? "is-fx-on" : ""}`}
+            aria-expanded={fxOpen}
+            title="Per-track guitar effects rack (Drive, Chorus, Synced Delay, Reverb, Comp)"
+            onClick={() => setFxOpen((v) => !v)}
+          >
+            {fxBadge > 0 ? `FX · ${fxBadge}` : "FX"}
+          </button>
         </div>
         <div className="lp-layer-actions">
           <button
@@ -252,7 +302,333 @@ function LayerLane({
           </button>
         </div>
       </div>
+
+      {fxOpen ? (
+        <div className="lp-fx-rack" aria-label={`${layer.name} effects rack`}>
+          <div className="lp-fx-presets">
+            <span className="lp-group-label">FX Preset</span>
+            {FX_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="lp-tone-btn"
+                onClick={() => onUpdate({ fx: { ...preset.fx } })}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <div className="lp-fx-knobs">
+            <label className="lp-slider lp-slider-fx">
+              <span>Drive</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={layer.fx.drive}
+                aria-label={`${layer.name} drive`}
+                onChange={(e) => onUpdate({ fx: { drive: Number(e.currentTarget.value) } })}
+              />
+              <em>{layer.fx.drive}%</em>
+            </label>
+
+            <label className="lp-slider lp-slider-fx">
+              <span>Chorus</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={layer.fx.chorus}
+                aria-label={`${layer.name} chorus`}
+                onChange={(e) => onUpdate({ fx: { chorus: Number(e.currentTarget.value) } })}
+              />
+              <em>{layer.fx.chorus}%</em>
+            </label>
+
+            <div className="lp-fx-delay-group">
+              <label className="lp-slider lp-slider-fx">
+                <span>Delay</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={layer.fx.delay}
+                  aria-label={`${layer.name} delay`}
+                  onChange={(e) => onUpdate({ fx: { delay: Number(e.currentTarget.value) } })}
+                />
+                <em>{layer.fx.delay}%</em>
+              </label>
+              <div className="lp-div-pills" role="group" aria-label={`${layer.name} delay division`}>
+                {DELAY_DIVISIONS.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    className={`lp-div-btn ${layer.fx.delayDiv === d.id ? "is-on" : ""}`}
+                    aria-pressed={layer.fx.delayDiv === d.id}
+                    onClick={() => onUpdate({ fx: { delayDiv: d.id as DelayDivision } })}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="lp-slider lp-slider-fx">
+              <span>Reverb</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={layer.fx.reverb}
+                aria-label={`${layer.name} reverb`}
+                onChange={(e) => onUpdate({ fx: { reverb: Number(e.currentTarget.value) } })}
+              />
+              <em>{layer.fx.reverb}%</em>
+            </label>
+
+            <label className="lp-slider lp-slider-fx">
+              <span>Comp</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={layer.fx.comp}
+                aria-label={`${layer.name} compression`}
+                onChange={(e) => onUpdate({ fx: { comp: Number(e.currentTarget.value) } })}
+              />
+              <em>{layer.fx.comp}%</em>
+            </label>
+          </div>
+        </div>
+      ) : null}
     </article>
+  );
+}
+
+function ArrangementPanel({
+  layers,
+  blocks,
+  arrangementMode,
+  soloBlockId,
+  activeBars,
+  beatsPerBar,
+  bpm,
+  activeBlockIndex,
+  activeRepeatIndex,
+  onSetMode,
+  onAutoBuild,
+  onAddBlock,
+  onUpdateBlock,
+  onToggleBlockLayer,
+  onDuplicateBlock,
+  onMoveBlock,
+  onRemoveBlock,
+  onToggleSoloBlock,
+}: {
+  layers: LooperLayer[];
+  blocks: ArrangementBlock[];
+  arrangementMode: boolean;
+  soloBlockId: string | null;
+  activeBars: number;
+  beatsPerBar: number;
+  bpm: number;
+  activeBlockIndex: number;
+  activeRepeatIndex: number;
+  onSetMode(enabled: boolean): void;
+  onAutoBuild(): void;
+  onAddBlock(name?: string): void;
+  onUpdateBlock(id: string, patch: { name?: string; repeats?: number; groove?: boolean }): void;
+  onToggleBlockLayer(blockId: string, layerId: string): void;
+  onDuplicateBlock(blockId: string): void;
+  onMoveBlock(blockId: string, delta: -1 | 1): void;
+  onRemoveBlock(blockId: string): void;
+  onToggleSoloBlock(blockId: string): void;
+}) {
+  const totalCycles = totalArrangementCycles(blocks);
+  const totalBars = totalArrangementBars(blocks, activeBars);
+  const totalSec = (totalBars * beatsPerBar * 60) / Math.max(30, bpm);
+
+  return (
+    <section className="lp-arrange" data-pool="calm" aria-label="Song block arranger">
+      <div className="lp-arrange-head">
+        <div className="lp-arrange-title">
+          <strong>Mix &amp; Arrange</strong>
+          <div className="lp-setup-group" role="group" aria-label="Playback mode">
+            <button
+              type="button"
+              className={`lp-pill ${!arrangementMode ? "is-on" : ""}`}
+              aria-pressed={!arrangementMode}
+              onClick={() => onSetMode(false)}
+            >
+              Loop
+            </button>
+            <button
+              type="button"
+              className={`lp-pill ${arrangementMode ? "is-on" : ""}`}
+              aria-pressed={arrangementMode}
+              onClick={() => onSetMode(true)}
+            >
+              Song Blocks
+            </button>
+          </div>
+          {blocks.length > 0 ? (
+            <span className="lp-layer-meta">
+              {blocks.length} {blocks.length === 1 ? "block" : "blocks"} · {totalCycles} cycles · {totalBars} bars ({formatDuration(totalSec)})
+            </span>
+          ) : null}
+        </div>
+        <div className="lp-arrange-actions">
+          <button
+            type="button"
+            className="lp-pill lp-align-pill"
+            title="Generate Intro → Verse → Chorus → Outro from your recorded tracks"
+            onClick={onAutoBuild}
+          >
+            <Glyph name="spark" size={12} />
+            <span>Auto-Build Song</span>
+          </button>
+          <button
+            type="button"
+            className="lp-pill"
+            onClick={() => onAddBlock()}
+          >
+            + Block
+          </button>
+        </div>
+      </div>
+
+      {blocks.length > 0 ? (
+        <div className="lp-blocks-scroller">
+          <div className="lp-blocks-grid">
+            {blocks.map((block, bIdx) => {
+              const isLive = arrangementMode && activeBlockIndex === bIdx;
+              const isSolo = soloBlockId === block.id;
+              return (
+                <div
+                  key={block.id}
+                  className={`lp-block-card ${isLive ? "is-live" : ""} ${isSolo ? "is-solo-block" : ""}`}
+                >
+                  <div className="lp-block-top">
+                    <input
+                      type="text"
+                      className="lp-block-name"
+                      aria-label={`Block ${bIdx + 1} name`}
+                      value={block.name}
+                      maxLength={18}
+                      onChange={(e) => onUpdateBlock(block.id, { name: e.currentTarget.value })}
+                    />
+                    <span className="lp-block-bars">
+                      {isLive ? `rep ${activeRepeatIndex + 1}/${block.repeats}` : `${block.repeats * activeBars}b`}
+                    </span>
+                  </div>
+
+                  <div className="lp-block-repeats" role="group" aria-label={`${block.name} repeat count`}>
+                    <button
+                      type="button"
+                      className="lp-mini-btn"
+                      aria-label={`Fewer repeats for ${block.name}`}
+                      disabled={block.repeats <= 1}
+                      onClick={() => onUpdateBlock(block.id, { repeats: block.repeats - 1 })}
+                    >
+                      −
+                    </button>
+                    <span className="lp-block-rep-val">×{block.repeats}</span>
+                    <button
+                      type="button"
+                      className="lp-mini-btn"
+                      aria-label={`More repeats for ${block.name}`}
+                      disabled={block.repeats >= 16}
+                      onClick={() => onUpdateBlock(block.id, { repeats: block.repeats + 1 })}
+                    >
+                      +
+                    </button>
+                  </div>
+
+                  <div className="lp-block-matrix">
+                    {layers.map((layer, lIdx) => {
+                      const active = block.activeLayerIds.includes(layer.id);
+                      return (
+                        <button
+                          key={layer.id}
+                          type="button"
+                          className={`lp-block-cell ${active ? "is-active" : ""}`}
+                          aria-pressed={active}
+                          onClick={() => onToggleBlockLayer(block.id, layer.id)}
+                        >
+                          <span className="lp-cell-num">{lIdx + 1}</span>
+                          <span className="lp-cell-name">{layer.name}</span>
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      className={`lp-block-cell lp-block-groove ${block.groove ? "is-active" : ""}`}
+                      aria-pressed={block.groove}
+                      title="Toggle drums/click in this block"
+                      onClick={() => onUpdateBlock(block.id, { groove: !block.groove })}
+                    >
+                      <span className="lp-cell-num">♪</span>
+                      <span className="lp-cell-name">Groove</span>
+                    </button>
+                  </div>
+
+                  <div className="lp-block-foot">
+                    <button
+                      type="button"
+                      className={`lp-mini-btn ${isSolo ? "is-solo-on" : ""}`}
+                      aria-pressed={isSolo}
+                      title="Loop only this block"
+                      onClick={() => onToggleSoloBlock(block.id)}
+                    >
+                      ↻
+                    </button>
+                    <button
+                      type="button"
+                      className="lp-mini-btn"
+                      disabled={bIdx === 0}
+                      title="Move block left"
+                      onClick={() => onMoveBlock(block.id, -1)}
+                    >
+                      ←
+                    </button>
+                    <button
+                      type="button"
+                      className="lp-mini-btn"
+                      disabled={bIdx === blocks.length - 1}
+                      title="Move block right"
+                      onClick={() => onMoveBlock(block.id, 1)}
+                    >
+                      →
+                    </button>
+                    <button
+                      type="button"
+                      className="lp-mini-btn"
+                      title="Duplicate block"
+                      onClick={() => onDuplicateBlock(block.id)}
+                    >
+                      ⧉
+                    </button>
+                    <button
+                      type="button"
+                      className="lp-mini-btn lp-mini-del"
+                      disabled={blocks.length <= 1}
+                      title="Delete block"
+                      onClick={() => onRemoveBlock(block.id)}
+                    >
+                      <Glyph name="close" size={11} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <p className="lp-arrange-empty">
+          Click <strong>Auto-Build Song</strong> or <strong>+ Block</strong> to stack your tracks into repeatable sections (Intro, Verse, Chorus, Breakdown, Outro).
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -263,6 +639,9 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
   const [pad, setPad] = useState<0 | null>(null);
   const [syncOpen, setSyncOpen] = useState(false);
   const [tempoDraft, setTempoDraft] = useState<string | null>(null);
+  const [barsDraft, setBarsDraft] = useState<string | null>(null);
+  const [switchLedLit, setSwitchLedLit] = useState(false);
+  const [liveBlockPos, setLiveBlockPos] = useState<{ block: number; repeat: number }>({ block: -1, repeat: 0 });
   const taps = useRef<number[]>([]);
   const roomRef = useRef<HTMLElement>(null);
 
@@ -272,11 +651,20 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
   const dialReadoutRef = useRef<HTMLDivElement>(null);
   const strumRingRef = useRef<SVGCircleElement>(null);
   const cursorsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const lastBlockPosRef = useRef({ block: -1, repeat: 0 });
 
   const registerCursor = useCallback((id: string, el: HTMLDivElement | null) => {
     if (el) cursorsRef.current.set(id, el);
     else cursorsRef.current.delete(id);
   }, []);
+
+  // Flash emerald LED whenever a pickup-switch impulse is detected.
+  useEffect(() => {
+    if (looper.switchFlashSerial === 0) return;
+    setSwitchLedLit(true);
+    const id = window.setTimeout(() => setSwitchLedLit(false), 420);
+    return () => window.clearTimeout(id);
+  }, [looper.switchFlashSerial]);
 
   const ring = useSummon(input, pad === null && looper.phase !== "recording" && looper.phase !== "overdubbing", () => setPad(0));
 
@@ -292,22 +680,44 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
       if (needleRef.current) {
         needleRef.current.style.transform = `rotate(${(frac * 360).toFixed(2)}deg)`;
       }
+      if (
+        p.arrangementBlockIndex !== lastBlockPosRef.current.block ||
+        p.arrangementRepeatIndex !== lastBlockPosRef.current.repeat
+      ) {
+        lastBlockPosRef.current = { block: p.arrangementBlockIndex, repeat: p.arrangementRepeatIndex };
+        setLiveBlockPos({ block: p.arrangementBlockIndex, repeat: p.arrangementRepeatIndex });
+      }
       if (dialReadoutRef.current) {
         if (looper.phase === "count-in" || p.countingIn) {
           dialReadoutRef.current.textContent = `${p.countInBeat + 1}`;
+        } else if (looper.countOut && p.playing) {
+          const spb = 60 / Math.max(30, looper.bpm);
+          const remBeats = Math.max(1, Math.ceil((looper.countOut.endTimeS - p.heardTimeS) / spb));
+          dialReadoutRef.current.textContent = `Out · ${remBeats}`;
         } else if (looper.phase === "armed-overdub" && p.playing) {
           const rem = Math.max(1, looper.totalBeats - p.beatInLoop);
           dialReadoutRef.current.textContent = `in ${rem}`;
         } else if (p.playing) {
-          dialReadoutRef.current.textContent = `Bar ${p.barIndex + 1} · ${p.beatInBar + 1}`;
+          if (looper.phase === "recording" && looper.barChoice === "free") {
+            const absBar = p.cycle * looper.activeBars + p.barIndex + 1;
+            dialReadoutRef.current.textContent = `Bar ${absBar} · ${p.beatInBar + 1}`;
+          } else {
+            const blk = looper.arrangementMode && p.arrangementBlockIndex >= 0
+              ? looper.blocks[p.arrangementBlockIndex]
+              : null;
+            dialReadoutRef.current.textContent = blk
+              ? `${blk.name} · ${p.barIndex + 1}.${p.beatInBar + 1}`
+              : `Bar ${p.barIndex + 1} · ${p.beatInBar + 1}`;
+          }
         } else if (looper.phase === "armed-strum") {
           dialReadoutRef.current.textContent = "Play…";
         } else if (looper.phase === "calibrating" && looper.calibration) {
           dialReadoutRef.current.textContent = `${looper.calibration.beatsPlayed}/${looper.calibration.totalBeats}`;
         } else if (looper.layers.length > 0) {
-          dialReadoutRef.current.textContent = `${looper.activeBars} bars`;
+          dialReadoutRef.current.textContent = `${looper.activeBars} ${looper.activeBars === 1 ? "bar" : "bars"}`;
         } else {
-          dialReadoutRef.current.textContent = looper.barChoice === "free" ? "Free" : `${looper.barChoice} bars`;
+          dialReadoutRef.current.textContent =
+            looper.barChoice === "free" ? "Free" : `${looper.barChoice} ${looper.barChoice === 1 ? "bar" : "bars"}`;
         }
       }
       if (strumRingRef.current) {
@@ -325,7 +735,7 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
     return () => window.cancelAnimationFrame(raf);
   }, [looper]);
 
-  // Keyboard & Bluetooth foot-pedal shortcuts (Space, S, U, C, 1-6, Escape).
+  // Keyboard & Bluetooth foot-pedal shortcuts (Space, S, U, C, O, 1-6, Escape).
   const keyState = useRef({ pad, syncOpen, onClose, looper });
   keyState.current = { pad, syncOpen, onClose, looper };
   useEffect(() => {
@@ -350,6 +760,9 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
       if (event.key === "s" || event.key === "S") {
         event.preventDefault();
         keyState.current.looper.togglePlayStop();
+      } else if (event.key === "o" || event.key === "O") {
+        event.preventDefault();
+        keyState.current.looper.armCountOut();
       } else if (event.key === "u" || event.key === "U") {
         event.preventDefault();
         keyState.current.looper.undoLayer();
@@ -385,6 +798,28 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
     if (tempoDraft.trim() && Number.isFinite(Number(tempoDraft))) looper.setBpm(clampToolBpm(Number(tempoDraft)));
     setTempoDraft(null);
   };
+
+  const editCustomBars = (text: string) => {
+    if (tempoLocked) return;
+    setBarsDraft(text);
+    const val = Number(text);
+    if (text.trim() && Number.isInteger(val) && val >= MIN_LOOP_BARS && val <= MAX_LOOP_BARS) {
+      looper.setBarChoice(val);
+    }
+  };
+  const commitCustomBars = () => {
+    if (barsDraft === null) return;
+    if (barsDraft.trim() && Number.isFinite(Number(barsDraft))) {
+      looper.setBarChoice(clampLoopBars(Number(barsDraft)));
+    }
+    setBarsDraft(null);
+  };
+  const stepBars = (delta: number) => {
+    if (tempoLocked) return;
+    const base = looper.barChoice === "free" ? looper.activeBars : looper.barChoice;
+    looper.setBarChoice(clampLoopBars(base + delta));
+  };
+
   const tap = () => {
     if (tempoLocked) return;
     const res = tapTempo(taps.current, performance.now());
@@ -393,6 +828,9 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
   };
 
   const primaryLabel = (() => {
+    if (looper.countOut) {
+      return looper.countOut.action === "close" ? "Counting out…" : "Stopping on Beat 1…";
+    }
     switch (looper.phase) {
       case "empty":
         return looper.startMode === "on-strum" ? "Arm on strum" : "Record loop";
@@ -416,19 +854,34 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
   })();
 
   const dialSubLabel = (() => {
+    if (looper.countOut) {
+      return looper.countOut.action === "close"
+        ? `Closes cleanly at bar ${looper.countOut.targetBars}`
+        : "Stops on Beat 1 · Space cancels";
+    }
     switch (looper.phase) {
       case "empty":
-        return looper.barChoice === "free" ? "Space · play freely" : `${looper.bpm} bpm · Space`;
+        return looper.switchTrigger
+          ? "Flip pickup switch or Space"
+          : looper.barChoice === "free"
+            ? "Space · play freely"
+            : `${looper.bpm} bpm · Space`;
       case "armed-strum":
-        return "Play chord to start";
+        return "Play chord or flip switch";
       case "count-in":
         return "Come in on Beat 1";
       case "recording":
-        return looper.barChoice === "free" ? "Space on Beat 1" : "Auto-closes on Beat 1";
+        return looper.switchTrigger
+          ? looper.countOutBars === "last-bar"
+            ? "Flip after last bar to loop"
+            : "Flip switch to count out"
+          : looper.barChoice === "free"
+            ? "Space on Beat 1"
+            : "Auto-closes on Beat 1";
       case "playing":
-        return "Space to overdub";
+        return looper.switchTrigger ? "Flip = overdub · 2× flip = stop" : "Space to overdub";
       case "armed-overdub":
-        return "Next Beat 1";
+        return "Next Beat 1 · 2× flip = stop";
       case "overdubbing":
         return "Auto-closes on Beat 1";
       case "stopped":
@@ -483,7 +936,7 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
     <main
       ref={roomRef}
       tabIndex={-1}
-      className={`ss guitar-tools instrument-room looper-room is-looper phase-${looper.phase}`}
+      className={`ss guitar-tools instrument-room looper-room is-looper phase-${looper.phase} ${looper.countOut ? "is-count-out" : ""}`}
       role="dialog"
       aria-modal="true"
       aria-label="Guitar looper"
@@ -514,6 +967,48 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
                 {choice === "free" ? "Free" : choice}
               </button>
             ))}
+            <span className="lp-bar-stepper" aria-label="Custom bar count">
+              <button
+                type="button"
+                className="lp-step-btn"
+                disabled={tempoLocked || looper.activeBars <= MIN_LOOP_BARS}
+                aria-label="Fewer bars"
+                onClick={() => stepBars(-1)}
+              >
+                −
+              </button>
+              <input
+                className="lp-bars-input"
+                type="number"
+                aria-label="Custom loop bars"
+                min={MIN_LOOP_BARS}
+                max={MAX_LOOP_BARS}
+                disabled={tempoLocked}
+                value={barsDraft ?? (looper.barChoice === "free" ? looper.activeBars : looper.barChoice)}
+                onChange={(e) => editCustomBars(e.currentTarget.value)}
+                onBlur={commitCustomBars}
+                onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+              />
+              <button
+                type="button"
+                className="lp-step-btn"
+                disabled={tempoLocked || looper.activeBars >= MAX_LOOP_BARS}
+                aria-label="More bars"
+                onClick={() => stepBars(1)}
+              >
+                +
+              </button>
+            </span>
+            {looper.layers.length > 0 && looper.activeBars * 2 <= MAX_LOOP_BARS ? (
+              <button
+                type="button"
+                className="lp-pill lp-align-pill"
+                title="Double loop length by repeating existing tracks ×2 so you can overdub longer melodies"
+                onClick={looper.doubleLoopLength}
+              >
+                ×2 Bars
+              </button>
+            ) : null}
           </div>
 
           <span className="gt-rail-sep" aria-hidden="true" />
@@ -545,6 +1040,34 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
                 {METERS.map((m) => <option key={m} value={m}>{m}/4</option>)}
               </select>
             </label>
+          </div>
+
+          <span className="gt-rail-sep" aria-hidden="true" />
+
+          <div className="lp-setup-group" role="group" aria-label="Pickup switch control">
+            <button
+              type="button"
+              className={`lp-pill lp-switch-pill ${looper.switchTrigger ? "is-on" : ""} ${switchLedLit ? "is-flash" : ""}`}
+              aria-pressed={looper.switchTrigger}
+              title="Use your guitar's Treble/Rhythm pickup switch to count in, count out, overdub, and double-flip stop (clicks are auto-erased)"
+              onClick={looper.toggleSwitchTrigger}
+            >
+              <span className={`lp-switch-led ${switchLedLit ? "is-lit" : ""}`} aria-hidden="true" />
+              <span>Switch</span>
+            </button>
+            <span className="lp-group-label" style={{ marginLeft: 4 }}>Out</span>
+            {COUNT_OUT_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                className={`lp-pill ${looper.countOutBars === opt.value ? "is-on" : ""}`}
+                aria-pressed={looper.countOutBars === opt.value}
+                title={opt.hint}
+                onClick={() => looper.setCountOutBars(opt.value)}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
 
           <span className="gt-rail-sep" aria-hidden="true" />
@@ -607,7 +1130,7 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
               type="button"
               className={`lp-pill lp-sync-pill ${syncOpen ? "is-on" : ""}`}
               aria-expanded={syncOpen}
-              title="Calibrate round-trip latency & monitoring"
+              title="Calibrate round-trip latency, switch sensitivity & monitoring"
               onClick={() => setSyncOpen((v) => !v)}
             >
               <span>Sync · {looper.roundTripMs} ms</span>
@@ -668,6 +1191,21 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
                 />
                 <em>{looper.defaultTighten}%</em>
               </label>
+
+              <div className="lp-setup-group" role="group" aria-label="Pickup switch sensitivity">
+                <span className="lp-group-label">Switch sens</span>
+                {SWITCH_SENS_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`lp-pill ${looper.switchSensitivity === opt.id ? "is-on" : ""}`}
+                    aria-pressed={looper.switchSensitivity === opt.id}
+                    onClick={() => looper.setSwitchSensitivity(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
 
               <button
                 type="button"
@@ -735,7 +1273,7 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
               <div className="lp-dial-center">
                 <span className="lp-dial-kicker">{primaryLabel}</span>
                 <div ref={dialReadoutRef} className="lp-dial-readout">
-                  {looper.barChoice === "free" ? "Free" : `${looper.barChoice} bars`}
+                  {looper.barChoice === "free" ? "Free" : `${looper.barChoice} ${looper.barChoice === 1 ? "bar" : "bars"}`}
                 </div>
                 <span className="lp-dial-sub">{dialSubLabel}</span>
               </div>
@@ -747,6 +1285,22 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
                 <span>{primaryLabel}</span>
                 <kbd>Space</kbd>
               </button>
+
+              {looper.phase === "recording" || looper.phase === "playing" ? (
+                <button
+                  type="button"
+                  className={`lp-action-btn ${looper.countOut ? "is-warn" : ""}`}
+                  title={
+                    looper.phase === "recording" && looper.countOutBars === "last-bar"
+                      ? "Cut cleanly at the most recent completed full bar and start looping immediately in-phase"
+                      : "Arm beat-quantized count-out (closes loop or stops cleanly on Beat 1)"
+                  }
+                  onClick={looper.armCountOut}
+                >
+                  <span>{looper.phase === "recording" && looper.countOutBars === "last-bar" ? "Cut last bar" : "Count out"}</span>
+                  <kbd>O</kbd>
+                </button>
+              ) : null}
 
               <button
                 type="button"
@@ -782,10 +1336,10 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
                 className="lp-action-btn"
                 disabled={looper.layers.length === 0}
                 onClick={looper.exportWav}
-                title="Download stereo 16-bit WAV mix"
+                title={looper.arrangementMode ? "Render full arranged song with FX as stereo WAV" : "Render loop mix with FX as stereo WAV"}
               >
                 <Glyph name="download" size={14} />
-                <span>WAV</span>
+                <span>{looper.arrangementMode ? "Song WAV" : "WAV"}</span>
               </button>
             </div>
 
@@ -795,38 +1349,61 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
           </div>
         </section>
 
-        {/* Multi-Track Layers */}
+        {/* Multi-Track Layers + Song Block Arranger */}
         {looper.layers.length > 0 ? (
-          <section className="lp-layers" aria-label="Loop layers">
-            {looper.layers.map((layer, idx) => (
-              <LayerLane
-                key={layer.id}
-                layer={layer}
-                index={idx}
-                bars={looper.activeBars}
-                beatsPerBar={looper.beatsPerBar}
-                soloed={looper.soloId === layer.id}
-                registerCursor={registerCursor}
-                onUpdate={(patch) => looper.updateLayer(layer.id, patch)}
-                onAutoAlign={() => looper.autoAlignLayer(layer.id)}
-                onSolo={() => looper.toggleSolo(layer.id)}
-                onRemove={() => looper.removeLayer(layer.id)}
-              />
-            ))}
-          </section>
+          <>
+            <section className="lp-layers" aria-label="Loop layers">
+              {looper.layers.map((layer, idx) => (
+                <LayerLane
+                  key={layer.id}
+                  layer={layer}
+                  index={idx}
+                  bars={looper.activeBars}
+                  beatsPerBar={looper.beatsPerBar}
+                  soloed={looper.soloId === layer.id}
+                  registerCursor={registerCursor}
+                  onUpdate={(patch) => looper.updateLayer(layer.id, patch)}
+                  onAutoAlign={() => looper.autoAlignLayer(layer.id)}
+                  onSolo={() => looper.toggleSolo(layer.id)}
+                  onRemove={() => looper.removeLayer(layer.id)}
+                />
+              ))}
+            </section>
+
+            <ArrangementPanel
+              layers={looper.layers}
+              blocks={looper.blocks}
+              arrangementMode={looper.arrangementMode}
+              soloBlockId={looper.soloBlockId}
+              activeBars={looper.activeBars}
+              beatsPerBar={looper.beatsPerBar}
+              bpm={looper.bpm}
+              activeBlockIndex={liveBlockPos.block}
+              activeRepeatIndex={liveBlockPos.repeat}
+              onSetMode={looper.setArrangementMode}
+              onAutoBuild={looper.autoBuildArrangement}
+              onAddBlock={looper.addBlock}
+              onUpdateBlock={looper.updateBlock}
+              onToggleBlockLayer={looper.toggleBlockLayer}
+              onDuplicateBlock={looper.duplicateBlock}
+              onMoveBlock={looper.moveBlock}
+              onRemoveBlock={looper.removeBlock}
+              onToggleSoloBlock={looper.toggleSoloBlock}
+            />
+          </>
         ) : (
           <section className="lp-tips" data-pool="calm" aria-label="How this looper helps you lock in">
             <div>
-              <strong>Zero footwork</strong>
-              <span>Fixed bar counts auto-close on Beat 1 and wrap your last chord's natural ring-out across the seam.</span>
+              <strong>Pickup-switch hands-free</strong>
+              <span>Flip Treble/Rhythm to count in &amp; record, flip after your last full bar to cut cleanly &amp; loop in-phase, or double-flip to stop.</span>
             </div>
             <div>
-              <strong>Human pocket align</strong>
-              <span>Compensates round-trip latency, aligns overdubs to Layer 1, and gently tightens timing without dulling pick attacks.</span>
+              <strong>Any bar length + FX rack</strong>
+              <span>Pick any length from 1–64 bars (or Free), then sculpt every track with Drive, Chorus, synced Tape Delay, Reverb &amp; Comp.</span>
             </div>
             <div>
-              <strong>Studio mix built in</strong>
-              <span>Layers auto-pan & voice (Warm, Clean, Lead, Bass, Ambient) through Piekey's wooden room reverb.</span>
+              <strong>Mix &amp; arrange in blocks</strong>
+              <span>Stack your recorded tracks into repeatable song sections (Intro, Verse, Chorus, Outro) and export the full mix with FX.</span>
             </div>
           </section>
         )}

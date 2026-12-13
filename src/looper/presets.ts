@@ -1,7 +1,61 @@
+import type { SwitchSensitivity } from "./switchDetector";
+
 export type LayerTone = "warm" | "clean" | "lead" | "bass" | "ambient";
 export type GrooveStyle = "off" | "click" | "drums" | "swing";
-export type BarChoice = 2 | 4 | 8 | 12 | 16 | "free";
+export type BarChoice = number | "free";
 export type StartMode = "count-in" | "on-strum";
+export type DelayDivision = "1/8" | "1/8." | "1/4";
+export type CountOutBars = "last-bar" | 0 | 1 | 2 | 4;
+
+export const MIN_LOOP_BARS = 1;
+export const MAX_LOOP_BARS = 64;
+
+export function clampLoopBars(bars: number): number {
+  if (!Number.isFinite(bars)) return 4;
+  return Math.max(MIN_LOOP_BARS, Math.min(MAX_LOOP_BARS, Math.round(bars)));
+}
+
+export interface LayerFx {
+  drive: number; // 0..100 warm tube overdrive
+  chorus: number; // 0..100 modulated stereo chorus
+  delay: number; // 0..100 tempo-synced tape echo wet mix
+  delayDiv: DelayDivision;
+  reverb: number; // 0..100 studio wooden room send
+  comp: number; // 0..100 gentle dynamics glue / sustain
+}
+
+export interface FxPreset {
+  id: string;
+  label: string;
+  fx: LayerFx;
+}
+
+export const FX_PRESETS: readonly FxPreset[] = [
+  { id: "dry", label: "Dry", fx: { drive: 0, chorus: 0, delay: 0, delayDiv: "1/8.", reverb: 8, comp: 15 } },
+  { id: "studio", label: "Studio", fx: { drive: 10, chorus: 0, delay: 0, delayDiv: "1/8.", reverb: 24, comp: 30 } },
+  { id: "crunch", label: "Crunch", fx: { drive: 58, chorus: 0, delay: 14, delayDiv: "1/8", reverb: 22, comp: 45 } },
+  { id: "chorus", label: "Lush", fx: { drive: 8, chorus: 58, delay: 18, delayDiv: "1/8.", reverb: 36, comp: 25 } },
+  { id: "echo", label: "Tape Echo", fx: { drive: 16, chorus: 14, delay: 46, delayDiv: "1/8.", reverb: 34, comp: 30 } },
+  { id: "dreamy", label: "Dreamy", fx: { drive: 6, chorus: 48, delay: 42, delayDiv: "1/4", reverb: 72, comp: 35 } },
+];
+
+export const DELAY_DIVISIONS: readonly { id: DelayDivision; label: string; beats: number }[] = [
+  { id: "1/8", label: "1/8", beats: 0.5 },
+  { id: "1/8.", label: "1/8·", beats: 0.75 },
+  { id: "1/4", label: "1/4", beats: 1.0 },
+];
+
+export function delayDivisionBeats(div: DelayDivision): number {
+  return DELAY_DIVISIONS.find((d) => d.id === div)?.beats ?? 0.75;
+}
+
+export const COUNT_OUT_OPTIONS: readonly { value: CountOutBars; label: string; hint: string }[] = [
+  { value: "last-bar", label: "Last bar", hint: "Flip after finishing your phrase — instantly cuts to the most recent full bar and loops in-phase" },
+  { value: 0, label: "End bar", hint: "Count out to the next Beat 1 (gives a full bar if <2 beats remain)" },
+  { value: 1, label: "+1 bar", hint: "Count out 1 full bar after flipping the switch" },
+  { value: 2, label: "+2 bars", hint: "Count out 2 more bars after flipping the switch" },
+  { value: 4, label: "+4 bars", hint: "Count out 4 more bars after flipping the switch" },
+];
 
 export interface TonePreset {
   id: LayerTone;
@@ -109,9 +163,29 @@ export const TONE_PRESETS: Record<LayerTone, TonePreset> = {
   },
 };
 
+export function defaultLayerFx(tone: LayerTone): LayerFx {
+  if (tone === "ambient") {
+    return { drive: 0, chorus: 38, delay: 28, delayDiv: "1/8.", reverb: 62, comp: 25 };
+  }
+  if (tone === "lead") {
+    return { drive: 18, chorus: 0, delay: 14, delayDiv: "1/8.", reverb: 28, comp: 30 };
+  }
+  if (tone === "bass") {
+    return { drive: 6, chorus: 0, delay: 0, delayDiv: "1/8.", reverb: 6, comp: 45 };
+  }
+  return {
+    drive: 0,
+    chorus: 0,
+    delay: 0,
+    delayDiv: "1/8.",
+    reverb: Math.round(TONE_PRESETS[tone].room * 100),
+    comp: 20,
+  };
+}
+
 export const TONE_ORDER: LayerTone[] = ["warm", "clean", "lead", "bass", "ambient"];
 
-export const BAR_CHOICES: readonly BarChoice[] = [2, 4, 8, 12, 16, "free"];
+export const BAR_CHOICES: readonly BarChoice[] = [1, 2, 4, 8, 12, 16, "free"];
 export const GROOVE_STYLES: readonly { id: GrooveStyle; label: string }[] = [
   { id: "off", label: "Off" },
   { id: "click", label: "Click" },
@@ -123,7 +197,7 @@ export const GROOVE_STYLES: readonly { id: GrooveStyle; label: string }[] = [
  * Automatic voicing + stereo separation for each stacked layer so 3–6 layers sound
  * wide, clear and musical out of the box without fighting in mono.
  */
-export function defaultLayerMix(index: number): { name: string; tone: LayerTone; pan: number; volume: number } {
+export function defaultLayerMix(index: number): { name: string; tone: LayerTone; pan: number; volume: number; fx: LayerFx } {
   const presets: { name: string; tone: LayerTone; pan: number; volume: number }[] = [
     { name: "Rhythm", tone: "warm", pan: 0, volume: 0.86 },
     { name: "Layer 2", tone: "clean", pan: -0.22, volume: 0.82 },
@@ -132,11 +206,15 @@ export function defaultLayerMix(index: number): { name: string; tone: LayerTone;
     { name: "Counter", tone: "clean", pan: 0.34, volume: 0.78 },
     { name: "Low end", tone: "bass", pan: 0, volume: 0.84 },
   ];
-  return presets[index % presets.length];
+  const base = presets[index % presets.length];
+  return { ...base, fx: defaultLayerFx(base.tone) };
 }
 
 const OFFSET_KEY = "guitar-looper-offset-ms";
 const TIGHTEN_KEY = "guitar-looper-tighten";
+const SWITCH_ENABLED_KEY = "guitar-looper-switch-trigger";
+const SWITCH_SENS_KEY = "guitar-looper-switch-sensitivity";
+const COUNT_OUT_KEY = "guitar-looper-count-out-bars";
 
 /** Device-local round-trip trim added on top of automatic Web Audio + Piekey latency estimate. */
 export function loadLooperOffsetTrim(): number {
@@ -172,6 +250,64 @@ export function loadDefaultTighten(): number {
 export function saveDefaultTighten(percent: number): void {
   try {
     localStorage.setItem(TIGHTEN_KEY, String(Math.max(0, Math.min(100, Math.round(percent)))));
+  } catch {
+    // preference only
+  }
+}
+
+export function loadSwitchTriggerEnabled(): boolean {
+  try {
+    const raw = localStorage.getItem(SWITCH_ENABLED_KEY);
+    if (raw === null) return true;
+    return raw !== "0" && raw !== "false";
+  } catch {
+    return true;
+  }
+}
+
+export function saveSwitchTriggerEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(SWITCH_ENABLED_KEY, enabled ? "1" : "0");
+  } catch {
+    // preference only
+  }
+}
+
+export function loadSwitchSensitivity(): SwitchSensitivity {
+  try {
+    const raw = localStorage.getItem(SWITCH_SENS_KEY);
+    if (raw === "sensitive" || raw === "balanced" || raw === "strict") return raw;
+    return "balanced";
+  } catch {
+    return "balanced";
+  }
+}
+
+export function saveSwitchSensitivity(sens: SwitchSensitivity): void {
+  try {
+    localStorage.setItem(SWITCH_SENS_KEY, sens);
+  } catch {
+    // preference only
+  }
+}
+
+export function loadCountOutBars(): CountOutBars {
+  try {
+    const raw = localStorage.getItem(COUNT_OUT_KEY);
+    if (raw === "last-bar") return "last-bar";
+    if (raw === "0") return 0;
+    if (raw === "1") return 1;
+    if (raw === "2") return 2;
+    if (raw === "4") return 4;
+    return "last-bar";
+  } catch {
+    return "last-bar";
+  }
+}
+
+export function saveCountOutBars(bars: CountOutBars): void {
+  try {
+    localStorage.setItem(COUNT_OUT_KEY, String(bars));
   } catch {
     // preference only
   }
