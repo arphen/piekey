@@ -34,19 +34,18 @@ import { LooperAudioEngine, type TransportPhase } from "./engine";
 import {
   clampLoopBars,
   defaultLayerMix,
-  loadCountOutBars,
   loadDefaultTighten,
   loadLooperOffsetTrim,
   loadSwitchSensitivity,
   loadSwitchTriggerEnabled,
   MAX_LOOP_BARS,
-  saveCountOutBars,
+  resolveDynamicBarCut,
+  resolveDynamicCycleCut,
   saveDefaultTighten,
   saveLooperOffsetTrim,
   saveSwitchSensitivity,
   saveSwitchTriggerEnabled,
   type BarChoice,
-  type CountOutBars,
   type GrooveStyle,
   type LayerFx,
   type LayerTone,
@@ -98,11 +97,17 @@ export interface CalibrationStatus {
   message: string;
 }
 
-export interface CountOutState {
+export interface PendingCutState {
   endTimeS: number;
   endFrame: number;
   targetBars: number;
-  action: "close" | "stop";
+}
+
+export interface TakeProgress {
+  bar: number; // 1-based bar within current take
+  beat: number; // 1-based beat within current bar
+  cycle: number; // 1-based cycle (useful for multi-cycle overdubs)
+  dynamic: boolean;
 }
 
 export interface LooperLayerPatch {
@@ -133,12 +138,11 @@ export interface LooperApi {
   roundTripMs: number;
   offsetTrimMs: number;
   latencyCalibrated: boolean;
-  // Pickup-switch trigger & count-out state
+  // Pickup-switch trigger state
   switchTrigger: boolean;
   switchSensitivity: SwitchSensitivity;
-  countOutBars: CountOutBars;
   switchFlashSerial: number;
-  countOut: CountOutState | null;
+  pendingCut: PendingCutState | null;
   // Tracks & Song Arrangement state
   layers: LooperLayer[];
   soloId: string | null;
@@ -151,6 +155,7 @@ export interface LooperApi {
   beat: BeatSignal;
   calibration: CalibrationStatus | null;
   getPhase(): TransportPhase;
+  getTakeProgress(): TakeProgress | null;
   getInputLevel(): number;
   setBpm(next: number): void;
   setBeatsPerBar(next: number): void;
@@ -165,8 +170,7 @@ export interface LooperApi {
   toggleMonitor(): void;
   toggleSwitchTrigger(): void;
   setSwitchSensitivity(next: SwitchSensitivity): void;
-  setCountOutBars(next: CountOutBars): void;
-  armCountOut(): void;
+  endTakeAtBar(): void;
   pedalPress(): void;
   togglePlayStop(): void;
   undoLayer(): void;
@@ -193,15 +197,20 @@ export interface LooperApi {
 
 interface RecordingJob {
   kind: "first" | "overdub";
-  free: boolean;
+  /** True when the end is dynamically determined by the player's switch flip / Space press. */
+  dynamic: boolean;
+  /** True only when started via raw On-Strum in Dynamic mode with groove off (needs BPM auto-detection). */
+  unquantizedFree: boolean;
   startFrame: number; // AudioContext frame of Beat 1 of the recorded pass
-  endFrame: number | null; // null in Free mode until player presses stop or arms count-out
+  endFrame: number | null; // null while open-ended dynamic recording / overdubbing
   loopSamples: number;
+  baseLoopSamples: number; // Existing loop length for overdub cycle multiples
   totalBeats: number;
   bpm: number;
   bars: number;
   layerIndex: number;
   reanchorOnFinish?: boolean;
+  expandCycles?: number; // >1 when an overdub spanned multiple cycles of the base loop
 }
 
 const PRE_ROLL_S = 0.08;
@@ -217,7 +226,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   const [phase, setPhase] = useState<LooperPhase>("empty");
   const [bpm, setBpmState] = useState(() => clampToolBpm(initialBpm));
   const [beatsPerBar, setBeatsPerBarState] = useState(4);
-  const [barChoice, setBarChoiceState] = useState<BarChoice>(4);
+  // Default to Dynamic ("free"): switch flip starts 1-bar count-in, records indefinitely until you flip to end!
+  const [barChoice, setBarChoiceState] = useState<BarChoice>("free");
   const [activeBars, setActiveBars] = useState(4);
   const [startMode, setStartMode] = useState<StartMode>("count-in");
   const [groove, setGrooveState] = useState<GrooveStyle>("drums");
@@ -228,12 +238,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   const [offsetTrimMs, setOffsetTrimState] = useState(loadLooperOffsetTrim);
   const [monitor, setMonitor] = useState(false);
 
-  // Pickup-switch trigger preferences & count-out state
+  // Pickup-switch trigger preferences & pending cut state
   const [switchTrigger, setSwitchTriggerState] = useState(loadSwitchTriggerEnabled);
   const [switchSensitivity, setSwitchSensitivityState] = useState<SwitchSensitivity>(loadSwitchSensitivity);
-  const [countOutBars, setCountOutBarsState] = useState<CountOutBars>(loadCountOutBars);
   const [switchFlashSerial, setSwitchFlashSerial] = useState(0);
-  const [countOut, setCountOut] = useState<CountOutState | null>(null);
+  const [pendingCut, setPendingCut] = useState<PendingCutState | null>(null);
 
   // Multi-track layers & Song Block Arrangement
   const [soloId, setSoloId] = useState<string | null>(null);
@@ -243,7 +252,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   const [soloBlockId, setSoloBlockId] = useState<string | null>(null);
 
   const [statusNote, setStatusNote] = useState(
-    "Set bars & groove, then flip your pickup switch or press Space to count in.",
+    "Flip your pickup switch (or press Space) to count in and record — flip again after your last bar to loop in-phase.",
   );
   const [error, setError] = useState("");
   const [beat, setBeat] = useState<BeatSignal>(IDLE_BEAT);
@@ -254,11 +263,10 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   const layerSerial = useRef(1);
   const phaseRef = useRef<LooperPhase>(phase);
   phaseRef.current = phase;
-  const countOutRef = useRef<CountOutState | null>(countOut);
-  countOutRef.current = countOut;
+  const pendingCutRef = useRef<PendingCutState | null>(pendingCut);
+  pendingCutRef.current = pendingCut;
   const jobRef = useRef<RecordingJob | null>(null);
   const pollTimer = useRef<number | null>(null);
-  const stopPollTimer = useRef<number | null>(null);
   const tailTimers = useRef<Set<number>>(new Set());
   const armedStrumSince = useRef<number>(0);
   const lastSwitchActionAt = useRef<number>(0);
@@ -279,7 +287,6 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     offsetTrimMs,
     switchTrigger,
     switchSensitivity,
-    countOutBars,
     arrangementMode,
     blocks,
     soloBlockId,
@@ -298,7 +305,6 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     offsetTrimMs,
     switchTrigger,
     switchSensitivity,
-    countOutBars,
     arrangementMode,
     blocks,
     soloBlockId,
@@ -319,13 +325,6 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     if (pollTimer.current !== null) {
       window.clearInterval(pollTimer.current);
       pollTimer.current = null;
-    }
-  }, []);
-
-  const clearStopPoll = useCallback(() => {
-    if (stopPollTimer.current !== null) {
-      window.clearInterval(stopPollTimer.current);
-      stopPollTimer.current = null;
     }
   }, []);
 
@@ -353,14 +352,14 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     const engine = engineRef.current;
     if (!engine) return;
     let serial = 0;
-    engine.setBeatListener(({ index, counting, countOut: isCountOut }) => {
+    engine.setBeatListener(({ index, counting, countOut }) => {
       serial++;
       setBeat({
         active: true,
         serial,
         index,
         beats: settingsRef.current.beatsPerBar,
-        counting: counting || isCountOut,
+        counting: counting || countOut,
       });
     });
     return () => engine.setBeatListener(null);
@@ -384,12 +383,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   useEffect(() => {
     return () => {
       clearPoll();
-      clearStopPoll();
       clearTailTimers();
       calibCleanup.current?.();
       engineRef.current?.dispose();
     };
-  }, [clearPoll, clearStopPoll, clearTailTimers]);
+  }, [clearPoll, clearTailTimers]);
 
   /** Reference transients from Layer 1 so overdubs lock to the player's own human pocket. */
   const referenceTransients = useCallback((excludeId?: string): number[] | undefined => {
@@ -459,8 +457,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     }
   }, [input]);
 
-  /** Finalize a fixed-bar (or count-out closed) Layer 1 or Overdub take, de-clicking switch impulses. */
-  const finalizeFixedJob = useCallback(
+  /** Finalize a completed Layer 1 or Overdub take (including multi-cycle expansion & switch de-clicking). */
+  const finalizeJob = useCallback(
     (job: RecordingJob) => {
       const engine = engineRef.current;
       if (!engine) return;
@@ -471,14 +469,38 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       const tailFrames = Math.round(TAIL_WRAP_S * sr);
 
       engine.setCountOutBoundary(null);
-      setCountOut(null);
+      setPendingCut(null);
+
+      // If an overdub spanned multiple cycles of the existing loop (e.g., 8 bars over a 4-bar riff),
+      // seamlessly tile all existing shorter tracks to match the new expanded loop length!
+      const expandCycles = job.kind === "overdub" ? Math.max(1, job.expandCycles ?? 1) : 1;
+      if (expandCycles > 1 && internalLayers.current.length > 0) {
+        for (const existing of internalLayers.current) {
+          const tiled = new Float32Array(existing.rawBuffer.length * expandCycles);
+          for (let c = 0; c < expandCycles; c++) {
+            tiled.set(existing.rawBuffer, c * existing.rawBuffer.length);
+          }
+          existing.rawBuffer = tiled;
+        }
+        setActiveBars(job.bars);
+        engine.reanchorLoop({
+          bpm: job.bpm,
+          beatsPerBar: settingsRef.current.beatsPerBar,
+          totalBeats: job.totalBeats,
+          loopSamples: job.loopSamples,
+          cycleStartTime: job.startFrame / sr,
+        });
+        for (let i = 0; i < internalLayers.current.length; i++) {
+          processAndPushLayer(internalLayers.current[i], job.totalBeats, i === 0);
+        }
+      }
 
       const extractOrigin = job.startFrame + latencyFrames - preFrames;
       const buildRaw = (includeTail: boolean) => {
         const extraTail = includeTail ? tailFrames : Math.round(0.03 * sr);
         const rawLen = preFrames + job.loopSamples + extraTail;
         let captured = engine.extractFrames(extractOrigin, rawLen);
-        // Automatically erase any electrical pickup-switch click captured during the take!
+        // Automatically erase any electrical pickup-switch impulse captured during the take or ring-out tail.
         const clicks = engine.getSwitchFramesInRange(extractOrigin, rawLen);
         if (clicks.length > 0) {
           captured = declickSwitchFrames(captured, sr, clicks);
@@ -526,6 +548,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
 
       if (isLayerOne && job.reanchorOnFinish) {
         setActiveBars(job.bars);
+        // Keeping cycleStartTime = job.startFrame / sr starts playback IMMEDIATELY at the exact live beat position!
         engine.reanchorLoop({
           bpm: job.bpm,
           beatsPerBar: settingsRef.current.beatsPerBar,
@@ -548,35 +571,48 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       const tightenLabel = layer.medianErrorBeforeMs !== null && layer.medianErrorAfterMs !== null && layer.alignedCount > 0
         ? ` · tightened ±${layer.medianErrorBeforeMs}→±${layer.medianErrorAfterMs} ms`
         : "";
+      const expandLabel = expandCycles > 1 ? ` (expanded loop ×${expandCycles} to ${job.bars} bars)` : "";
       setStatusNote(
         isLayerOne
-          ? `Loop locked (${job.bars} ${job.bars === 1 ? "bar" : "bars"})${shiftLabel}${tightenLabel}. Flip switch or press Space to overdub on Beat 1.`
-          : `${layer.name} added${shiftLabel}${tightenLabel}. Flip switch to add another layer or U to undo.`,
+          ? `Looping ${job.bars} ${job.bars === 1 ? "bar" : "bars"} in-phase${shiftLabel}${tightenLabel}. Flip switch to overdub · 2× flip to stop.`
+          : `${layer.name} added${expandLabel}${shiftLabel}${tightenLabel}. Flip switch to add another track · 2× flip to stop.`,
       );
 
-      // Stage 2: 340 ms later, wrap the full natural chord ring-out tail across Beat 1 and hot-swap seamlessly!
-      const waitMs = Math.round((TAIL_WRAP_S + 0.08) * 1000 + latencyMs);
-      const timerId = window.setTimeout(() => {
-        tailTimers.current.delete(timerId);
-        const live = internalLayers.current.find((item) => item.id === id);
-        if (!live) {
-          engine.endCaptureRetention();
-          return;
-        }
+      // Stage 2: once full 320 ms chord tail is in the capture ring, hot-swap seamless ring-out wrap!
+      const alreadyPastTail =
+        job.endFrame !== null &&
+        engine.currentFrame >= job.endFrame + latencyFrames + tailFrames + 128;
+      if (alreadyPastTail) {
         const rawWithTail = buildRaw(true);
         engine.endCaptureRetention();
-        live.rawBuffer = rawWithTail;
-        live.tailWrapped = true;
-        processAndPushLayer(live, job.totalBeats, isLayerOne);
+        layer.rawBuffer = rawWithTail;
+        layer.tailWrapped = true;
+        processAndPushLayer(layer, job.totalBeats, isLayerOne);
         syncPublicLayers();
-      }, waitMs);
-      tailTimers.current.add(timerId);
+      } else {
+        const waitMs = Math.round((TAIL_WRAP_S + 0.08) * 1000 + latencyMs);
+        const timerId = window.setTimeout(() => {
+          tailTimers.current.delete(timerId);
+          const live = internalLayers.current.find((item) => item.id === id);
+          if (!live) {
+            engine.endCaptureRetention();
+            return;
+          }
+          const rawWithTail = buildRaw(true);
+          engine.endCaptureRetention();
+          live.rawBuffer = rawWithTail;
+          live.tailWrapped = true;
+          processAndPushLayer(live, job.totalBeats, isLayerOne);
+          syncPublicLayers();
+        }, waitMs);
+        tailTimers.current.add(timerId);
+      }
     },
     [processAndPushLayer, referenceTransients, syncPublicLayers],
   );
 
-  /** Finalize a Free-length Layer 1 when the player presses Stop/Space immediately. */
-  const finalizeFreeFirstLoop = useCallback(
+  /** Finalize an unquantized On-Strum Free Layer 1 (no tempo grid) with automatic BPM/seam detection. */
+  const finalizeUnquantizedFreeLoop = useCallback(
     (job: RecordingJob) => {
       const engine = engineRef.current;
       if (!engine) return;
@@ -593,7 +629,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       }
       engine.endCaptureRetention();
       engine.setCountOutBoundary(null);
-      setCountOut(null);
+      setPendingCut(null);
 
       const aligned = alignFreeLoop(captured, sr, preFrames + rawSpan, {
         beatsPerBar: settingsRef.current.beatsPerBar,
@@ -661,17 +697,18 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
 
       if (phaseRef.current === "count-in" && nowFrame >= job.startFrame) {
         setPhase("recording");
-        const lastBarMode = settingsRef.current.countOutBars === "last-bar";
         setStatusNote(
-          job.free
-            ? lastBarMode
-              ? "Recording — play your phrase, then flip switch after your last full bar to loop in-phase."
-              : "Recording freely — flip switch to count out cleanly, or press Space on Beat 1."
-            : `Recording ${job.bars} ${job.bars === 1 ? "bar" : "bars"} — auto-closes on Beat 1 (flip switch anytime to cut at last full bar).`,
+          job.dynamic
+            ? "Recording — play as many bars as you want, then flip switch (or Space) after your last bar to loop in-phase."
+            : `Recording ${job.bars} ${job.bars === 1 ? "bar" : "bars"} — auto-closes on Beat 1 (flip anytime to cut early).`,
         );
       } else if (phaseRef.current === "armed-overdub" && nowFrame >= job.startFrame) {
         setPhase("overdubbing");
-        setStatusNote("Overdubbing — auto-closes on Beat 1.");
+        setStatusNote(
+          job.dynamic
+            ? "Overdubbing — play 1×, 2×, or more cycles, then flip switch (or Space) after your last bar to lock in."
+            : "Overdubbing — auto-closes on Beat 1.",
+        );
       }
 
       if ((phaseRef.current === "recording" || phaseRef.current === "overdubbing") && job.endFrame !== null) {
@@ -681,40 +718,42 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
           const done = job;
           jobRef.current = null;
           clearPoll();
-          finalizeFixedJob(done);
+          finalizeJob(done);
         }
       }
     }, 16);
-  }, [clearPoll, finalizeFixedJob]);
+  }, [clearPoll, finalizeJob]);
 
-  /** Begin recording Layer 1 (with 1-bar count-in OR immediately on guitar strum!). */
+  /** Begin recording Layer 1. Dynamic ("free") stays open-ended until the player flips to cut! */
   const beginFirstLayer = useCallback(
-    async (immediateFromStrumFrame?: number, forceCountIn = false) => {
+    async (immediateFromStrumFrame?: number, triggeredBySwitch = false) => {
       const ok = await prepareForRecording();
       if (!ok) return;
       const engine = engineRef.current;
       if (!engine) return;
 
       const s = settingsRef.current;
-      const isFree = s.barChoice === "free";
-      const bars: number = s.barChoice === "free" ? 4 : clampLoopBars(s.barChoice);
-      setActiveBars(bars);
-      const totalB = bars * s.beatsPerBar;
+      // Dynamic mode OR switch-triggered when on default Free: NEVER auto-stop at 4 bars!
+      const isDynamic = s.barChoice === "free";
+      const nominalBars: number = s.barChoice === "free" ? 4 : clampLoopBars(s.barChoice);
+      setActiveBars(nominalBars);
+      const totalB = nominalBars * s.beatsPerBar;
       const sr = engine.sampleRate;
       const spb = 60 / s.bpm;
       const loopSamples = Math.round(totalB * spb * sr);
 
-      if (isFree && s.groove === "click" && immediateFromStrumFrame !== undefined) {
+      const unquantizedFree = isDynamic && immediateFromStrumFrame !== undefined && !triggeredBySwitch && s.groove === "off";
+      if (unquantizedFree) {
         setGrooveMuted(true);
       } else {
         setGrooveMuted(false);
       }
 
       engine.setCountOutBoundary(null);
-      setCountOut(null);
+      setPendingCut(null);
       const preFrames = Math.round(0.25 * sr);
 
-      if (immediateFromStrumFrame !== undefined && !forceCountIn) {
+      if (immediateFromStrumFrame !== undefined && !triggeredBySwitch) {
         const anchorTimeS = immediateFromStrumFrame / sr;
         engine.beginCaptureRetention(Math.max(0, immediateFromStrumFrame - preFrames));
         engine.startTransport({
@@ -727,27 +766,30 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         });
         jobRef.current = {
           kind: "first",
-          free: isFree,
+          dynamic: isDynamic,
+          unquantizedFree,
           startFrame: immediateFromStrumFrame,
-          endFrame: isFree ? null : immediateFromStrumFrame + loopSamples,
+          endFrame: isDynamic ? null : immediateFromStrumFrame + loopSamples,
           loopSamples,
+          baseLoopSamples: loopSamples,
           totalBeats: totalB,
           bpm: s.bpm,
-          bars,
+          bars: nominalBars,
           layerIndex: 0,
+          reanchorOnFinish: isDynamic,
         };
         setPhase("recording");
         setStatusNote(
-          isFree
-            ? "Recording from your strum — flip switch to count out, or press Space on Beat 1."
-            : `Recording ${bars} ${bars === 1 ? "bar" : "bars"} from your strum — auto-closes on Beat 1.`,
+          isDynamic
+            ? "Recording from your strum — flip switch (or Space) after your last bar to loop in-phase."
+            : `Recording ${nominalBars} ${nominalBars === 1 ? "bar" : "bars"} from your strum — auto-closes on Beat 1.`,
         );
         startRecordingPoll();
         return;
       }
 
-      // Always count in 1 full bar when triggered by switch (or in fixed-bar count-in mode).
-      const countInBeats = !isFree || forceCountIn ? s.beatsPerBar : 0;
+      // Always give a clean 1-bar count-in so picking hand returns to the strings on Beat 1!
+      const countInBeats = s.beatsPerBar;
       const { cycleStartFrame } = engine.startTransport({
         bpm: s.bpm,
         beatsPerBar: s.beatsPerBar,
@@ -759,138 +801,122 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       engine.beginCaptureRetention(Math.max(0, cycleStartFrame - preFrames));
       jobRef.current = {
         kind: "first",
-        free: isFree,
+        dynamic: isDynamic,
+        unquantizedFree: false,
         startFrame: cycleStartFrame,
-        endFrame: isFree ? null : cycleStartFrame + loopSamples,
+        endFrame: isDynamic ? null : cycleStartFrame + loopSamples,
         loopSamples,
+        baseLoopSamples: loopSamples,
         totalBeats: totalB,
         bpm: s.bpm,
-        bars,
+        bars: nominalBars,
         layerIndex: 0,
+        reanchorOnFinish: isDynamic,
       };
-      setPhase(countInBeats > 0 ? "count-in" : "recording");
+      setPhase("count-in");
       setStatusNote(
-        countInBeats > 0
-          ? `Count-in (${s.beatsPerBar} beats) — come in on Beat 1.`
-          : "Recording freely — flip switch to count out, or press Space on Beat 1.",
+        isDynamic
+          ? `Count-in (${s.beatsPerBar} beats) — play as many bars as you want, then flip switch to loop.`
+          : `Count-in (${s.beatsPerBar} beats) — recording ${nominalBars} ${nominalBars === 1 ? "bar" : "bars"}.`,
       );
       startRecordingPoll();
     },
     [prepareForRecording, startRecordingPoll],
   );
 
-  /** Arm a beat-quantized Count-Out (or instant Cut-to-Last-Full-Bar) during recording or playback. */
-  const armCountOut = useCallback(() => {
+  /**
+   * End an active Layer 1 recording or dynamic multi-cycle overdub cleanly on a full bar / cycle boundary.
+   * Snaps forward if flipped within ~1/2 beat of finishing a bar; otherwise cuts back to the most recent
+   * completed full bar (or loop cycle multiple) and immediately loops playback in-phase!
+   */
+  const endTakeAtBar = useCallback(() => {
     const engine = engineRef.current;
-    if (!engine) return;
+    const job = jobRef.current;
+    if (!engine || !job) return;
     const p = phaseRef.current;
     const s = settingsRef.current;
 
-    if (p === "recording" && jobRef.current) {
-      const job = jobRef.current;
-      const sr = engine.sampleRate;
-      const spb = 60 / job.bpm;
-
-      if (s.countOutBars === "last-bar") {
-        // Cut cleanly at the most recent completed full bar and start looping immediately in-phase!
-        const nowFrame = engine.currentFrame;
-        const elapsedBeats = Math.max(0, (nowFrame - job.startFrame) / (spb * sr));
-        const completedBars = clampLoopBars(Math.max(1, Math.floor(elapsedBeats / s.beatsPerBar)));
-        const totalB = completedBars * s.beatsPerBar;
-        const newLoopSamples = Math.round(totalB * spb * sr);
-        const newEndFrame = job.startFrame + newLoopSamples;
-
-        job.free = false;
-        job.bars = completedBars;
-        job.totalBeats = totalB;
-        job.loopSamples = newLoopSamples;
-        job.endFrame = newEndFrame;
-        job.reanchorOnFinish = true;
-
-        const latencyMs = Math.max(0, engine.estimatedRoundTripMs() + s.offsetTrimMs);
-        const latencyFrames = Math.round((latencyMs / 1000) * sr);
-        if (nowFrame >= newEndFrame + latencyFrames + 256) {
-          // Full completed bar(s) are already in the capture buffer — cut & start looping RIGHT NOW in-phase!
-          const done = job;
-          jobRef.current = null;
-          clearPoll();
-          finalizeFixedJob(done);
-          return;
-        }
-        // Only a few ms of hardware latency (or the rest of Bar 1) remain — finish on exact Beat 1!
-        const endTimeS = newEndFrame / sr;
-        engine.setCountOutBoundary(endTimeS);
-        setCountOut({
-          endTimeS,
-          endFrame: newEndFrame,
-          targetBars: completedBars,
-          action: "close",
-        });
-        setStatusNote(`Cutting at bar ${completedBars} — looping on Beat 1…`);
+    if (p === "recording") {
+      if (job.unquantizedFree) {
+        clearPoll();
+        jobRef.current = null;
+        finalizeUnquantizedFreeLoop(job);
         return;
       }
-
-      const target = engine.computeCountOutTarget(s.countOutBars);
-      const totalB = target.totalBars * s.beatsPerBar;
+      const sr = engine.sampleRate;
+      const spb = 60 / job.bpm;
+      const nowFrame = engine.currentFrame;
+      const elapsedBeats = Math.max(0, (nowFrame - job.startFrame) / (spb * sr));
+      const targetBars = resolveDynamicBarCut(elapsedBeats, s.beatsPerBar);
+      const totalB = targetBars * s.beatsPerBar;
       const newLoopSamples = Math.round(totalB * spb * sr);
+      const newEndFrame = job.startFrame + newLoopSamples;
 
-      job.free = false;
-      job.bars = target.totalBars;
+      job.dynamic = false;
+      job.bars = targetBars;
       job.totalBeats = totalB;
       job.loopSamples = newLoopSamples;
-      job.endFrame = job.startFrame + newLoopSamples;
+      job.endFrame = newEndFrame;
       job.reanchorOnFinish = true;
 
-      const endTimeS = job.endFrame / sr;
+      const latencyMs = Math.max(0, engine.estimatedRoundTripMs() + s.offsetTrimMs);
+      const latencyFrames = Math.round((latencyMs / 1000) * sr);
+      if (nowFrame >= newEndFrame + latencyFrames + 256) {
+        // Completed full bar(s) are already in the capture buffer — cut & start looping RIGHT NOW in-phase!
+        const done = job;
+        jobRef.current = null;
+        clearPoll();
+        finalizeJob(done);
+        return;
+      }
+      // Snapped slightly forward (within ~1/2 beat, or still in Bar 1, or waiting <latencyMs) -> finish on Beat 1!
+      const endTimeS = newEndFrame / sr;
       engine.setCountOutBoundary(endTimeS);
-      setCountOut({
-        endTimeS,
-        endFrame: job.endFrame,
-        targetBars: target.totalBars,
-        action: "close",
-      });
-      setStatusNote(
-        s.countOutBars === 0
-          ? `Counting out — closing cleanly at bar ${target.totalBars} on Beat 1.`
-          : `Counting out (+${s.countOutBars} ${s.countOutBars === 1 ? "bar" : "bars"}) — closing at bar ${target.totalBars} on Beat 1.`,
-      );
+      setPendingCut({ endTimeS, endFrame: newEndFrame, targetBars });
+      setStatusNote(`Finishing bar ${targetBars} — looping seamlessly on Beat 1…`);
       return;
     }
 
-    if (p === "playing") {
-      const stopExtra = s.countOutBars === "last-bar" ? 0 : s.countOutBars;
-      const target = engine.computeCountOutTarget(stopExtra);
-      engine.setCountOutBoundary(target.timeS);
-      setCountOut({
-        endTimeS: target.timeS,
-        endFrame: target.frame,
-        targetBars: target.totalBars,
-        action: "stop",
-      });
+    if (p === "overdubbing") {
+      const sr = engine.sampleRate;
+      const spb = 60 / job.bpm;
+      const nowFrame = engine.currentFrame;
+      const baseBars = Math.max(1, s.activeBars);
+      const baseBeats = baseBars * s.beatsPerBar;
+      const maxCycles = Math.max(1, Math.floor(MAX_LOOP_BARS / baseBars));
+      const elapsedBeats = Math.max(0, (nowFrame - job.startFrame) / (spb * sr));
+      const cycles = resolveDynamicCycleCut(elapsedBeats, baseBeats, maxCycles);
+      const targetBars = baseBars * cycles;
+      const totalB = targetBars * s.beatsPerBar;
+      const newLoopSamples = job.baseLoopSamples * cycles;
+      const newEndFrame = job.startFrame + newLoopSamples;
+
+      job.dynamic = false;
+      job.bars = targetBars;
+      job.totalBeats = totalB;
+      job.loopSamples = newLoopSamples;
+      job.endFrame = newEndFrame;
+      job.expandCycles = cycles;
+
+      const latencyMs = Math.max(0, engine.estimatedRoundTripMs() + s.offsetTrimMs);
+      const latencyFrames = Math.round((latencyMs / 1000) * sr);
+      if (nowFrame >= newEndFrame + latencyFrames + 256) {
+        const done = job;
+        jobRef.current = null;
+        clearPoll();
+        finalizeJob(done);
+        return;
+      }
+      const endTimeS = newEndFrame / sr;
+      engine.setCountOutBoundary(endTimeS);
+      setPendingCut({ endTimeS, endFrame: newEndFrame, targetBars });
       setStatusNote(
-        stopExtra === 0
-          ? "Counting out — stopping cleanly on the next Beat 1."
-          : `Counting out (+${stopExtra} ${stopExtra === 1 ? "bar" : "bars"}) — stopping cleanly on Beat 1.`,
+        cycles > 1
+          ? `Finishing ${cycles}× overdub (${targetBars} bars) on Beat 1…`
+          : `Finishing overdub (${targetBars} bars) on Beat 1…`,
       );
-      clearStopPoll();
-      stopPollTimer.current = window.setInterval(() => {
-        const cur = engineRef.current;
-        const co = countOutRef.current;
-        if (!cur || !co || co.action !== "stop" || phaseRef.current !== "playing") {
-          clearStopPoll();
-          return;
-        }
-        if (cur.currentFrame >= co.endFrame - 128) {
-          clearStopPoll();
-          cur.stopTransport();
-          setCountOut(null);
-          setBeat(IDLE_BEAT);
-          setPhase("stopped");
-          setStatusNote("Counted out & stopped on Beat 1. Flip switch or press Space to resume.");
-        }
-      }, 16);
     }
-  }, [clearPoll, clearStopPoll, finalizeFixedJob]);
+  }, [clearPoll, finalizeJob, finalizeUnquantizedFreeLoop]);
 
   // Listen for first strum when in "armed-strum" phase!
   useEffect(() => {
@@ -909,50 +935,64 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         triggered = true;
         engine.setInputRmsListener(null);
         const strumStartFrame = Math.max(0, endFrame - Math.round(engine.sampleRate * 0.02));
-        void beginFirstLayer(strumStartFrame);
+        void beginFirstLayer(strumStartFrame, false);
       }
     });
     return () => engine.setInputRmsListener(null);
   }, [phase, beginFirstLayer]);
 
   /** Arm an overdub to begin seamlessly on the upcoming Beat 1! */
-  const armOverdub = useCallback(async () => {
-    const ok = await prepareForRecording();
-    if (!ok) return;
-    const engine = engineRef.current;
-    if (!engine) return;
+  const armOverdub = useCallback(
+    async (triggeredBySwitch = false) => {
+      const ok = await prepareForRecording();
+      if (!ok) return;
+      const engine = engineRef.current;
+      if (!engine) return;
 
-    const first = internalLayers.current[0];
-    if (!first) return;
-    const loopSamples = first.rawBuffer.length;
-    const { frame: startFrame } = engine.nextCycleBoundary();
-    const totalB = settingsRef.current.activeBars * settingsRef.current.beatsPerBar;
-    const sr = engine.sampleRate;
-    engine.beginCaptureRetention(Math.max(0, startFrame - Math.round(0.25 * sr)));
+      const first = internalLayers.current[0];
+      if (!first) return;
+      const baseLoopSamples = first.rawBuffer.length;
+      const { frame: startFrame } = engine.nextCycleBoundary();
+      const s = settingsRef.current;
+      const totalB = s.activeBars * s.beatsPerBar;
+      const sr = engine.sampleRate;
+      engine.beginCaptureRetention(Math.max(0, startFrame - Math.round(0.25 * sr)));
 
-    jobRef.current = {
-      kind: "overdub",
-      free: false,
-      startFrame,
-      endFrame: startFrame + loopSamples,
-      loopSamples,
-      totalBeats: totalB,
-      bpm: settingsRef.current.bpm,
-      bars: settingsRef.current.activeBars,
-      layerIndex: internalLayers.current.length,
-    };
-    setPhase("armed-overdub");
-    setStatusNote("Overdub armed — come in on the next Beat 1.");
-    startRecordingPoll();
-  }, [prepareForRecording, startRecordingPoll]);
+      // Dynamic overdub stays open across 1×, 2×, 3×… multiples of the loop until you flip/Space to end!
+      const isDynamic = triggeredBySwitch || s.barChoice === "free";
+
+      jobRef.current = {
+        kind: "overdub",
+        dynamic: isDynamic,
+        unquantizedFree: false,
+        startFrame,
+        endFrame: isDynamic ? null : startFrame + baseLoopSamples,
+        loopSamples: baseLoopSamples,
+        baseLoopSamples,
+        totalBeats: totalB,
+        bpm: s.bpm,
+        bars: s.activeBars,
+        layerIndex: internalLayers.current.length,
+        expandCycles: 1,
+      };
+      setPendingCut(null);
+      setPhase("armed-overdub");
+      setStatusNote(
+        isDynamic
+          ? "Overdub armed — come in on Beat 1 (play 1× or more cycles, flip switch to lock in · 2× flip stops)."
+          : "Overdub armed — come in on the next Beat 1.",
+      );
+      startRecordingPoll();
+    },
+    [prepareForRecording, startRecordingPoll],
+  );
 
   const cancelPendingRecord = useCallback(() => {
     clearPoll();
-    clearStopPoll();
     jobRef.current = null;
     engineRef.current?.endCaptureRetention();
     engineRef.current?.setCountOutBoundary(null);
-    setCountOut(null);
+    setPendingCut(null);
     if (internalLayers.current.length === 0) {
       engineRef.current?.stopTransport();
       setBeat(IDLE_BEAT);
@@ -962,7 +1002,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       setPhase("playing");
       setStatusNote("Overdub cancelled.");
     }
-  }, [clearPoll, clearStopPoll]);
+  }, [clearPoll]);
 
   /** Smart one-button pedal (Spacebar / center ring / guitar pad). */
   const pedalPress = useCallback(() => {
@@ -976,7 +1016,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
           setStatusNote("Armed — play your first chord or note whenever you're ready.");
         });
       } else {
-        void beginFirstLayer();
+        void beginFirstLayer(undefined, false);
       }
       return;
     }
@@ -986,28 +1026,24 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     }
     if (p === "recording") {
       const job = jobRef.current;
-      if (job?.free) {
-        clearPoll();
-        jobRef.current = null;
-        finalizeFreeFirstLoop(job);
+      if (job?.dynamic) {
+        endTakeAtBar();
       } else {
         cancelPendingRecord();
       }
       return;
     }
     if (p === "overdubbing") {
-      cancelPendingRecord();
+      const job = jobRef.current;
+      if (job?.dynamic) {
+        endTakeAtBar();
+      } else {
+        cancelPendingRecord();
+      }
       return;
     }
     if (p === "playing") {
-      if (countOutRef.current) {
-        clearStopPoll();
-        engineRef.current?.setCountOutBoundary(null);
-        setCountOut(null);
-        setStatusNote("Count-out cancelled — keeping loop rolling.");
-        return;
-      }
-      void armOverdub();
+      void armOverdub(false);
       return;
     }
     if (p === "stopped") {
@@ -1030,9 +1066,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         setStatusNote("Playing — flip switch or press Space to overdub on Beat 1.");
       });
     }
-  }, [armOverdub, beginFirstLayer, cancelPendingRecord, clearPoll, clearStopPoll, finalizeFreeFirstLoop, prepareForRecording]);
+  }, [armOverdub, beginFirstLayer, cancelPendingRecord, endTakeAtBar, prepareForRecording]);
 
-  // Wire live guitar pickup-switch impulses into hands-free count-in / count-out / overdub / stop!
+  // Wire live guitar pickup-switch impulses into hands-free count-in / dynamic last-bar cut / overdub / double-flip stop!
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -1043,16 +1079,18 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       const p = phaseRef.current;
       if (p === "calibrating") return;
 
-      // Double-flip while playing (first flip armed overdub <750 ms ago) -> count out & stop!
+      // Quick double-flip while playing (first flip armed overdub <750 ms ago) -> stop playback immediately!
       if (p === "armed-overdub" && now - lastPlayFlipAt.current <= DOUBLE_FLIP_WINDOW_MS) {
         lastSwitchActionAt.current = now;
         lastPlayFlipAt.current = 0;
         clearPoll();
         jobRef.current = null;
         engine.endCaptureRetention();
-        setPhase("playing");
-        phaseRef.current = "playing";
-        armCountOut();
+        engine.stopTransport();
+        setPendingCut(null);
+        setBeat(IDLE_BEAT);
+        setPhase("stopped");
+        setStatusNote("Stopped playback. Flip switch or press Space to resume from Beat 1.");
         return;
       }
 
@@ -1060,7 +1098,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       lastSwitchActionAt.current = now;
 
       if (p === "empty" || p === "armed-strum") {
-        // Flip switch -> always start a clean 1-bar count-in so picking hand returns to strings!
+        // Flip switch -> 1-bar count-in, then open-ended recording until end flip!
         void beginFirstLayer(undefined, true);
         return;
       }
@@ -1069,30 +1107,28 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         return;
       }
       if (p === "recording") {
-        if (!countOutRef.current) {
-          armCountOut();
+        if (!pendingCutRef.current) {
+          endTakeAtBar();
         } else {
           cancelPendingRecord();
         }
         return;
       }
       if (p === "playing") {
-        if (countOutRef.current) {
-          // Second flip while counting out to stop -> stop immediately.
-          clearStopPoll();
-          engine.stopTransport();
-          setCountOut(null);
-          setBeat(IDLE_BEAT);
-          setPhase("stopped");
-          setStatusNote("Stopped. Flip switch to resume.");
-          return;
-        }
         lastPlayFlipAt.current = now;
-        void armOverdub();
+        void armOverdub(true);
         return;
       }
-      if (p === "armed-overdub" || p === "overdubbing") {
+      if (p === "armed-overdub") {
         cancelPendingRecord();
+        return;
+      }
+      if (p === "overdubbing") {
+        if (!pendingCutRef.current) {
+          endTakeAtBar();
+        } else {
+          cancelPendingRecord();
+        }
         return;
       }
       if (p === "stopped") {
@@ -1100,7 +1136,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       }
     });
     return () => engine.setSwitchFlipListener(null);
-  }, [armCountOut, armOverdub, beginFirstLayer, cancelPendingRecord, clearPoll, clearStopPoll, pedalPress]);
+  }, [armOverdub, beginFirstLayer, cancelPendingRecord, clearPoll, endTakeAtBar, pedalPress]);
 
   const togglePlayStop = useCallback(() => {
     const engine = engineRef.current;
@@ -1112,16 +1148,15 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       return;
     }
     if (p === "playing") {
-      clearStopPoll();
       engine.stopTransport();
-      setCountOut(null);
+      setPendingCut(null);
       setBeat(IDLE_BEAT);
       setPhase("stopped");
       setStatusNote("Paused — flip switch or press Play to restart from Beat 1.");
     } else if (p === "stopped") {
       pedalPress();
     }
-  }, [cancelPendingRecord, clearStopPoll, pedalPress]);
+  }, [cancelPendingRecord, pedalPress]);
 
   /** Seamlessly double the loop bar length (repeating existing layers ×2) so you can record longer melodies over short riffs! */
   const doubleLoopLength = useCallback(() => {
@@ -1173,11 +1208,10 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
 
     if (internalLayers.current.length === 0) {
       clearPoll();
-      clearStopPoll();
       clearTailTimers();
       jobRef.current = null;
       engine.stopTransport();
-      setCountOut(null);
+      setPendingCut(null);
       setBlocks([]);
       setArrangementModeState(false);
       setSoloBlockId(null);
@@ -1187,26 +1221,25 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     } else {
       setStatusNote(`Removed ${last.name}.`);
     }
-  }, [clearPoll, clearStopPoll, clearTailTimers, soloId, syncPublicLayers]);
+  }, [clearPoll, clearTailTimers, soloId, syncPublicLayers]);
 
   const clearAll = useCallback(() => {
     clearPoll();
-    clearStopPoll();
     clearTailTimers();
     jobRef.current = null;
     internalLayers.current = [];
     engineRef.current?.stopTransport();
     engineRef.current?.clearLayers();
     setSoloId(null);
-    setCountOut(null);
+    setPendingCut(null);
     setBlocks([]);
     setArrangementModeState(false);
     setSoloBlockId(null);
     setBeat(IDLE_BEAT);
     syncPublicLayers();
     setPhase("empty");
-    setStatusNote("Loop cleared. Set bars & groove, then flip switch or hit Record.");
-  }, [clearPoll, clearStopPoll, clearTailTimers, syncPublicLayers]);
+    setStatusNote("Loop cleared. Flip your pickup switch or hit Record to start.");
+  }, [clearPoll, clearTailTimers, syncPublicLayers]);
 
   const updateLayer = useCallback(
     (id: string, patch: LooperLayerPatch) => {
@@ -1313,7 +1346,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       syncPublicLayers();
       if (internalLayers.current.length === 0) {
         engineRef.current?.stopTransport();
-        setCountOut(null);
+        setPendingCut(null);
         setBlocks([]);
         setArrangementModeState(false);
         setSoloBlockId(null);
@@ -1559,11 +1592,6 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     saveSwitchSensitivity(next);
   }, []);
 
-  const setCountOutBars = useCallback((next: CountOutBars) => {
-    setCountOutBarsState(next);
-    saveCountOutBars(next);
-  }, []);
-
   const getPhase = useCallback(() => engineRef.current?.getTransportPhase() ?? {
     playing: false,
     countingIn: false,
@@ -1578,6 +1606,24 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     arrangementBlockIndex: -1,
     arrangementRepeatIndex: 0,
     arrangementTotalCycles: 0,
+  }, []);
+
+  /** Live bar/beat/cycle counter for an active recording or multi-cycle overdub pass. */
+  const getTakeProgress = useCallback((): TakeProgress | null => {
+    const engine = engineRef.current;
+    const job = jobRef.current;
+    if (!engine || !job) return null;
+    const p = phaseRef.current;
+    if (p !== "recording" && p !== "overdubbing") return null;
+    const sr = engine.sampleRate;
+    const spb = 60 / job.bpm;
+    const elapsedBeats = Math.max(0, (engine.currentFrame - job.startFrame) / (spb * sr));
+    const bpb = settingsRef.current.beatsPerBar;
+    const bar = Math.floor(elapsedBeats / bpb) + 1;
+    const beatInBar = Math.floor(elapsedBeats % bpb) + 1;
+    const baseBars = Math.max(1, settingsRef.current.activeBars);
+    const cycle = job.kind === "overdub" ? Math.floor((bar - 1) / baseBars) + 1 : 1;
+    return { bar, beat: beatInBar, cycle, dynamic: job.dynamic };
   }, []);
 
   const getInputLevel = useCallback(() => engineRef.current?.getLiveInputLevel() ?? input.level.current, [input]);
@@ -1611,9 +1657,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     latencyCalibrated,
     switchTrigger,
     switchSensitivity,
-    countOutBars,
     switchFlashSerial,
-    countOut,
+    pendingCut,
     layers,
     soloId,
     arrangementMode,
@@ -1625,6 +1670,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     beat,
     calibration,
     getPhase,
+    getTakeProgress,
     getInputLevel,
     setBpm,
     setBeatsPerBar,
@@ -1639,8 +1685,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     toggleMonitor,
     toggleSwitchTrigger,
     setSwitchSensitivity,
-    setCountOutBars,
-    armCountOut,
+    endTakeAtBar,
     pedalPress,
     togglePlayStop,
     undoLayer,

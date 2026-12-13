@@ -32,12 +32,12 @@ import {
   clampLoopBars,
   defaultLayerFx,
   defaultLayerMix,
-  loadCountOutBars,
   loadDefaultTighten,
   loadLooperOffsetTrim,
   loadSwitchSensitivity,
   loadSwitchTriggerEnabled,
-  saveCountOutBars,
+  resolveDynamicBarCut,
+  resolveDynamicCycleCut,
   saveDefaultTighten,
   saveLooperOffsetTrim,
   saveSwitchSensitivity,
@@ -263,23 +263,20 @@ describe("looper DSP alignment & audio conditioning", () => {
     expect(host.textContent).toContain("Record loop");
     expect(host.textContent).toContain("Auto-Align");
 
-    // Switch to Free bars, then set custom 6-bar length via custom bar stepper
-    const freeBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Free");
-    expect(freeBtn).toBeDefined();
-    await act(async () => { freeBtn!.click(); });
-    expect(freeBtn!.getAttribute("aria-pressed")).toBe("true");
+    // Defaults to Dynamic (open-ended switch recording), then allows picking any custom bar count
+    const dynamicBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Dynamic");
+    expect(dynamicBtn).toBeDefined();
+    expect(dynamicBtn!.getAttribute("aria-pressed")).toBe("true");
 
     const moreBarsBtn = host.querySelector<HTMLButtonElement>('button[aria-label="More bars"]');
     expect(moreBarsBtn).not.toBeNull();
     await act(async () => { moreBarsBtn!.click(); });
     expect(host.querySelector<HTMLInputElement>('input[aria-label="Custom loop bars"]')?.value).toBe("5");
 
-    // Verify pickup switch trigger toggle & Last bar default mode
+    // Verify pickup switch trigger toggle is on by default
     const switchBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Switch");
     expect(switchBtn).toBeDefined();
     expect(switchBtn!.getAttribute("aria-pressed")).toBe("true");
-    const lastBarBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Last bar");
-    expect(lastBarBtn?.getAttribute("aria-pressed")).toBe("true");
 
     // Open Sync calibration panel and close with Escape (should close panel first, not room)
     const syncBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Sync ·"));
@@ -406,8 +403,17 @@ describe("looper DSP alignment & audio conditioning", () => {
     saveSwitchSensitivity("strict");
     expect(loadSwitchSensitivity()).toBe("strict");
 
-    expect(loadCountOutBars()).toBe("last-bar");
-    saveCountOutBars(4);
-    expect(loadCountOutBars()).toBe(4);
+    // Dynamic bar cut: snaps within 0.5 beat of upcoming bar, otherwise cuts back to most recent full bar
+    expect(resolveDynamicBarCut(16.25, 4)).toBe(4); // flipped just past bar 4 -> 4 bars
+    expect(resolveDynamicBarCut(25.5, 4)).toBe(6);  // flipped inside bar 7 -> 6 bars
+    expect(resolveDynamicBarCut(15.7, 4)).toBe(4);  // flipped 0.3 beat early -> snaps to 4 bars
+    expect(resolveDynamicBarCut(14.5, 4)).toBe(3);  // flipped 1.5 beats early -> 3 bars
+    expect(resolveDynamicBarCut(2.1, 4)).toBe(1);   // inside bar 1 -> min 1 bar
+
+    // Dynamic multi-cycle overdub cut (1×, 2×, 3×… multiples of base loop)
+    expect(resolveDynamicCycleCut(16.4, 16, 8)).toBe(1);
+    expect(resolveDynamicCycleCut(32.3, 16, 8)).toBe(2);
+    expect(resolveDynamicCycleCut(31.65, 16, 8)).toBe(2); // 0.35 beat before end of cycle 2 -> snaps to 2×
+    expect(resolveDynamicCycleCut(50.0, 16, 2)).toBe(2);  // respects maxCycles cap
   });
 });

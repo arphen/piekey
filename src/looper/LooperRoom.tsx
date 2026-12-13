@@ -13,7 +13,6 @@ import { totalArrangementBars, totalArrangementCycles, type ArrangementBlock } f
 import {
   BAR_CHOICES,
   clampLoopBars,
-  COUNT_OUT_OPTIONS,
   DELAY_DIVISIONS,
   FX_PRESETS,
   GROOVE_STYLES,
@@ -688,27 +687,26 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
         setLiveBlockPos({ block: p.arrangementBlockIndex, repeat: p.arrangementRepeatIndex });
       }
       if (dialReadoutRef.current) {
+        const take = looper.getTakeProgress();
         if (looper.phase === "count-in" || p.countingIn) {
           dialReadoutRef.current.textContent = `${p.countInBeat + 1}`;
-        } else if (looper.countOut && p.playing) {
-          const spb = 60 / Math.max(30, looper.bpm);
-          const remBeats = Math.max(1, Math.ceil((looper.countOut.endTimeS - p.heardTimeS) / spb));
-          dialReadoutRef.current.textContent = `Out · ${remBeats}`;
+        } else if (looper.pendingCut) {
+          dialReadoutRef.current.textContent = `Bar ${looper.pendingCut.targetBars}…`;
+        } else if (take && looper.phase === "recording") {
+          dialReadoutRef.current.textContent = `Bar ${take.bar} · ${take.beat}`;
+        } else if (take && looper.phase === "overdubbing") {
+          dialReadoutRef.current.textContent =
+            take.cycle > 1 ? `×${take.cycle} · Bar ${take.bar} · ${take.beat}` : `Bar ${take.bar} · ${take.beat}`;
         } else if (looper.phase === "armed-overdub" && p.playing) {
           const rem = Math.max(1, looper.totalBeats - p.beatInLoop);
           dialReadoutRef.current.textContent = `in ${rem}`;
         } else if (p.playing) {
-          if (looper.phase === "recording" && looper.barChoice === "free") {
-            const absBar = p.cycle * looper.activeBars + p.barIndex + 1;
-            dialReadoutRef.current.textContent = `Bar ${absBar} · ${p.beatInBar + 1}`;
-          } else {
-            const blk = looper.arrangementMode && p.arrangementBlockIndex >= 0
-              ? looper.blocks[p.arrangementBlockIndex]
-              : null;
-            dialReadoutRef.current.textContent = blk
-              ? `${blk.name} · ${p.barIndex + 1}.${p.beatInBar + 1}`
-              : `Bar ${p.barIndex + 1} · ${p.beatInBar + 1}`;
-          }
+          const blk = looper.arrangementMode && p.arrangementBlockIndex >= 0
+            ? looper.blocks[p.arrangementBlockIndex]
+            : null;
+          dialReadoutRef.current.textContent = blk
+            ? `${blk.name} · ${p.barIndex + 1}.${p.beatInBar + 1}`
+            : `Bar ${p.barIndex + 1} · ${p.beatInBar + 1}`;
         } else if (looper.phase === "armed-strum") {
           dialReadoutRef.current.textContent = "Play…";
         } else if (looper.phase === "calibrating" && looper.calibration) {
@@ -717,7 +715,7 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
           dialReadoutRef.current.textContent = `${looper.activeBars} ${looper.activeBars === 1 ? "bar" : "bars"}`;
         } else {
           dialReadoutRef.current.textContent =
-            looper.barChoice === "free" ? "Free" : `${looper.barChoice} ${looper.barChoice === 1 ? "bar" : "bars"}`;
+            looper.barChoice === "free" ? "Dynamic" : `${looper.barChoice} ${looper.barChoice === 1 ? "bar" : "bars"}`;
         }
       }
       if (strumRingRef.current) {
@@ -762,7 +760,7 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
         keyState.current.looper.togglePlayStop();
       } else if (event.key === "o" || event.key === "O") {
         event.preventDefault();
-        keyState.current.looper.armCountOut();
+        keyState.current.looper.endTakeAtBar();
       } else if (event.key === "u" || event.key === "U") {
         event.preventDefault();
         keyState.current.looper.undoLayer();
@@ -828,8 +826,8 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
   };
 
   const primaryLabel = (() => {
-    if (looper.countOut) {
-      return looper.countOut.action === "close" ? "Counting out…" : "Stopping on Beat 1…";
+    if (looper.pendingCut) {
+      return `Locking bar ${looper.pendingCut.targetBars}…`;
     }
     switch (looper.phase) {
       case "empty":
@@ -839,13 +837,13 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
       case "count-in":
         return "Counting in…";
       case "recording":
-        return looper.barChoice === "free" ? "Close & align loop" : "Recording…";
+        return looper.barChoice === "free" ? "Cut & loop" : "Recording…";
       case "playing":
         return "Overdub next Beat 1";
       case "armed-overdub":
         return "Cancel overdub";
       case "overdubbing":
-        return "Overdubbing…";
+        return "Lock overdub";
       case "stopped":
         return "Play loop";
       case "calibrating":
@@ -854,17 +852,15 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
   })();
 
   const dialSubLabel = (() => {
-    if (looper.countOut) {
-      return looper.countOut.action === "close"
-        ? `Closes cleanly at bar ${looper.countOut.targetBars}`
-        : "Stops on Beat 1 · Space cancels";
+    if (looper.pendingCut) {
+      return `Looping seamlessly on Beat 1`;
     }
     switch (looper.phase) {
       case "empty":
         return looper.switchTrigger
           ? "Flip pickup switch or Space"
           : looper.barChoice === "free"
-            ? "Space · play freely"
+            ? `${looper.bpm} bpm · Dynamic`
             : `${looper.bpm} bpm · Space`;
       case "armed-strum":
         return "Play chord or flip switch";
@@ -872,18 +868,16 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
         return "Come in on Beat 1";
       case "recording":
         return looper.switchTrigger
-          ? looper.countOutBars === "last-bar"
-            ? "Flip after last bar to loop"
-            : "Flip switch to count out"
+          ? "Flip after last bar to loop"
           : looper.barChoice === "free"
-            ? "Space on Beat 1"
+            ? "Space after last bar"
             : "Auto-closes on Beat 1";
       case "playing":
         return looper.switchTrigger ? "Flip = overdub · 2× flip = stop" : "Space to overdub";
       case "armed-overdub":
         return "Next Beat 1 · 2× flip = stop";
       case "overdubbing":
-        return "Auto-closes on Beat 1";
+        return looper.switchTrigger ? "Flip after last cycle to lock" : "Space after last cycle";
       case "stopped":
         return `${looper.bpm} bpm · Paused`;
       case "calibrating":
@@ -936,7 +930,7 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
     <main
       ref={roomRef}
       tabIndex={-1}
-      className={`ss guitar-tools instrument-room looper-room is-looper phase-${looper.phase} ${looper.countOut ? "is-count-out" : ""}`}
+      className={`ss guitar-tools instrument-room looper-room is-looper phase-${looper.phase} ${looper.pendingCut ? "is-count-out" : ""}`}
       role="dialog"
       aria-modal="true"
       aria-label="Guitar looper"
@@ -964,7 +958,7 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
                 aria-pressed={looper.barChoice === choice}
                 onClick={() => looper.setBarChoice(choice)}
               >
-                {choice === "free" ? "Free" : choice}
+                {choice === "free" ? "Dynamic" : choice}
               </button>
             ))}
             <span className="lp-bar-stepper" aria-label="Custom bar count">
@@ -1049,25 +1043,12 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
               type="button"
               className={`lp-pill lp-switch-pill ${looper.switchTrigger ? "is-on" : ""} ${switchLedLit ? "is-flash" : ""}`}
               aria-pressed={looper.switchTrigger}
-              title="Use your guitar's Treble/Rhythm pickup switch to count in, count out, overdub, and double-flip stop (clicks are auto-erased)"
+              title="Flip Treble/Rhythm to count in, flip after your last bar to cut & loop in-phase, flip while playing to overdub (1× or more cycles), double-flip to stop"
               onClick={looper.toggleSwitchTrigger}
             >
               <span className={`lp-switch-led ${switchLedLit ? "is-lit" : ""}`} aria-hidden="true" />
               <span>Switch</span>
             </button>
-            <span className="lp-group-label" style={{ marginLeft: 4 }}>Out</span>
-            {COUNT_OUT_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                className={`lp-pill ${looper.countOutBars === opt.value ? "is-on" : ""}`}
-                aria-pressed={looper.countOutBars === opt.value}
-                title={opt.hint}
-                onClick={() => looper.setCountOutBars(opt.value)}
-              >
-                {opt.label}
-              </button>
-            ))}
           </div>
 
           <span className="gt-rail-sep" aria-hidden="true" />
@@ -1273,7 +1254,7 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
               <div className="lp-dial-center">
                 <span className="lp-dial-kicker">{primaryLabel}</span>
                 <div ref={dialReadoutRef} className="lp-dial-readout">
-                  {looper.barChoice === "free" ? "Free" : `${looper.barChoice} ${looper.barChoice === 1 ? "bar" : "bars"}`}
+                  {looper.barChoice === "free" ? "Dynamic" : `${looper.barChoice} ${looper.barChoice === 1 ? "bar" : "bars"}`}
                 </div>
                 <span className="lp-dial-sub">{dialSubLabel}</span>
               </div>
@@ -1286,18 +1267,14 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
                 <kbd>Space</kbd>
               </button>
 
-              {looper.phase === "recording" || looper.phase === "playing" ? (
+              {looper.phase === "recording" || looper.phase === "overdubbing" ? (
                 <button
                   type="button"
-                  className={`lp-action-btn ${looper.countOut ? "is-warn" : ""}`}
-                  title={
-                    looper.phase === "recording" && looper.countOutBars === "last-bar"
-                      ? "Cut cleanly at the most recent completed full bar and start looping immediately in-phase"
-                      : "Arm beat-quantized count-out (closes loop or stops cleanly on Beat 1)"
-                  }
-                  onClick={looper.armCountOut}
+                  className={`lp-action-btn ${looper.pendingCut ? "is-warn" : ""}`}
+                  title="Cut cleanly at the most recent full bar (or snap if within 1/2 beat of finishing) and loop immediately in-phase"
+                  onClick={looper.endTakeAtBar}
                 >
-                  <span>{looper.phase === "recording" && looper.countOutBars === "last-bar" ? "Cut last bar" : "Count out"}</span>
+                  <span>Cut last bar</span>
                   <kbd>O</kbd>
                 </button>
               ) : null}

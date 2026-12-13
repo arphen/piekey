@@ -5,14 +5,56 @@ export type GrooveStyle = "off" | "click" | "drums" | "swing";
 export type BarChoice = number | "free";
 export type StartMode = "count-in" | "on-strum";
 export type DelayDivision = "1/8" | "1/8." | "1/4";
-export type CountOutBars = "last-bar" | 0 | 1 | 2 | 4;
 
 export const MIN_LOOP_BARS = 1;
 export const MAX_LOOP_BARS = 64;
+export const DEFAULT_BAR_SNAP_BEATS = 0.5;
 
 export function clampLoopBars(bars: number): number {
   if (!Number.isFinite(bars)) return 4;
   return Math.max(MIN_LOOP_BARS, Math.min(MAX_LOOP_BARS, Math.round(bars)));
+}
+
+/**
+ * Determine how many full bars to keep when the player flips the switch to end a dynamic recording.
+ * - If flipped within `snapBeats` (~1/2 beat) BEFORE an upcoming bar line, snaps forward to finish that bar
+ *   so flipping a hair early never chops off the bar you just played.
+ * - Otherwise cuts back cleanly to the most recent completed full bar (minimum 1 bar).
+ */
+export function resolveDynamicBarCut(
+  elapsedBeats: number,
+  beatsPerBar: number,
+  snapBeats = DEFAULT_BAR_SNAP_BEATS,
+): number {
+  const bpb = Math.max(1, beatsPerBar);
+  const safeElapsed = Math.max(0, elapsedBeats);
+  const floored = Math.floor(safeElapsed / bpb);
+  if (floored < 1) return 1;
+  const beatsIntoNext = safeElapsed - floored * bpb;
+  const beatsToNext = bpb - beatsIntoNext;
+  const bars = beatsToNext <= snapBeats ? floored + 1 : floored;
+  return clampLoopBars(bars);
+}
+
+/**
+ * Determine how many full loop cycles (1×, 2×, 3×…) to keep when the player ends a dynamic overdub.
+ * Uses the same ~1/2-beat forward snap at cycle boundaries so a slightly early flip keeps the cycle you just finished.
+ */
+export function resolveDynamicCycleCut(
+  elapsedBeats: number,
+  loopBeats: number,
+  maxCycles: number,
+  snapBeats = DEFAULT_BAR_SNAP_BEATS,
+): number {
+  const lb = Math.max(1, loopBeats);
+  const cap = Math.max(1, Math.floor(maxCycles));
+  const safeElapsed = Math.max(0, elapsedBeats);
+  const floored = Math.floor(safeElapsed / lb);
+  if (floored < 1) return 1;
+  const beatsIntoNext = safeElapsed - floored * lb;
+  const beatsToNext = lb - beatsIntoNext;
+  const cycles = beatsToNext <= snapBeats ? floored + 1 : floored;
+  return Math.max(1, Math.min(cap, cycles));
 }
 
 export interface LayerFx {
@@ -48,14 +90,6 @@ export const DELAY_DIVISIONS: readonly { id: DelayDivision; label: string; beats
 export function delayDivisionBeats(div: DelayDivision): number {
   return DELAY_DIVISIONS.find((d) => d.id === div)?.beats ?? 0.75;
 }
-
-export const COUNT_OUT_OPTIONS: readonly { value: CountOutBars; label: string; hint: string }[] = [
-  { value: "last-bar", label: "Last bar", hint: "Flip after finishing your phrase — instantly cuts to the most recent full bar and loops in-phase" },
-  { value: 0, label: "End bar", hint: "Count out to the next Beat 1 (gives a full bar if <2 beats remain)" },
-  { value: 1, label: "+1 bar", hint: "Count out 1 full bar after flipping the switch" },
-  { value: 2, label: "+2 bars", hint: "Count out 2 more bars after flipping the switch" },
-  { value: 4, label: "+4 bars", hint: "Count out 4 more bars after flipping the switch" },
-];
 
 export interface TonePreset {
   id: LayerTone;
@@ -185,7 +219,7 @@ export function defaultLayerFx(tone: LayerTone): LayerFx {
 
 export const TONE_ORDER: LayerTone[] = ["warm", "clean", "lead", "bass", "ambient"];
 
-export const BAR_CHOICES: readonly BarChoice[] = [1, 2, 4, 8, 12, 16, "free"];
+export const BAR_CHOICES: readonly BarChoice[] = ["free", 1, 2, 4, 8, 12, 16];
 export const GROOVE_STYLES: readonly { id: GrooveStyle; label: string }[] = [
   { id: "off", label: "Off" },
   { id: "click", label: "Click" },
@@ -214,7 +248,6 @@ const OFFSET_KEY = "guitar-looper-offset-ms";
 const TIGHTEN_KEY = "guitar-looper-tighten";
 const SWITCH_ENABLED_KEY = "guitar-looper-switch-trigger";
 const SWITCH_SENS_KEY = "guitar-looper-switch-sensitivity";
-const COUNT_OUT_KEY = "guitar-looper-count-out-bars";
 
 /** Device-local round-trip trim added on top of automatic Web Audio + Piekey latency estimate. */
 export function loadLooperOffsetTrim(): number {
@@ -286,28 +319,6 @@ export function loadSwitchSensitivity(): SwitchSensitivity {
 export function saveSwitchSensitivity(sens: SwitchSensitivity): void {
   try {
     localStorage.setItem(SWITCH_SENS_KEY, sens);
-  } catch {
-    // preference only
-  }
-}
-
-export function loadCountOutBars(): CountOutBars {
-  try {
-    const raw = localStorage.getItem(COUNT_OUT_KEY);
-    if (raw === "last-bar") return "last-bar";
-    if (raw === "0") return 0;
-    if (raw === "1") return 1;
-    if (raw === "2") return 2;
-    if (raw === "4") return 4;
-    return "last-bar";
-  } catch {
-    return "last-bar";
-  }
-}
-
-export function saveCountOutBars(bars: CountOutBars): void {
-  try {
-    localStorage.setItem(COUNT_OUT_KEY, String(bars));
   } catch {
     // preference only
   }
