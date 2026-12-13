@@ -1,10 +1,11 @@
 import type { SwitchSensitivity } from "./switchDetector";
 
-export type LayerTone = "warm" | "clean" | "lead" | "bass" | "ambient";
+export type LayerTone = "warm" | "clean" | "lead" | "bass" | "ambient" | "voice";
 export type GrooveStyle = "off" | "click" | "drums" | "swing";
 export type BarChoice = number | "free";
 export type StartMode = "count-in" | "on-strum";
 export type DelayDivision = "1/8" | "1/8." | "1/4";
+export type InputChannelMode = "auto" | "ch1" | "ch2";
 
 export const MIN_LOOP_BARS = 1;
 export const MAX_LOOP_BARS = 64;
@@ -59,26 +60,36 @@ export function resolveDynamicCycleCut(
 
 export interface LayerFx {
   drive: number; // 0..100 warm tube overdrive
-  chorus: number; // 0..100 modulated stereo chorus
+  chorus: number; // 0..100 modulated stereo chorus / vocal doubler
   delay: number; // 0..100 tempo-synced tape echo wet mix
   delayDiv: DelayDivision;
   reverb: number; // 0..100 studio wooden room send
-  comp: number; // 0..100 gentle dynamics glue / sustain
+  comp: number; // 0..100 gentle dynamics glue / vocal leveling
+  lofi: number; // 0..100 telephone / radio bandpass filter
 }
 
 export interface FxPreset {
   id: string;
   label: string;
   fx: LayerFx;
+  /** Optional suggested autotune strength when clicking a vocal preset (e.g. Vocal Pop). */
+  autotuneAmount?: number;
 }
 
 export const FX_PRESETS: readonly FxPreset[] = [
-  { id: "dry", label: "Dry", fx: { drive: 0, chorus: 0, delay: 0, delayDiv: "1/8.", reverb: 8, comp: 15 } },
-  { id: "studio", label: "Studio", fx: { drive: 10, chorus: 0, delay: 0, delayDiv: "1/8.", reverb: 24, comp: 30 } },
-  { id: "crunch", label: "Crunch", fx: { drive: 58, chorus: 0, delay: 14, delayDiv: "1/8", reverb: 22, comp: 45 } },
-  { id: "chorus", label: "Lush", fx: { drive: 8, chorus: 58, delay: 18, delayDiv: "1/8.", reverb: 36, comp: 25 } },
-  { id: "echo", label: "Tape Echo", fx: { drive: 16, chorus: 14, delay: 46, delayDiv: "1/8.", reverb: 34, comp: 30 } },
-  { id: "dreamy", label: "Dreamy", fx: { drive: 6, chorus: 48, delay: 42, delayDiv: "1/4", reverb: 72, comp: 35 } },
+  { id: "dry", label: "Dry", fx: { drive: 0, chorus: 0, delay: 0, delayDiv: "1/8.", reverb: 0, comp: 0, lofi: 0 } },
+  { id: "studio", label: "Studio", fx: { drive: 10, chorus: 0, delay: 0, delayDiv: "1/8.", reverb: 22, comp: 30, lofi: 0 } },
+  { id: "crunch", label: "Crunch", fx: { drive: 58, chorus: 0, delay: 14, delayDiv: "1/8", reverb: 20, comp: 45, lofi: 0 } },
+  { id: "chorus", label: "Lush", fx: { drive: 8, chorus: 56, delay: 18, delayDiv: "1/8.", reverb: 34, comp: 25, lofi: 0 } },
+  { id: "echo", label: "Tape Echo", fx: { drive: 16, chorus: 14, delay: 46, delayDiv: "1/8.", reverb: 32, comp: 30, lofi: 0 } },
+  { id: "dreamy", label: "Dreamy", fx: { drive: 6, chorus: 48, delay: 42, delayDiv: "1/4", reverb: 72, comp: 35, lofi: 0 } },
+];
+
+export const VOCAL_FX_PRESETS: readonly FxPreset[] = [
+  { id: "vocal-pop", label: "Vocal Pop", fx: { drive: 0, chorus: 12, delay: 14, delayDiv: "1/8", reverb: 26, comp: 55, lofi: 0 }, autotuneAmount: 65 },
+  { id: "vocal-double", label: "Doubler", fx: { drive: 0, chorus: 48, delay: 0, delayDiv: "1/8", reverb: 28, comp: 48, lofi: 0 } },
+  { id: "vocal-air", label: "Ethereal", fx: { drive: 0, chorus: 34, delay: 38, delayDiv: "1/4", reverb: 72, comp: 40, lofi: 0 } },
+  { id: "vocal-radio", label: "Radio", fx: { drive: 34, chorus: 0, delay: 0, delayDiv: "1/8", reverb: 16, comp: 62, lofi: 82 } },
 ];
 
 export const DELAY_DIVISIONS: readonly { id: DelayDivision; label: string; beats: number }[] = [
@@ -195,16 +206,36 @@ export const TONE_PRESETS: Record<LayerTone, TonePreset> = {
     room: 0.58,
     gainTrim: 0.88,
   },
+  voice: {
+    id: "voice",
+    label: "Studio voice",
+    shortLabel: "Voice",
+    hint: "Plosive cut, mud trim, vocal presence (3.2 kHz) and silky studio air so voice floats over guitars",
+    hpfHz: 95,
+    lowShelfHz: 220,
+    lowShelfDb: -1.8,
+    midHz: 3200,
+    midDb: 2.6,
+    midQ: 1.0,
+    highFilterType: "highshelf",
+    highHz: 8500,
+    highDb: 2.2,
+    room: 0.24,
+    gainTrim: 1.02,
+  },
 };
 
 export function defaultLayerFx(tone: LayerTone): LayerFx {
   if (tone === "ambient") {
-    return { drive: 0, chorus: 0, delay: 0, delayDiv: "1/8.", reverb: 35, comp: 0 };
+    return { drive: 0, chorus: 0, delay: 0, delayDiv: "1/8.", reverb: 35, comp: 0, lofi: 0 };
   }
-  return { drive: 0, chorus: 0, delay: 0, delayDiv: "1/8.", reverb: 0, comp: 0 };
+  if (tone === "voice") {
+    return { drive: 0, chorus: 0, delay: 0, delayDiv: "1/8", reverb: 22, comp: 45, lofi: 0 };
+  }
+  return { drive: 0, chorus: 0, delay: 0, delayDiv: "1/8.", reverb: 0, comp: 0, lofi: 0 };
 }
 
-export const TONE_ORDER: LayerTone[] = ["warm", "clean", "lead", "bass", "ambient"];
+export const TONE_ORDER: LayerTone[] = ["clean", "warm", "lead", "bass", "ambient", "voice"];
 
 export const BAR_CHOICES: readonly BarChoice[] = ["free", 1, 2, 4, 8, 12, 16];
 export const GROOVE_STYLES: readonly { id: GrooveStyle; label: string }[] = [
@@ -235,6 +266,7 @@ const OFFSET_KEY = "guitar-looper-offset-ms";
 const TIGHTEN_KEY = "guitar-looper-tighten";
 const SWITCH_ENABLED_KEY = "guitar-looper-switch-trigger";
 const SWITCH_SENS_KEY = "guitar-looper-switch-sensitivity";
+const INPUT_CHANNEL_KEY = "guitar-looper-input-channel";
 
 /** Device-local round-trip trim added on top of automatic Web Audio + Piekey latency estimate. */
 export function loadLooperOffsetTrim(): number {
@@ -306,6 +338,24 @@ export function loadSwitchSensitivity(): SwitchSensitivity {
 export function saveSwitchSensitivity(sens: SwitchSensitivity): void {
   try {
     localStorage.setItem(SWITCH_SENS_KEY, sens);
+  } catch {
+    // preference only
+  }
+}
+
+export function loadInputChannelMode(): InputChannelMode {
+  try {
+    const raw = localStorage.getItem(INPUT_CHANNEL_KEY);
+    if (raw === "ch1" || raw === "ch2" || raw === "auto") return raw;
+    return "auto";
+  } catch {
+    return "auto";
+  }
+}
+
+export function saveInputChannelMode(mode: InputChannelMode): void {
+  try {
+    localStorage.setItem(INPUT_CHANNEL_KEY, mode);
   } catch {
     // preference only
   }

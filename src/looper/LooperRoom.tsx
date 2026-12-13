@@ -10,6 +10,7 @@ import { PoolRoom } from "../pool/PoolRoom";
 import { useRoomRender } from "../pool/mode";
 import { clampToolBpm, MAX_TOOL_BPM, MIN_TOOL_BPM, tapTempo } from "../tools/timing";
 import { totalArrangementBars, totalArrangementCycles, type ArrangementBlock } from "./arrangement";
+import { AUTOTUNE_KEYS, AUTOTUNE_SCALES, type AutotuneScale } from "./autotune";
 import {
   BAR_CHOICES,
   clampLoopBars,
@@ -20,8 +21,10 @@ import {
   MIN_LOOP_BARS,
   TONE_ORDER,
   TONE_PRESETS,
+  VOCAL_FX_PRESETS,
   type BarChoice,
   type DelayDivision,
+  type InputChannelMode,
   type LayerFx,
 } from "./presets";
 import type { SwitchSensitivity } from "./switchDetector";
@@ -35,6 +38,11 @@ const SWITCH_SENS_OPTIONS: readonly { id: SwitchSensitivity; label: string }[] =
   { id: "sensitive", label: "Sensitive" },
   { id: "balanced", label: "Balanced" },
   { id: "strict", label: "Strict" },
+];
+const INPUT_CHANNEL_OPTIONS: readonly { id: InputChannelMode; label: string; hint: string }[] = [
+  { id: "auto", label: "Auto", hint: "Automatically records whichever stereo input channel is louder" },
+  { id: "ch1", label: "Ch 1", hint: "Lock recording to Interface Input 1 (Guitar)" },
+  { id: "ch2", label: "Ch 2 · Mic", hint: "Lock recording to Interface Input 2 (Voice mic — Ch 1 guitar switch still triggers hands-free!)" },
 ];
 const RING_R = 108;
 const RING_C = 2 * Math.PI * RING_R;
@@ -74,13 +82,15 @@ function formatDuration(seconds: number): string {
   return `${m}:${String(rem).padStart(2, "0")}`;
 }
 
-function activeFxCount(fx: LayerFx): number {
+function activeFxCount(fx: LayerFx, autotuneAmount: number): number {
   let n = 0;
+  if (autotuneAmount > 0) n++;
   if (fx.drive > 2) n++;
   if (fx.chorus > 2) n++;
   if (fx.delay > 2) n++;
-  if (fx.reverb > 35) n++;
-  if (fx.comp > 35) n++;
+  if (fx.reverb > 2) n++;
+  if (fx.comp > 2) n++;
+  if (fx.lofi > 2) n++;
   return n;
 }
 
@@ -109,7 +119,7 @@ const LayerLane = memo(function LayerLane({
 }) {
   const [fxOpen, setFxOpen] = useState(false);
   const totalBeats = bars * beatsPerBar;
-  const fxBadge = activeFxCount(layer.fx);
+  const fxBadge = activeFxCount(layer.fx, layer.autotune.amount);
 
   const wavePath = useMemo(() => {
     const peaks = layer.peaks;
@@ -304,8 +314,50 @@ const LayerLane = memo(function LayerLane({
 
       {fxOpen ? (
         <div className="lp-fx-rack" aria-label={`${layer.name} effects rack`}>
+          <div className="lp-fx-autotune" aria-label={`${layer.name} vocal autotune`}>
+            <label className="lp-slider lp-slider-tune" title="Non-destructive pitch correction for voice tracks (preserves formants and leaves consonants untouched)">
+              <span>Autotune</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={layer.autotune.amount}
+                aria-label={`${layer.name} autotune strength`}
+                onChange={(e) => onUpdate(layer.id, { autotune: { amount: Number(e.currentTarget.value) } })}
+              />
+              <em>{layer.autotune.amount === 0 ? "Off" : `${layer.autotune.amount}%`}</em>
+            </label>
+            <label className="lp-tune-select">
+              <span>Scale</span>
+              <select
+                aria-label={`${layer.name} autotune scale`}
+                value={layer.autotune.scale}
+                onChange={(e) => onUpdate(layer.id, { autotune: { scale: e.currentTarget.value as AutotuneScale } })}
+              >
+                {AUTOTUNE_SCALES.map((s) => (
+                  <option key={s.id} value={s.id}>{s.label}</option>
+                ))}
+              </select>
+            </label>
+            {layer.autotune.scale !== "chromatic" ? (
+              <label className="lp-tune-select">
+                <span>Key</span>
+                <select
+                  aria-label={`${layer.name} autotune key`}
+                  value={layer.autotune.key}
+                  onChange={(e) => onUpdate(layer.id, { autotune: { key: Number(e.currentTarget.value) } })}
+                >
+                  {AUTOTUNE_KEYS.map((k, idx) => (
+                    <option key={k} value={idx}>{k}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+          </div>
+
           <div className="lp-fx-presets">
-            <span className="lp-group-label">FX Preset</span>
+            <span className="lp-group-label">Guitar</span>
             {FX_PRESETS.map((preset) => (
               <button
                 key={preset.id}
@@ -316,7 +368,25 @@ const LayerLane = memo(function LayerLane({
                 {preset.label}
               </button>
             ))}
+            <span className="lp-group-label" style={{ marginLeft: 6 }}>Voice</span>
+            {VOCAL_FX_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="lp-tone-btn lp-vocal-preset-btn"
+                onClick={() =>
+                  onUpdate(layer.id, {
+                    tone: "voice",
+                    fx: { ...preset.fx },
+                    ...(preset.autotuneAmount !== undefined ? { autotune: { amount: preset.autotuneAmount } } : {}),
+                  })
+                }
+              >
+                {preset.label}
+              </button>
+            ))}
           </div>
+
           <div className="lp-fx-knobs">
             <label className="lp-slider lp-slider-fx">
               <span>Drive</span>
@@ -396,6 +466,19 @@ const LayerLane = memo(function LayerLane({
                 onChange={(e) => onUpdate(layer.id, { fx: { comp: Number(e.currentTarget.value) } })}
               />
               <em>{layer.fx.comp}%</em>
+            </label>
+
+            <label className="lp-slider lp-slider-fx" title="Telephone / Lo-Fi radio vocal filter">
+              <span>Radio</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={layer.fx.lofi}
+                aria-label={`${layer.name} radio filter`}
+                onChange={(e) => onUpdate(layer.id, { fx: { lofi: Number(e.currentTarget.value) } })}
+              />
+              <em>{layer.fx.lofi}%</em>
             </label>
           </div>
         </div>
@@ -1043,12 +1126,30 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
               type="button"
               className={`lp-pill lp-switch-pill ${looper.switchTrigger ? "is-on" : ""} ${switchLedLit ? "is-flash" : ""}`}
               aria-pressed={looper.switchTrigger}
-              title="Flip Treble/Rhythm to count in, flip after your last bar to cut & loop in-phase, flip while playing to overdub (1× or more cycles), double-flip to stop"
+              title="Flip Treble/Rhythm to count in, flip after your last bar to cut & loop in-phase, flip while playing to add a track (1× or more cycles), double-flip to stop"
               onClick={looper.toggleSwitchTrigger}
             >
               <span className={`lp-switch-led ${switchLedLit ? "is-lit" : ""}`} aria-hidden="true" />
               <span>Switch</span>
             </button>
+          </div>
+
+          <span className="gt-rail-sep" aria-hidden="true" />
+
+          <div className="lp-setup-group" role="group" aria-label="Recording input channel">
+            <span className="lp-group-label">In</span>
+            {INPUT_CHANNEL_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`lp-pill ${looper.inputChannel === opt.id ? "is-on" : ""}`}
+                aria-pressed={looper.inputChannel === opt.id}
+                title={opt.hint}
+                onClick={() => looper.setInputChannel(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
 
           <span className="gt-rail-sep" aria-hidden="true" />

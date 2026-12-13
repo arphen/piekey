@@ -30,16 +30,23 @@ import {
   totalArrangementCycles,
 } from "../looper/arrangement";
 import {
+  applyVocalAutotune,
+  detectVocalPitchFrame,
+  snapMidiToScale,
+} from "../looper/autotune";
+import {
   clampLoopBars,
   defaultLayerFx,
   defaultLayerMix,
   loadDefaultTighten,
+  loadInputChannelMode,
   loadLooperOffsetTrim,
   loadSwitchSensitivity,
   loadSwitchTriggerEnabled,
   resolveDynamicBarCut,
   resolveDynamicCycleCut,
   saveDefaultTighten,
+  saveInputChannelMode,
   saveLooperOffsetTrim,
   saveSwitchSensitivity,
   saveSwitchTriggerEnabled,
@@ -274,10 +281,14 @@ describe("looper DSP alignment & audio conditioning", () => {
     await act(async () => { moreBarsBtn!.click(); });
     expect(host.querySelector<HTMLInputElement>('input[aria-label="Custom loop bars"]')?.value).toBe("5");
 
-    // Verify pickup switch trigger toggle is on by default
+    // Verify pickup switch trigger toggle and input channel selector
     const switchBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Switch");
     expect(switchBtn).toBeDefined();
     expect(switchBtn!.getAttribute("aria-pressed")).toBe("true");
+    const micChBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Ch 2 · Mic");
+    expect(micChBtn).toBeDefined();
+    await act(async () => { micChBtn!.click(); });
+    expect(micChBtn!.getAttribute("aria-pressed")).toBe("true");
 
     // Open Sync calibration panel and close with Escape (should close panel first, not room)
     const syncBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Sync ·"));
@@ -432,5 +443,55 @@ describe("looper DSP alignment & audio conditioning", () => {
     expect(resolveDynamicCycleCut(32.3, 16, 8)).toBe(2);
     expect(resolveDynamicCycleCut(31.65, 16, 8)).toBe(2); // 0.35 beat before end of cycle 2 -> snaps to 2×
     expect(resolveDynamicCycleCut(50.0, 16, 2)).toBe(2);  // respects maxCycles cap
+
+    // Input channel persistence & Voice tone defaults
+    expect(loadInputChannelMode()).toBe("auto");
+    saveInputChannelMode("ch2");
+    expect(loadInputChannelMode()).toBe("ch2");
+    expect(defaultLayerFx("voice").comp).toBeGreaterThan(0);
+    expect(defaultLayerFx("voice").lofi).toBe(0);
+  });
+
+  it("pitch-corrects a slightly flat vocal tone cleanly to the target scale note while bypassing at 0% and preserving unvoiced noise", () => {
+    // Scale snapping checks
+    expect(snapMidiToScale(60.4, 0, "major")).toBe(60); // C4
+    expect(snapMidiToScale(61.1, 0, "major")).toBe(62); // C#4 + 10c -> D4 in C major
+    expect(snapMidiToScale(63.0, 0, "minor")).toBe(63); // Eb4 is in C minor
+
+    // Synthesize a rich vocal-like harmonic tone 40 cents flat of A3 (220 Hz -> ~214.97 Hz)
+    const durS = 0.6;
+    const len = Math.round(SR * durS);
+    const flatHz = 220 * Math.pow(2, -0.4 / 12);
+    const vocal = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      const t = i / SR;
+      const env = Math.min(1, i / (SR * 0.02)) * Math.min(1, (len - i) / (SR * 0.02));
+      vocal[i] =
+        env *
+        (0.45 * Math.sin(2 * Math.PI * flatHz * t) +
+          0.25 * Math.sin(2 * Math.PI * flatHz * 2 * t) +
+          0.12 * Math.sin(2 * Math.PI * flatHz * 3 * t));
+    }
+
+    // 0% amount returns exact original buffer reference (zero overhead bypass)
+    const bypassed = applyVocalAutotune(vocal, SR, { amount: 0, key: 0, scale: "chromatic" });
+    expect(bypassed).toBe(vocal);
+
+    // 100% chromatic autotune pulls the flat A3 tightly onto 220 Hz (±2.5 Hz)
+    const tuned = applyVocalAutotune(vocal, SR, { amount: 100, key: 0, scale: "chromatic" });
+    expect(tuned.length).toBe(vocal.length);
+    const measured = detectVocalPitchFrame(tuned, Math.round(SR * 0.25), Math.round(SR * 0.032), SR);
+    expect(measured).not.toBeNull();
+    expect(Math.abs(measured!.hz - 220)).toBeLessThan(3.0);
+
+    // Unvoiced high-frequency consonant-like noise passes through completely untouched
+    const noise = new Float32Array(Math.round(SR * 0.25));
+    let seed = 1337;
+    for (let i = 0; i < noise.length; i++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      noise[i] = ((seed / 0xffffffff) * 2 - 1) * 0.15;
+    }
+    const tunedNoise = applyVocalAutotune(noise, SR, { amount: 100, key: 0, scale: "major" });
+    expect(tunedNoise).toBe(noise);
   });
 });

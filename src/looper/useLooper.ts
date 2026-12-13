@@ -20,6 +20,11 @@ import {
   type ArrangementBlock,
 } from "./arrangement";
 import {
+  applyVocalAutotune,
+  defaultAutotuneSettings,
+  type AutotuneSettings,
+} from "./autotune";
+import {
   alignFreeLoop,
   computeWaveformPeaks,
   conditionLoopTake,
@@ -33,8 +38,10 @@ import {
 import { LooperAudioEngine, type TransportPhase } from "./engine";
 import {
   clampLoopBars,
+  defaultLayerFx,
   defaultLayerMix,
   loadDefaultTighten,
+  loadInputChannelMode,
   loadLooperOffsetTrim,
   loadSwitchSensitivity,
   loadSwitchTriggerEnabled,
@@ -42,11 +49,13 @@ import {
   resolveDynamicBarCut,
   resolveDynamicCycleCut,
   saveDefaultTighten,
+  saveInputChannelMode,
   saveLooperOffsetTrim,
   saveSwitchSensitivity,
   saveSwitchTriggerEnabled,
   type BarChoice,
   type GrooveStyle,
+  type InputChannelMode,
   type LayerFx,
   type LayerTone,
   type StartMode,
@@ -69,6 +78,7 @@ export interface LooperLayer {
   name: string;
   tone: LayerTone;
   fx: LayerFx;
+  autotune: AutotuneSettings;
   volume: number;
   pan: number;
   muted: boolean;
@@ -116,6 +126,7 @@ export interface LooperLayerPatch {
   pan?: number;
   tone?: LayerTone;
   fx?: Partial<LayerFx>;
+  autotune?: Partial<AutotuneSettings>;
   muted?: boolean;
   pocketShiftMs?: number;
   tighten?: number;
@@ -138,9 +149,10 @@ export interface LooperApi {
   roundTripMs: number;
   offsetTrimMs: number;
   latencyCalibrated: boolean;
-  // Pickup-switch trigger state
+  // Pickup-switch trigger & input channel state
   switchTrigger: boolean;
   switchSensitivity: SwitchSensitivity;
+  inputChannel: InputChannelMode;
   switchFlashSerial: number;
   pendingCut: PendingCutState | null;
   // Tracks & Song Arrangement state
@@ -170,6 +182,7 @@ export interface LooperApi {
   toggleMonitor(): void;
   toggleSwitchTrigger(): void;
   setSwitchSensitivity(next: SwitchSensitivity): void;
+  setInputChannel(next: InputChannelMode): void;
   endTakeAtBar(): void;
   pedalPress(): void;
   togglePlayStop(): void;
@@ -239,9 +252,10 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   const [offsetTrimMs, setOffsetTrimState] = useState(loadLooperOffsetTrim);
   const [monitor, setMonitor] = useState(false);
 
-  // Pickup-switch trigger preferences & pending cut state
+  // Pickup-switch trigger, input channel & pending cut state
   const [switchTrigger, setSwitchTriggerState] = useState(loadSwitchTriggerEnabled);
   const [switchSensitivity, setSwitchSensitivityState] = useState<SwitchSensitivity>(loadSwitchSensitivity);
+  const [inputChannel, setInputChannelState] = useState<InputChannelMode>(loadInputChannelMode);
   const [switchFlashSerial, setSwitchFlashSerial] = useState(0);
   const [pendingCut, setPendingCut] = useState<PendingCutState | null>(null);
 
@@ -288,6 +302,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     offsetTrimMs,
     switchTrigger,
     switchSensitivity,
+    inputChannel,
     arrangementMode,
     blocks,
     soloBlockId,
@@ -306,6 +321,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     offsetTrimMs,
     switchTrigger,
     switchSensitivity,
+    inputChannel,
     arrangementMode,
     blocks,
     soloBlockId,
@@ -334,10 +350,14 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     engineRef.current?.setGroove(groove, grooveMuted);
   }, [groove, grooveMuted]);
 
-  // Keep engine switch sensitivity synced.
+  // Keep engine switch sensitivity & capture channel synced.
   useEffect(() => {
     engineRef.current?.setSwitchSensitivity(switchSensitivity);
   }, [switchSensitivity]);
+
+  useEffect(() => {
+    engineRef.current?.setInputChannelMode(inputChannel);
+  }, [inputChannel]);
 
   // Keep engine arrangement mode & blocks synced.
   useEffect(() => {
@@ -397,14 +417,16 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     return first.transientSamples.length >= 2 ? first.transientSamples : undefined;
   }, []);
 
-  /** Re-process a layer non-destructively from its raw take and hot-swap onto the audio engine. */
+  /** Re-process a layer non-destructively from its raw take (timing + optional vocal autotune) and hot-swap onto the audio engine. */
   const processAndPushLayer = useCallback(
     (layer: InternalLayer, totalBeatsCount: number, isLayerOne: boolean) => {
       const engine = engineRef.current;
       if (!engine) return;
+      const sr = engine.sampleRate;
+      const hasTune = layer.autotune.amount > 0;
 
-      // Fast transparent path: when pocketShift === 0 and tighten === 0, pass the pure guitar audio straight through!
-      if (layer.tighten === 0 && layer.pocketShiftMs === 0) {
+      // Fast transparent path: when pocketShift === 0, tighten === 0 and autotune === 0, pass raw guitar/voice straight through!
+      if (layer.tighten === 0 && layer.pocketShiftMs === 0 && !hasTune) {
         layer.processedBuffer = layer.rawBuffer;
         layer.peaks = computeWaveformPeaks(layer.rawBuffer, 140);
         layer.markers = [];
@@ -425,25 +447,39 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         return;
       }
 
-      const sr = engine.sampleRate;
-      const ref = isLayerOne ? undefined : referenceTransients(layer.id);
-      const res = tightenLoopGroove(layer.rawBuffer, sr, totalBeatsCount, {
-        pocketShiftMs: layer.pocketShiftMs,
-        tighten: layer.tighten / 100,
-        subdivision: 2,
-        referenceTransients: ref,
-      });
-      layer.processedBuffer = res.buffer;
-      layer.peaks = computeWaveformPeaks(res.buffer, 140);
-      layer.markers = res.markers;
-      layer.alignedCount = res.alignedCount;
-      layer.medianErrorBeforeMs = res.medianErrorBeforeMs;
-      layer.medianErrorAfterMs = res.medianErrorAfterMs;
-      layer.transientSamples = detectLoopTransients(res.buffer, sr).map((t) => t.sample);
+      let buf: Float32Array = layer.rawBuffer;
+      if (layer.tighten > 0 || layer.pocketShiftMs !== 0) {
+        const ref = isLayerOne ? undefined : referenceTransients(layer.id);
+        const res = tightenLoopGroove(layer.rawBuffer, sr, totalBeatsCount, {
+          pocketShiftMs: layer.pocketShiftMs,
+          tighten: layer.tighten / 100,
+          subdivision: 2,
+          referenceTransients: ref,
+        });
+        buf = res.buffer;
+        layer.markers = res.markers;
+        layer.alignedCount = res.alignedCount;
+        layer.medianErrorBeforeMs = res.medianErrorBeforeMs;
+        layer.medianErrorAfterMs = res.medianErrorAfterMs;
+        layer.transientSamples = detectLoopTransients(buf, sr).map((t) => t.sample);
+      } else {
+        layer.markers = [];
+        layer.alignedCount = 0;
+        layer.medianErrorBeforeMs = null;
+        layer.medianErrorAfterMs = null;
+        layer.transientSamples = [];
+      }
+
+      if (hasTune) {
+        buf = applyVocalAutotune(buf, sr, layer.autotune);
+      }
+
+      layer.processedBuffer = buf;
+      layer.peaks = computeWaveformPeaks(buf, 140);
 
       engine.upsertLayer({
         id: layer.id,
-        samples: res.buffer,
+        samples: buf,
         volume: layer.volume,
         pan: layer.pan,
         tone: layer.tone,
@@ -547,6 +583,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       }
 
       const mix = defaultLayerMix(job.layerIndex);
+      const isVoiceCapture = settingsRef.current.inputChannel === "ch2";
       const id = `layer-${layerSerial.current++}`;
       const isLayerOne = job.kind === "first";
       const ref = isLayerOne ? undefined : referenceTransients();
@@ -555,13 +592,15 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         ? estimatePocketShift(rawImmediate, sr, job.totalBeats, { referenceTransients: ref })
         : { shiftSamples: 0, shiftMs: 0, matchedCount: 0, medianScatterMs: 0 };
 
+      const tone: LayerTone = isVoiceCapture ? "voice" : mix.tone;
       const layer: InternalLayer = {
         id,
-        name: mix.name,
-        tone: mix.tone,
-        fx: { ...mix.fx },
+        name: isVoiceCapture ? (internalLayers.current.some((l) => l.name === "Voice") ? `Voice ${job.layerIndex + 1}` : "Voice") : mix.name,
+        tone,
+        fx: isVoiceCapture ? defaultLayerFx("voice") : { ...mix.fx },
+        autotune: defaultAutotuneSettings(),
         volume: mix.volume,
-        pan: mix.pan,
+        pan: isVoiceCapture ? 0 : mix.pan,
         muted: false,
         pocketShiftMs: pocket.shiftMs,
         autoPocketMs: pocket.shiftMs,
@@ -665,12 +704,15 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       setActiveBars(aligned.estimatedBars);
 
       const mix = defaultLayerMix(0);
+      const isVoiceCapture = settingsRef.current.inputChannel === "ch2";
       const id = `layer-${layerSerial.current++}`;
+      const tone: LayerTone = isVoiceCapture ? "voice" : mix.tone;
       const layer: InternalLayer = {
         id,
-        name: mix.name,
-        tone: mix.tone,
-        fx: { ...mix.fx },
+        name: isVoiceCapture ? "Voice" : mix.name,
+        tone,
+        fx: isVoiceCapture ? defaultLayerFx("voice") : { ...mix.fx },
+        autotune: defaultAutotuneSettings(),
         volume: mix.volume,
         pan: mix.pan,
         muted: false,
@@ -1296,8 +1338,23 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
           delayDiv: patch.fx.delayDiv ?? layer.fx.delayDiv,
           reverb: patch.fx.reverb !== undefined ? Math.max(0, Math.min(100, Math.round(patch.fx.reverb))) : layer.fx.reverb,
           comp: patch.fx.comp !== undefined ? Math.max(0, Math.min(100, Math.round(patch.fx.comp))) : layer.fx.comp,
+          lofi: patch.fx.lofi !== undefined ? Math.max(0, Math.min(100, Math.round(patch.fx.lofi))) : layer.fx.lofi,
         };
         needsMix = true;
+      }
+      if (patch.autotune !== undefined) {
+        layer.autotune = {
+          amount:
+            patch.autotune.amount !== undefined
+              ? Math.max(0, Math.min(100, Math.round(patch.autotune.amount)))
+              : layer.autotune.amount,
+          key:
+            patch.autotune.key !== undefined
+              ? ((Math.round(patch.autotune.key) % 12) + 12) % 12
+              : layer.autotune.key,
+          scale: patch.autotune.scale ?? layer.autotune.scale,
+        };
+        needsDsp = true;
       }
       if (patch.muted !== undefined) {
         layer.muted = patch.muted;
@@ -1616,6 +1673,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     saveSwitchSensitivity(next);
   }, []);
 
+  const setInputChannel = useCallback((next: InputChannelMode) => {
+    setInputChannelState(next);
+    saveInputChannelMode(next);
+  }, []);
+
   const getPhase = useCallback(() => engineRef.current?.getTransportPhase() ?? {
     playing: false,
     countingIn: false,
@@ -1681,6 +1743,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     latencyCalibrated,
     switchTrigger,
     switchSensitivity,
+    inputChannel,
     switchFlashSerial,
     pendingCut,
     layers,
@@ -1709,6 +1772,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     toggleMonitor,
     toggleSwitchTrigger,
     setSwitchSensitivity,
+    setInputChannel,
     endTakeAtBar,
     pedalPress,
     togglePlayStop,

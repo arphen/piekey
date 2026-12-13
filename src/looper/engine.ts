@@ -12,6 +12,7 @@ import {
   delayDivisionBeats,
   TONE_PRESETS,
   type GrooveStyle,
+  type InputChannelMode,
   type LayerFx,
   type LayerTone,
 } from "./presets";
@@ -28,7 +29,7 @@ import {
 // ScriptProcessor fallback) using the exact hardware sample clock, keeping the main UI thread
 // free of per-sample DSP and eliminating codec lag, clock drift, and main-thread jank.
 
-const WORKLET_NAME = "piekey-looper-capture-v2";
+const WORKLET_NAME = "piekey-looper-capture-v3";
 const WORKLET_CODE = `
 class WorkletHP {
   constructor(sr, fc) {
@@ -59,6 +60,7 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
     this.avg0 = 0;
     this.avg1 = 0;
     this.pick = 0;
+    this.channelMode = "auto"; // "auto" | "ch1" | "ch2"
     // 2048-sample chunks (~42 ms at 48 kHz) keep IPC overhead tiny while switch detection runs every 128 samples (~2.7 ms).
     this.buf = new Float32Array(2048);
     this.fill = 0;
@@ -79,11 +81,14 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
 
     this.port.onmessage = (e) => {
       const m = e.data;
-      if (m && m.cmd === "thresholds") {
+      if (!m) return;
+      if (m.cmd === "thresholds") {
         this.minHp15Db = m.minHp15Db;
         this.minRatio15To12 = m.minRatio15To12;
         this.minHp15ToRmsDb = m.minHp15ToRmsDb;
         this.refractoryFrames = Math.round((m.refractoryMs / 1000) * this.sr);
+      } else if (m.cmd === "channel") {
+        this.channelMode = m.mode || "auto";
       }
     };
   }
@@ -93,26 +98,31 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
     const ch0 = input[0];
     if (!ch0 || ch0.length === 0) return true;
     const ch1 = input.length > 1 && input[1] && input[1].length === ch0.length ? input[1] : null;
-    if (ch1) {
+    if (this.channelMode === "ch1") {
+      this.pick = 0;
+    } else if (this.channelMode === "ch2" && ch1) {
+      this.pick = 1;
+    } else if (ch1) {
       let s0 = 0, s1 = 0;
       for (let i = 0; i < ch0.length; i++) { s0 += ch0[i] * ch0[i]; s1 += ch1[i] * ch1[i]; }
       const r0 = Math.sqrt(s0 / ch0.length);
       const r1 = Math.sqrt(s1 / ch0.length);
       this.avg0 = this.avg0 * 0.94 + r0 * 0.06;
       this.avg1 = this.avg1 * 0.94 + r1 * 0.06;
-      // Only switch active stereo channel when signal is above quiet noise floor.
       if (this.avg1 > 0.0015 && this.avg1 > this.avg0 * 1.8) this.pick = 1;
       else if (this.avg0 > 0.0015 && this.avg0 > this.avg1 * 1.8) this.pick = 0;
     } else {
       this.pick = 0;
     }
     const src = this.pick === 1 && ch1 ? ch1 : ch0;
+    // When recording mic on Ch 2, keep listening for guitar pickup-switch flips on Ch 1!
+    const switchSrc = this.channelMode === "ch2" ? ch0 : src;
 
     // Audio-thread pickup-switch detection (~2.7 ms resolution, zero main-thread DSP cost).
     if (this.sr >= 32000) {
       let p12 = 0, p15 = 0, peakIdx = 0;
-      for (let i = 0; i < src.length; i++) {
-        const xi = src[i];
+      for (let i = 0; i < switchSrc.length; i++) {
+        const xi = switchSrc[i];
         this.rmsSq += this.rmsAlpha * (xi * xi - this.rmsSq);
         const y12 = this.hp12b.step(this.hp12a.step(xi));
         const y15 = this.hp15b.step(this.hp15a.step(xi));
@@ -222,6 +232,9 @@ interface LayerChannel {
   comp: DynamicsCompressorNode | null;
   compMakeup: GainNode | null;
   compActive: boolean;
+  lofiHp: BiquadFilterNode | null;
+  lofiLp: BiquadFilterNode | null;
+  lofiActive: boolean;
   chorusDelay: DelayNode | null;
   chorusLfo: OscillatorNode | null;
   chorusDepth: GainNode | null;
@@ -288,6 +301,7 @@ export class LooperAudioEngine {
   // Pickup-switch impulse detector fallback (for ScriptProcessor only; Worklet runs it on-thread).
   private fallbackSwitchDetector: SwitchDetector | null = null;
   private switchSensitivity: SwitchSensitivity = "balanced";
+  private inputChannelMode: InputChannelMode = "auto";
   private onSwitchFlipCallback: ((ev: SwitchFlipEvent) => void) | null = null;
   private recentSwitchFrames: number[] = [];
 
@@ -389,6 +403,13 @@ export class LooperAudioEngine {
     }
   }
 
+  setInputChannelMode(mode: InputChannelMode): void {
+    this.inputChannelMode = mode;
+    if (this.captureWorklet) {
+      this.captureWorklet.port.postMessage({ cmd: "channel", mode });
+    }
+  }
+
   /** Local sample offsets (relative to `fromFrame`) of switch clicks heard within `[fromFrame, fromFrame + length)`. */
   getSwitchFramesInRange(fromFrame: number, length: number): number[] {
     const end = fromFrame + length;
@@ -464,6 +485,7 @@ export class LooperAudioEngine {
         });
         const t = SWITCH_THRESHOLDS[this.switchSensitivity];
         worklet.port.postMessage({ cmd: "thresholds", ...t });
+        worklet.port.postMessage({ cmd: "channel", mode: this.inputChannelMode });
         worklet.port.onmessage = (event: MessageEvent<WorkletMessage>) => {
           const msg = event.data;
           if (!msg) return;
@@ -494,7 +516,11 @@ export class LooperAudioEngine {
         const inBuf = ev.inputBuffer;
         const ch0 = inBuf.getChannelData(0);
         const ch1 = inBuf.numberOfChannels > 1 ? inBuf.getChannelData(1) : null;
-        if (ch1) {
+        if (this.inputChannelMode === "ch1") {
+          pick = 0;
+        } else if (this.inputChannelMode === "ch2" && ch1) {
+          pick = 1;
+        } else if (ch1) {
           let s0 = 0;
           let s1 = 0;
           for (let i = 0; i < ch0.length; i++) {
@@ -913,6 +939,9 @@ export class LooperAudioEngine {
       comp: null,
       compMakeup: null,
       compActive: false,
+      lofiHp: null,
+      lofiLp: null,
+      lofiActive: false,
       chorusDelay: null,
       chorusLfo: null,
       chorusDepth: null,
@@ -983,6 +1012,8 @@ export class LooperAudioEngine {
       ch.drivePost,
       ch.comp,
       ch.compMakeup,
+      ch.lofiHp,
+      ch.lofiLp,
       ch.chorusDelay,
       ch.chorusLfo,
       ch.chorusDepth,
@@ -1163,6 +1194,22 @@ export class LooperAudioEngine {
           cur = compMakeup;
         }
 
+        // Radio / Lo-Fi telephone bandpass only if > 0
+        if (ch.fx.lofi > 1) {
+          const lf = ch.fx.lofi / 100;
+          const hp = off.createBiquadFilter();
+          hp.type = "highpass";
+          hp.frequency.value = 120 + lf * 340;
+          hp.Q.value = 0.9;
+          const lp = off.createBiquadFilter();
+          lp.type = "lowpass";
+          lp.frequency.value = 9500 - lf * 6700;
+          lp.Q.value = 1.1;
+          cur.connect(hp);
+          hp.connect(lp);
+          cur = lp;
+        }
+
         const fxSum = off.createGain();
         cur.connect(fxSum);
 
@@ -1296,6 +1343,7 @@ export class LooperAudioEngine {
     try { ch.fxIn.disconnect(); } catch { /* ignore */ }
     try { ch.drivePost?.disconnect(); } catch { /* ignore */ }
     try { ch.compMakeup?.disconnect(); } catch { /* ignore */ }
+    try { ch.lofiLp?.disconnect(); } catch { /* ignore */ }
 
     let serialOut: AudioNode = ch.fxIn;
 
@@ -1306,6 +1354,10 @@ export class LooperAudioEngine {
     if (ch.compActive && ch.comp && ch.compMakeup) {
       serialOut.connect(ch.comp);
       serialOut = ch.compMakeup;
+    }
+    if (ch.lofiActive && ch.lofiHp && ch.lofiLp) {
+      serialOut.connect(ch.lofiHp);
+      serialOut = ch.lofiLp;
     }
 
     // Dry path into fxOut
@@ -1375,6 +1427,27 @@ export class LooperAudioEngine {
       ch.comp.attack.setTargetAtTime(0.008, now, 0.02);
       ch.comp.release.setTargetAtTime(0.14, now, 0.02);
       ch.compMakeup.gain.setTargetAtTime(1 + compAmt * 0.35, now, 0.02);
+    }
+
+    // 2.5. Lazy Radio / Lo-Fi Bandpass stage (true bypass at 0)
+    const wantLofi = fx.lofi > 1;
+    if (wantLofi && (!ch.lofiHp || !ch.lofiLp)) {
+      ch.lofiHp = raw.createBiquadFilter();
+      ch.lofiHp.type = "highpass";
+      ch.lofiHp.Q.value = 0.9;
+      ch.lofiLp = raw.createBiquadFilter();
+      ch.lofiLp.type = "lowpass";
+      ch.lofiLp.Q.value = 1.1;
+      ch.lofiHp.connect(ch.lofiLp);
+    }
+    if (wantLofi !== ch.lofiActive) {
+      ch.lofiActive = wantLofi;
+      topologyChanged = true;
+    }
+    if (ch.lofiActive && ch.lofiHp && ch.lofiLp) {
+      const lf = Math.max(0, Math.min(1, fx.lofi / 100));
+      ch.lofiHp.frequency.setTargetAtTime(120 + lf * 340, now, 0.02);
+      ch.lofiLp.frequency.setTargetAtTime(9500 - lf * 6700, now, 0.02);
     }
 
     // 3. Lazy Chorus stage (no oscillator or delay node until chorus > 0!)

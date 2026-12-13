@@ -326,14 +326,15 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/listen/timingAudit.ts` — `TimingSource:17`, `TimingAuditVerdict:18`, `TimingAuditResult:20`, `analyzeTimingAudit:50`, `saveTimingAudit:110`, `loadTimingAudit:119`, `measuredNoiseFloorMs:153`, `isTimingTrusted:165`, `TimingAuditHandle:171`, `startTimingAudit:179`
 - `src/listen/useInput.ts` — `InputFrame:28`, `InputStatus:39`, `RemoteMicStatus:40`, `RemoteMicApi:42`, `InputApi:58`, `useInput:131`
 - `src/listen/virtualGuitar.ts` — `VirtualVoice:22`, `VirtualGuitarControl:24`, `virtualGuitarRequested:35`, `renderFrame:47`, `createVirtualGuitar:66`, `useVirtualGuitar:163`
-- `src/looper/LooperRoom.tsx` — `LooperView:49`, `LooperRoom:635`
+- `src/looper/LooperRoom.tsx` — `LooperView:57`, `LooperRoom:718`
 - `src/looper/arrangement.ts` — `ArrangementBlock:6`, `ResolvedArrangementPosition:14`, `SECTION_NAMES:23`, `MIN_BLOCK_REPEATS:25`, `MAX_BLOCK_REPEATS:26`, `clampBlockRepeats:30`, `createBlock:35`, `totalArrangementCycles:51`, `totalArrangementBars:55`, `resolveArrangementCycle:60`, `toggleLayerInBlock:94`, `addLayerToArrangement:110`, `removeLayerFromArrangement:122`, `duplicateArrangementBlock:132`, `moveArrangementBlock:145`, `removeArrangementBlock:159` (+1 more)
+- `src/looper/autotune.ts` — `AutotuneScale:13`, `AutotuneSettings:15`, `AUTOTUNE_KEYS:23`, `AUTOTUNE_SCALES:25`, `defaultAutotuneSettings:33`, `snapMidiToScale:38`, `detectVocalPitchFrame:67`, `applyVocalAutotune:159`
 - `src/looper/dsp.ts` — `LoopTransient:7`, `CleanTakeOptions:13`, `PocketEstimate:20`, `TightenMarker:27`, `TightenResult:35`, `FreeLoopAlignment:43`, `WaveformBucket:53`, `cleanGuitarTake:76`, `conditionLoopTake:161`, `detectLoopTransients:196`, `findFirstAttack:304`, `wrapLoopBuffer:332`, `circularShift:389`, `estimateLoopBpm:406`, `alignFreeLoop:457`, `estimatePocketShift:592` (+3 more)
-- `src/looper/engine.ts` — `LayerPlaybackConfig:192`, `TransportPhase:246`, `LooperAudioEngine:266`
+- `src/looper/engine.ts` — `LayerPlaybackConfig:202`, `TransportPhase:259`, `LooperAudioEngine:279`
 - `src/looper/looper.css`
-- `src/looper/presets.ts` — `LayerTone:3`, `GrooveStyle:4`, `BarChoice:5`, `StartMode:6`, `DelayDivision:7`, `MIN_LOOP_BARS:9`, `MAX_LOOP_BARS:10`, `DEFAULT_BAR_SNAP_BEATS:11`, `clampLoopBars:13`, `resolveDynamicBarCut:24`, `resolveDynamicCycleCut:43`, `LayerFx:60`, `FxPreset:69`, `FX_PRESETS:75`, `DELAY_DIVISIONS:84`, `delayDivisionBeats:90` (+15 more)
+- `src/looper/presets.ts` — `LayerTone:3`, `GrooveStyle:4`, `BarChoice:5`, `StartMode:6`, `DelayDivision:7`, `InputChannelMode:8`, `MIN_LOOP_BARS:10`, `MAX_LOOP_BARS:11`, `DEFAULT_BAR_SNAP_BEATS:12`, `clampLoopBars:14`, `resolveDynamicBarCut:25`, `resolveDynamicCycleCut:44`, `LayerFx:61`, `FxPreset:71`, `FX_PRESETS:79`, `VOCAL_FX_PRESETS:88` (+19 more)
 - `src/looper/switchDetector.ts` — `SwitchSensitivity:9`, `SwitchFlipEvent:11`, `SwitchDetectorThresholds:22`, `SWITCH_THRESHOLDS:29`, `SwitchDetector:82`, `createSwitchDetector:92`, `declickSwitchFrames:174`
-- `src/looper/useLooper.ts` — `LooperPhase:56`, `LooperLayer:67`, `CalibrationStatus:92`, `PendingCutState:100`, `TakeProgress:106`, `LooperLayerPatch:113`, `LooperApi:124`, `useLooper:222`
+- `src/looper/useLooper.ts` — `LooperPhase:65`, `LooperLayer:76`, `CalibrationStatus:102`, `PendingCutState:110`, `TakeProgress:116`, `LooperLayerPatch:123`, `LooperApi:135`, `useLooper:235`
 - `src/main.tsx`
 - `src/musicTheory.ts` — `ViewMode:1`, `ScaleDefinition:3`, `ParsedScaleQuery:11`, `ChordDefinition:17`, `ParsedChordQuery:26`, `BuiltChord:32`, `SUPPORTED_SCALE_NAMES:311`, `SUPPORTED_CHORD_EXAMPLES:312`, `mod:329`, `noteNameToPitchClass:410`, `pitchClassToName:418`, `parseScaleQuery:422`, `parseChordQuery:449`, `getAnchorIntervals:486`, `buildDiatonicChord:578`, `buildScalePitchClassSet:610` (+2 more)
 - `src/nav/leadKeys.ts` — `CLEAR_MS:8`, `ARM_MS:9`, `LeadState:13`, `createLeadKeys:28`
