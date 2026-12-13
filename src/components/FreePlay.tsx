@@ -301,13 +301,13 @@ export function FreePlay({
     },
   ];
 
-  const displayTitle = cls?.kind === "technique" || cls?.kind === "custom"
-    ? cls.shortLabel
-    : cls?.kind === "chords"
+  // Keep the detected Key steady as the main headline unless playing a chromatic spider, custom exercise, or chord loop
+  const displayTitle =
+    (cls?.kind === "technique" && !scale) || cls?.kind === "custom" || cls?.kind === "chords"
       ? cls.shortLabel
       : scale
         ? scale.name
-        : "Free play";
+        : cls?.shortLabel ?? "Free play";
 
   const facts = [
     cls?.kind === "scale" && v.pattern ? PATTERN_LABEL[v.pattern] : cls?.kind === "technique" ? "foundation" : cls?.kind === "chords" ? "chord loop" : v.pattern ? PATTERN_LABEL[v.pattern] : null,

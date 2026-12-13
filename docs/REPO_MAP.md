@@ -245,7 +245,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/EarView.tsx` — `EarView:50`
 - `src/components/ExerciseRecorder.tsx` — `ExerciseRecorderProps:121`, `ExerciseRecorder:129`
 - `src/components/FocusView.tsx` — `FocusView:30`
-- `src/components/FreeFretboard.tsx` — `FreeLabelMode:18`, `FreeFretboardProps:55`, `FreeFretboard:65`
+- `src/components/FreeFretboard.tsx` — `FreeLabelMode:18`, `FreeFretboardProps:39`, `FreeFretboard:49`
 - `src/components/FreePlay.tsx` — `FreePlay:128`
 - `src/components/FreePlayView.tsx` — `FreePlayView:16`
 - `src/components/Fretboard.tsx` — `LabelMode:4`, `FretGhost:7`, `FretPulse:15`, `Fretboard:103`
@@ -399,9 +399,9 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/evidence.ts` — `Tally:10`, `Timing:12`, `Evidence:20`, `EvidenceLog:43`, `createEvidence:54`, `timingOf:98`
 - `src/song/fingering.ts` — `MAX_FRET:8`, `Fingered:10`, `Window:15`, `windowAt:21`, `chooseWindow:24`, `fitWindow:36`, `fingerLine:66`, `notesIn:118`
 - `src/song/freeAnalysis.ts` — `TimingTendency:12`, `FreeExerciseStat:14`, `FreeTroubleSpot:35`, `FreeNextRung:44`, `FreeRecommendation:51`, `FreePlayInsights:58`, `buildFreePlayInsights:136`
-- `src/song/freeSession.ts` — `FREE_LOG_KEY:25`, `MAX_FREE_EPISODES:26`, `FreeKind:28`, `NeckZones:30`, `FreeClassification:32`, `FreeEpisode:45`, `FreeSessionBook:68`, `EMPTY_FREE_BOOK:73`, `fretZoneIndex:85`, `detectSpider:93`, `detectStringSkipping:130`, `detectEnclosures:157`, `matchCustomExercise:179`, `inferCagedShape:207`, `canonicalScaleCardId:220`, `ClassifyInput:227` (+13 more)
+- `src/song/freeSession.ts` — `FREE_LOG_KEY:25`, `MAX_FREE_EPISODES:26`, `FreeKind:28`, `NeckZones:30`, `FreeClassification:32`, `FreeEpisode:45`, `FreeSessionBook:68`, `EMPTY_FREE_BOOK:73`, `fretZoneIndex:85`, `detectSpider:93`, `detectStringSkipping:130`, `detectEnclosures:161`, `matchCustomExercise:203`, `inferCagedShape:231`, `canonicalScaleCardId:244`, `ClassifyInput:251` (+15 more)
 - `src/song/freeplay-room.css`
-- `src/song/freeplay.ts` — `Onset:25`, `createOnsets:39`, `KeyGuess:105`, `guessKey:128`, `Pattern:156`, `PATTERN_LABEL:157`, `guessPattern:162`, `Division:189`, `DIVISION_LABEL:190`, `Grid:195`, `readGrid:205`, `steadyGap:236`, `CLICK_MIN:243`, `CLICK_MAX:244`, `clickFor:249`, `Mood:260` (+14 more)
+- `src/song/freeplay.ts` — `Onset:25`, `createOnsets:39`, `KeyGuess:107`, `guessKey:130`, `Pattern:160`, `PATTERN_LABEL:161`, `guessPattern:166`, `Division:194`, `DIVISION_LABEL:195`, `Grid:200`, `readGrid:210`, `steadyGap:241`, `CLICK_MIN:248`, `CLICK_MAX:249`, `clickFor:254`, `Mood:265` (+14 more)
 - `src/song/fretboard.ts` — `Prompt:11`, `STRING_NAMES:18`, `stringPrompts:27`, `thirdPrompts:51`, `tonePrompts:68`
 - `src/song/goalEvidence.ts` — `GoalEvidence:5`, `projectGoalEvidence:9`
 - `src/song/goals.ts` — `GoalKind:8`, `Goal:9`, `GoalStore:19`, `GOAL_LABELS:23`, `GOALS_KEY:26`, `LOCAL_GOAL_LIMIT:27`, `createGoal:57`, `getGoals:72`, `subscribeGoals:97`, `saveGoal:116`, `setActiveGoal:128`, `goalMatches:135`, `loadActiveGoal:139`, `goalDeck:145`, `goalProgress:155`
@@ -412,7 +412,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/kin.ts` — `ScaleTopic:9`, `parseScaleId:19`, `kinship:33`
 - `src/song/leitner.ts` — `Result:19`, `CardState:21`, `LoopMode:33`, `Settings:35`, `AttemptConditions:49`, `Attempt:60`, `SessionEntry:78`, `Store:87`, `BOX_DAYS:98`, `BOXES:99`, `loadSharedSkills:127`, `loadStore:149`, `saveStore:168`, `loadStores:190`, `chronologicalAttempts:209`, `saveStores:222` (+18 more)
 - `src/song/lines.ts` — `LineNote:10`, `Span:16`, `ScaleDrill:22`, `scaleLine:42`, `Bounds:66`, `boundedLine:81`, `arpLine:124`, `guideLine:137`, `chainLine:167`
-- `src/song/liveFretboard.ts` — `LiveSpot:18`, `LiveBoardState:29`, `FREE_FRET_COUNT:39`, `degreeLabelIn:46`, `spellLiveNote:62`, `chooseLiveWindow:68`, `resolveLiveSpot:108`, `initialLiveBoard:180`, `stepLiveBoard:193`, `pinLiveWindow:250`, `buildLiveFretNotes:281`
+- `src/song/liveFretboard.ts` — `LiveSpot:18`, `LiveBoardState:29`, `FREE_FRET_COUNT:39`, `degreeLabelIn:46`, `spellLiveNote:62`, `chooseLiveWindow:68`, `resolveLiveSpot:119`, `initialLiveBoard:194`, `stepLiveBoard:207`, `pinLiveWindow:252`, `buildLiveFretNotes:283`
 - `src/song/neckStats.ts` — `NECK_KEY:7`, `NeckStats:9`, `validNeck:16`, `loadNeck:23`, `saveNeck:33`, `fretKey:41`, `recordSet:44`, `slowFrets:56`
 - `src/song/notation.ts` — `KEY_FIFTHS:8`, `nameOfVexKey:14`, `signatureOf:30`, `lineSheet:57`, `signatureFor:114`, `playedSheet:120`
 - `src/song/noteBoxes.ts` — `NoteBox:1`, `registerNoteBoxes:11`, `readNoteBoxes:16`
@@ -443,7 +443,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/tree.ts` — `TreeNode:13`, `TreeEdge:25`, `TreeInput:31`, `TREE_SIZE:42`, `R_MAJOR:44`, `R_MINOR:45`, `R_TUNES:46`, `parseKey:70`, `buildTree:77`
 - `src/song/tune-picker.css`
 - `src/song/useChordFollower.ts` — `ChordGoal:9`, `useChordFollower:21`
-- `src/song/useFreePlay.ts` — `ClickMode:78`, `FreeView:81`, `useFreePlay:343`
+- `src/song/useFreePlay.ts` — `ClickMode:80`, `FreeView:83`, `useFreePlay:345`
 - `src/song/useGoalEvidence.ts` — `useGoalEvidence:13`
 - `src/song/useGoals.ts` — `useGoals:4`
 - `src/song/useHeardPass.ts` — `useHeardPass:16`

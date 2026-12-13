@@ -5,6 +5,7 @@ import { buildFreePlayInsights } from "../song/freeAnalysis";
 import { guessKey, guessPattern } from "../song/freeplay";
 import {
   classifyFreePlay,
+  createDisplayStabilizer,
   createEpisodeTracker,
   detectEnclosures,
   detectSpider,
@@ -47,13 +48,67 @@ describe("Free Play recognition, attribution, and episode recording", () => {
     expect(detectSpider(spider1324)?.pattern).toBe("1324");
   });
 
-  it("detects wide alternating string skipping and chord-tone enclosures", () => {
+  it("detects wide alternating string skipping and true chromatic enclosures", () => {
     const skipping = [45, 57, 47, 59, 48, 60, 50, 62, 52, 64, 53, 65];
     expect(detectStringSkipping(skipping)?.id).toBe("tech:skip:octave");
 
-    // Repeated half-step below, step above, target enclosure into C, E, G
-    const enclosures = [59, 62, 60, 63, 66, 64, 66, 69, 67, 71, 74, 72];
-    expect(detectEnclosures(enclosures)).toBeGreaterThan(0.5);
+    // 3 genuine chromatic enclosures into C major chord tones (C, E, G) with wide leaps between targets
+    const enclosures = [59, 62, 60, 63, 65, 64, 66, 69, 67, 71, 74, 72];
+    expect(detectEnclosures(enclosures, makeScale(0, "major").pcs)).toBeGreaterThan(0.5);
+  });
+
+  it("stays calmly locked on D harmonic minor during a 2-octave fret-5-to-D-shape climb with mistakes", () => {
+    // D3 (5th string fret 5) climbing through G string into D shape on high E, with two slips (60=C, 66=F#)
+    const dHarmonic = [50, 52, 53, 55, 57, 58, 61, 62, 64, 65, 66, 67, 69, 70, 73, 74, 73, 70, 69, 67, 65, 64, 62];
+    const key = guessKey(dHarmonic);
+    expect(key?.scale.id).toBe("D-harmonicMinor");
+    const pat = guessPattern(dHarmonic, key!.scale);
+    expect(pat?.pattern).toBe("run");
+
+    // Must NEVER false-trigger Enclosures or hijack into Position shifting
+    expect(detectEnclosures(dHarmonic, key!.scale.pcs)).toBeNull();
+    const cls = classifyFreePlay({
+      midis: dHarmonic,
+      key,
+      pattern: pat?.pattern ?? null,
+      inKey: pat?.inKey ?? null,
+      division: 2,
+      windowP: 10,
+      fretSpan: 8,
+      chordLoop: null,
+    });
+    expect(cls?.kind).toBe("scale");
+    expect(cls?.cardId).toBe("scale:D-harmonicMinor:run");
+
+    // Display stabilizer stays calm through a couple of wrong notes without flashing
+    const stab = createDisplayStabilizer();
+    let out = stab.step({ now: 1000, rawKey: key, rawPattern: "run", rawClass: cls, midi: 62 });
+    expect(out.key?.scale.id).toBe("D-harmonicMinor");
+    const wrongCls = classifyFreePlay({
+      midis: [60, 66, 68],
+      key: { tonic: 5, mode: "major", fit: 0.6, scale: makeScale(5, "major") },
+      pattern: "melody",
+      inKey: 0.5,
+      division: 2,
+      windowP: 5,
+      chordLoop: null,
+    });
+    out = stab.step({ now: 1300, rawKey: { tonic: 5, mode: "major", fit: 0.6, scale: makeScale(5, "major") }, rawPattern: "melody", rawClass: wrongCls, midi: 66 });
+    expect(out.key?.scale.id).toBe("D-harmonicMinor");
+    expect(out.classification?.cardId).toBe("scale:D-harmonicMinor:run");
+
+    // Live fretboard starts on A string fret 5 (not open D string!) and glides up cleanly without yanking to fret 0
+    let board = initialLiveBoard(5);
+    const played: number[] = [];
+    for (let i = 0; i < dHarmonic.length; i++) {
+      played.push(dHarmonic[i]);
+      board = stepLiveBoard(board, dHarmonic[i], played.slice(-10), key!.scale, i * 250);
+    }
+    expect(board.windowP).toBeGreaterThanOrEqual(5);
+    // Starting note D3 (MIDI 50) in initial window p=5 resolves to A string (string 4), fret 5 — never open D!
+    const firstBoard = stepLiveBoard(initialLiveBoard(5), 50, [50], key!.scale, 0);
+    expect(firstBoard.active?.string).toBe(4);
+    expect(firstBoard.active?.fret).toBe(5);
   });
 
   it("attributes scales with CAGED shape and rhythm branch IDs", () => {

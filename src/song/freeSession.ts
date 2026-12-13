@@ -126,53 +126,77 @@ export function detectSpider(midis: readonly number[]): { pattern: SpiderPattern
   return best ? { pattern: best.pattern, confidence: Math.min(1, best.score) } : null;
 }
 
-/** Detect alternating string-skipping / wide-interval mechanics. */
+/** Detect alternating string-skipping / wide-interval mechanics (strict so scales never false-trigger). */
 export function detectStringSkipping(midis: readonly number[]): { id: "tech:skip:octave" | "tech:skip:adjacent"; confidence: number } | null {
-  if (midis.length < 10) return null;
+  if (midis.length < 12) return null;
   const tail = midis.slice(-18);
   const diffs: number[] = [];
   for (let i = 1; i < tail.length; i++) {
     const d = tail[i] - tail[i - 1];
     if (d !== 0) diffs.push(d);
   }
-  if (diffs.length < 8) return null;
+  if (diffs.length < 10) return null;
   let alternations = 0;
   let wide = 0;
   const abs = diffs.map((d) => Math.abs(d)).sort((a, b) => a - b);
   const medianJump = abs[abs.length >> 1];
   for (let i = 0; i < diffs.length; i++) {
-    if (Math.abs(diffs[i]) >= 6) wide++;
+    if (Math.abs(diffs[i]) >= 7) wide++;
     if (i > 0 && Math.sign(diffs[i]) !== Math.sign(diffs[i - 1])) alternations++;
   }
   const altShare = alternations / Math.max(1, diffs.length - 1);
   const wideShare = wide / diffs.length;
-  if (altShare >= 0.62 && wideShare >= 0.55 && medianJump >= 7) {
+  if (altShare >= 0.72 && wideShare >= 0.7 && medianJump >= 8) {
     const id = medianJump >= 10 ? "tech:skip:octave" : "tech:skip:adjacent";
     return { id, confidence: Math.min(1, 0.55 * altShare + 0.45 * wideShare) };
   }
   return null;
 }
 
-/** Detect recurring chromatic/diatonic chord-tone enclosures (e.g. -1, +3, -1 or +2, -3, +1). */
-export function detectEnclosures(midis: readonly number[]): number | null {
-  if (midis.length < 10) return null;
-  const tail = midis.slice(-20);
+/**
+ * Detect genuine recurring chromatic chord-tone enclosures (approach a half-step below + step above
+ * into a target, or reverse). Strictly requires non-stepwise motion and repeated surround motifs so
+ * harmonic minor's augmented second or ordinary scale turnarounds/slips never false-trigger.
+ */
+export function detectEnclosures(midis: readonly number[], scalePcs?: readonly number[]): number | null {
+  if (midis.length < 12) return null;
+  const tail = midis.slice(-24);
   let hits = 0;
-  for (let i = 0; i + 3 < tail.length; i++) {
-    const d1 = tail[i + 1] - tail[i];
-    const d2 = tail[i + 2] - tail[i + 1];
-    const d3 = tail[i + 3] - tail[i + 2];
-    // Classic 3-note approach into target: below then above then target, or above then below then target
-    const lowHighTarget = d1 >= 2 && d1 <= 3 && d2 <= -1 && d2 >= -2 && Math.abs(tail[i + 2] - tail[i]) === 1;
-    const highLowTarget = d1 <= -2 && d1 >= -3 && d2 >= 1 && d2 <= 2 && Math.abs(tail[i + 2] - tail[i]) === 1;
-    // 4-note surround (step above, half below, target)
-    const surround = Math.abs(d1) >= 2 && Math.abs(d1) <= 3 && Math.sign(d2) === -Math.sign(d1) && Math.abs(d2) <= 2 && Math.abs(d3) <= 2;
-    if (lowHighTarget || highLowTarget || (surround && Math.abs(tail[i + 3] - tail[i + 1]) <= 2)) {
+  let chromaticApproaches = 0;
+  let stepwise = 0;
+  let totalSteps = 0;
+  for (let i = 1; i < tail.length; i++) {
+    const ad = Math.abs(tail[i] - tail[i - 1]);
+    if (ad > 0) {
+      totalSteps++;
+      if (ad <= 2) stepwise++;
+    }
+  }
+  // Mostly stepwise motion is a scale/melody, not an enclosure drill
+  if (totalSteps > 0 && stepwise / totalSteps >= 0.6) return null;
+
+  for (let i = 0; i + 2 < tail.length; i++) {
+    const a = tail[i];
+    const b = tail[i + 1];
+    const target = tail[i + 2];
+    const d1 = b - a;
+    const d2 = target - b;
+    // Exact 3-note jazz enclosure into `target`:
+    //   1) half-step below, step above, target: a = target - 1, b = target + (1|2) -> d1 = +2|+3, d2 = -1|-2
+    //   2) step above, half-step below, target: a = target + (1|2), b = target - 1 -> d1 = -2|-3, d2 = +1
+    const belowAbove = target - a === 1 && (b - target === 1 || b - target === 2) && (d1 === 2 || d1 === 3) && (d2 === -1 || d2 === -2);
+    const aboveBelow = (a - target === 1 || a - target === 2) && target - b === 1 && (d1 === -2 || d1 === -3) && d2 === 1;
+    if (belowAbove || aboveBelow) {
       hits++;
+      if (scalePcs && (!scalePcs.includes(mod(a)) || !scalePcs.includes(mod(b))) && scalePcs.includes(mod(target))) {
+        chromaticApproaches++;
+      }
       i += 2;
     }
   }
-  return hits >= 2 ? Math.min(0.95, 0.5 + hits * 0.15) : null;
+  // When a scale is known, require at least 2 chromatic (out-of-scale) approaches into scale tones
+  if (scalePcs && chromaticApproaches < 2) return null;
+  return hits >= 3 ? Math.min(0.95, 0.5 + hits * 0.14) : null;
 }
 
 /** Match the tail of played MIDI notes against the user's saved custom exercises. */
@@ -239,7 +263,7 @@ export interface ClassifyInput {
 
 /** Identify what the player is practicing right now and attribute it to a canonical exercise/node. */
 export function classifyFreePlay(input: ClassifyInput): FreeClassification | null {
-  const { midis, key, pattern, inKey, division, windowP, fretSpan = 0, chordLoop, recentChordMs = Infinity, customExercises } = input;
+  const { midis, key, pattern, inKey, division, windowP, chordLoop, recentChordMs = Infinity, customExercises } = input;
 
   // 1. Active chord progression loop (strumming chords recently)
   if (chordLoop && chordLoop.length >= 2 && recentChordMs < 8000) {
@@ -295,7 +319,7 @@ export function classifyFreePlay(input: ClassifyInput): FreeClassification | nul
     }
   }
 
-  // 4. String skipping mechanics
+  // 4. String skipping mechanics (only when not clearly running a scale pattern)
   const skip = detectStringSkipping(midis);
   if (skip && (!pattern || pattern === "melody")) {
     const meta = SPIDER_META.get(skip.id);
@@ -312,23 +336,8 @@ export function classifyFreePlay(input: ClassifyInput): FreeClassification | nul
     };
   }
 
-  // 5. Horizontal position shifting on a scale run
-  if (key && pattern === "run" && fretSpan >= 7 && (inKey ?? 0) >= 0.82) {
-    const meta = SPIDER_META.get("tech:shift:connect");
-    return {
-      signature: `tech:shift:${key.scale.id}`,
-      kind: "technique",
-      label: `${key.scale.name} · position shift`,
-      shortLabel: meta?.short ?? "Position shifting",
-      cardId: "tech:shift:connect",
-      key: key.scale.id,
-      pattern: "run",
-      shape: null,
-      confidence: 0.82,
-    };
-  }
-
-  // 6. Scale & melodic pattern drills (run, thirds, triads, 7ths)
+  // 5. Scale & melodic pattern drills (run, thirds, triads, 7ths) — diagonal climbs across neck
+  // positions stay attributed to the scale rather than hijacking into "Position shifting".
   if (key && pattern && pattern !== "melody") {
     const shape = inferCagedShape(key.scale, windowP);
     const cardId = canonicalScaleCardId(key.scale.id, pattern, division);
@@ -347,8 +356,8 @@ export function classifyFreePlay(input: ClassifyInput): FreeClassification | nul
     };
   }
 
-  // 7. Chord-tone enclosures when improvising/phrasing
-  const enc = detectEnclosures(midis);
+  // 6. Genuine chromatic chord-tone enclosures (never triggered on diatonic/harmonic minor scales)
+  const enc = key && (inKey ?? 1) < 0.78 ? detectEnclosures(midis, key.scale.pcs) : null;
   if (enc && key) {
     const meta = SPIDER_META.get("tech:enclose:core");
     return {
@@ -364,7 +373,7 @@ export function classifyFreePlay(input: ClassifyInput): FreeClassification | nul
     };
   }
 
-  // 8. Free melodic / improvisational playing in a recognized key
+  // 7. Free melodic / improvisational playing in a recognized key
   if (key) {
     const shape = inferCagedShape(key.scale, windowP);
     return {
@@ -381,6 +390,113 @@ export function classifyFreePlay(input: ClassifyInput): FreeClassification | nul
   }
 
   return null;
+}
+
+// ---------- calm display stabilizer (inertia against mistakes & brief blips) ----------
+
+export interface DisplayStabilizer {
+  step(args: {
+    now: number;
+    rawKey: KeyGuess | null;
+    rawPattern: Pattern | null;
+    rawClass: FreeClassification | null;
+    midi: number;
+  }): { key: KeyGuess | null; pattern: Pattern | null; classification: FreeClassification | null };
+}
+
+const DISPLAY_SWITCH_NOTES = 8; // require 8 consecutive agreeing notes before changing the displayed key/exercise
+const DISPLAY_COOLDOWN_MS = 2600; // never strobe the headline faster than this during active play
+const FRESH_PAUSE_MS = 6500; // after a real rest, allow a quicker fresh lock
+
+/**
+ * Keeps the room's displayed Key and Exercise calm and grounded when the player slips or pauses.
+ * A stray wrong note or turnaround never causes frantic label flashing.
+ */
+export function createDisplayStabilizer(): DisplayStabilizer {
+  let key: KeyGuess | null = null;
+  let pattern: Pattern | null = null;
+  let classification: FreeClassification | null = null;
+  let lastNoteAt = -Infinity;
+  let lastKeyChangeAt = -Infinity;
+  let lastClassChangeAt = -Infinity;
+
+  let candKeyId: string | null = null;
+  let candKeyCount = 0;
+  let candSig: string | null = null;
+  let candSigCount = 0;
+
+  return {
+    step({ now, rawKey, rawPattern, rawClass, midi }) {
+      const afterPause = now - lastNoteAt > FRESH_PAUSE_MS;
+      lastNoteAt = now;
+
+      // 1. Stabilize Key
+      if (rawKey) {
+        if (!key) {
+          key = rawKey;
+          lastKeyChangeAt = now;
+        } else if (rawKey.scale.id === key.scale.id) {
+          key = rawKey;
+          candKeyId = null;
+          candKeyCount = 0;
+        } else {
+          // If the current note is inside the locked key, don't let noise pull us away
+          const noteFitsCurrent = key.scale.pcs.includes(mod(midi));
+          const sameTonicVariant = rawKey.tonic === key.tonic && rawKey.mode === key.mode;
+          const need = afterPause ? 4 : sameTonicVariant ? 5 : DISPLAY_SWITCH_NOTES;
+          const clearlyBetter = afterPause || sameTonicVariant || rawKey.fit >= key.fit + 0.05;
+          if (clearlyBetter && (!noteFitsCurrent || sameTonicVariant || afterPause)) {
+            if (candKeyId === rawKey.scale.id) candKeyCount++;
+            else {
+              candKeyId = rawKey.scale.id;
+              candKeyCount = 1;
+            }
+            if (candKeyCount >= need && (afterPause || now - lastKeyChangeAt >= DISPLAY_COOLDOWN_MS)) {
+              key = rawKey;
+              lastKeyChangeAt = now;
+              candKeyId = null;
+              candKeyCount = 0;
+            }
+          }
+        }
+      }
+
+      // 2. Stabilize Classification & Pattern
+      if (rawClass) {
+        if (!classification) {
+          classification = rawClass;
+          pattern = rawPattern;
+          lastClassChangeAt = now;
+        } else if (rawClass.signature === classification.signature) {
+          // Quietly refine shape/cardId in-place without flashing
+          classification = rawClass;
+          if (rawPattern) pattern = rawPattern;
+          candSig = null;
+          candSigCount = 0;
+        } else {
+          // Upgrading generic melody -> concrete scale in the SAME key happens smoothly (4 notes);
+          // switching away from an active scale (e.g. due to a mistake) takes 8 consistent notes!
+          const upgradingSameKey =
+            classification.kind === "melody" && rawClass.kind === "scale" && rawClass.key === classification.key;
+          const need = afterPause ? 4 : upgradingSameKey ? 4 : DISPLAY_SWITCH_NOTES;
+          if (candSig === rawClass.signature) candSigCount++;
+          else {
+            candSig = rawClass.signature;
+            candSigCount = 1;
+          }
+          if (candSigCount >= need && (afterPause || upgradingSameKey || now - lastClassChangeAt >= DISPLAY_COOLDOWN_MS)) {
+            classification = rawClass;
+            pattern = rawPattern ?? rawClass.pattern;
+            lastClassChangeAt = now;
+            candSig = null;
+            candSigCount = 0;
+          }
+        }
+      }
+
+      return { key, pattern, classification };
+    },
+  };
 }
 
 // ---------- episode segmentation & accumulation ----------

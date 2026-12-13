@@ -257,8 +257,8 @@
 .fp-neck-inlay { fill: rgba(140, 228, 208, 0.14); }
 .fp-neck-wire { stroke: rgba(160, 220, 214, 0.22); stroke-width: 1.4; }
 .fp-neck-nut { fill: rgba(215, 240, 236, 0.62); }
-.fp-neck-string { stroke: rgba(185, 228, 224, 0.3); transition: stroke 0.16s; }
-.fp-neck-string.is-lit { stroke: rgba(155, 255, 107, 0.78); }
+.fp-neck-string { stroke: rgba(185, 228, 224, 0.28); transition: stroke 0.2s; }
+.fp-neck-string.is-lit { stroke: rgba(155, 255, 107, 0.42); }
 .fp-neck-sname { fill: var(--ink-faint); font: 500 11px var(--font-mono); text-anchor: middle; }
 .fp-neck-sname.is-lit { fill: var(--algae-bright, #9bff6b); }
 .fp-neck-fnum { cursor: pointer; }
@@ -280,17 +280,17 @@
   pointer-events: none;
 }
 
-/* Wind-ribbon motion trail */
-.fp-wind-ribbon {
-  fill: none;
-  stroke-width: 3.2;
+/* Minimal fading step connectors & calm fret afterglow */
+.fp-step-link {
+  stroke: #5de8c8;
+  stroke-width: 2;
   stroke-linecap: round;
-  stroke-linejoin: round;
   pointer-events: none;
-  filter: drop-shadow(0 0 6px rgba(56, 232, 198, 0.55));
 }
 .fp-trail-dot {
-  fill: #38e8c6;
+  fill: rgba(56, 232, 198, 0.28);
+  stroke: rgba(155, 255, 107, 0.55);
+  stroke-width: 1.5;
   pointer-events: none;
 }
 

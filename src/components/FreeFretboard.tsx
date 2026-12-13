@@ -22,35 +22,19 @@ const INLAYS = new Set([3, 5, 7, 9, 15]);
 const DOUBLE_INLAYS = new Set([12]);
 
 const WIDTH = 1000;
-const NUT_X = 52;
+const NUT_X = 68;
 const RIGHT_PAD = 16;
 const BOARD_W = WIDTH - NUT_X - RIGHT_PAD;
 const SPACING = 36;
 const BOARD_TOP = 38;
 const BOARD_BOTTOM = BOARD_TOP + SPACING * 5;
 const HEIGHT = BOARD_BOTTOM + 44;
-const RADIUS = 13.5;
+const RADIUS = 13;
 
 const SCALE_FACTOR = 1 - Math.pow(2, -FREE_FRET_COUNT / 12);
 const wireX = (fret: number) => NUT_X + ((1 - Math.pow(2, -fret / 12)) / SCALE_FACTOR) * BOARD_W;
 const noteX = (fret: number) => (fret === 0 ? NUT_X - 24 : (wireX(fret - 1) + wireX(fret)) / 2);
 const stringY = (s: number) => BOARD_TOP + s * SPACING;
-
-/** Smooth Catmull-Rom-style quadratic ribbon path through the recent played spots. */
-function ribbonPath(points: readonly { x: number; y: number }[]): string {
-  if (points.length < 2) return "";
-  let d = `M${points[0].x.toFixed(1)},${points[0].y.toFixed(1)}`;
-  for (let i = 1; i < points.length; i++) {
-    const prev = points[i - 1];
-    const curr = points[i];
-    const mx = ((prev.x + curr.x) / 2).toFixed(1);
-    const my = ((prev.y + curr.y) / 2).toFixed(1);
-    d += ` Q${prev.x.toFixed(1)},${prev.y.toFixed(1)} ${mx},${my}`;
-  }
-  const last = points[points.length - 1];
-  d += ` L${last.x.toFixed(1)},${last.y.toFixed(1)}`;
-  return d;
-}
 
 export interface FreeFretboardProps {
   board: LiveBoardState;
@@ -83,15 +67,38 @@ export const FreeFretboard = memo(function FreeFretboard({
     return { x, w: Math.max(36, right - x) };
   }, [position]);
 
-  const trailPoints = useMemo(
+  // Keep only the last 5 spots so the neck stays clean and legible — zero neon spaghetti.
+  const recentSpots = useMemo(
     () =>
       board.trail
+        .slice(-5)
         .filter((t) => t.fret <= FREE_FRET_COUNT)
         .map((t) => ({ ...t, x: noteX(t.fret), y: stringY(t.string) })),
     [board.trail],
   );
 
-  const ribbon = useMemo(() => ribbonPath(trailPoints), [trailPoints]);
+  // Short, straight fading step links between the last 3 physical moves; skip giant glitch/overtone leaps.
+  const stepLinks = useMemo(() => {
+    const segs: { key: string; x1: number; y1: number; x2: number; y2: number; opacity: number }[] = [];
+    const pts = recentSpots.slice(-4);
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      if (a.string === b.string && a.fret === b.fret) continue;
+      if (Math.abs(a.fret - b.fret) > 5 || Math.abs(a.string - b.string) > 2) continue;
+      const ratio = i / Math.max(1, pts.length - 1);
+      segs.push({
+        key: `${a.at}-${b.at}-${i}`,
+        x1: a.x,
+        y1: a.y,
+        x2: b.x,
+        y2: b.y,
+        opacity: 0.1 + ratio * 0.34,
+      });
+    }
+    return segs;
+  }, [recentSpots]);
+
   const active = board.active && board.active.fret <= FREE_FRET_COUNT ? board.active : null;
   const whisperSpot = reward?.kind === "whisper-note" && reward.spot && reward.spot.fret <= FREE_FRET_COUNT ? reward : null;
   const beatClass = beat.active ? (beat.index === 0 ? "is-beat-one" : "is-beat") : "";
@@ -156,14 +163,9 @@ export const FreeFretboard = memo(function FreeFretboard({
         aria-label={active ? `Active note ${active.name} on ${STRING_NAMES[active.string]} string fret ${active.fret}` : "Guitar fretboard"}
       >
         <defs>
-          <linearGradient id="fp-ribbon-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="rgba(56, 232, 198, 0.14)" />
-            <stop offset="65%" stopColor="rgba(56, 232, 198, 0.72)" />
-            <stop offset="100%" stopColor="rgba(164, 255, 118, 0.98)" />
-          </linearGradient>
           <radialGradient id="fp-active-glow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="rgba(155, 255, 107, 0.62)" />
-            <stop offset="55%" stopColor="rgba(56, 232, 198, 0.24)" />
+            <stop offset="0%" stopColor="rgba(155, 255, 107, 0.52)" />
+            <stop offset="55%" stopColor="rgba(56, 232, 198, 0.18)" />
             <stop offset="100%" stopColor="rgba(56, 232, 198, 0)" />
           </radialGradient>
         </defs>
@@ -220,13 +222,13 @@ export const FreeFretboard = memo(function FreeFretboard({
             <g key={name + s}>
               <line
                 className={`fp-neck-string ${isActiveString ? "is-lit" : ""}`}
-                x1={noteX(0) - RADIUS}
+                x1={wireX(0)}
                 x2={wireX(FREE_FRET_COUNT)}
                 y1={stringY(s)}
                 y2={stringY(s)}
                 strokeWidth={1 + s * 0.36}
               />
-              <text className={`fp-neck-sname ${isActiveString ? "is-lit" : ""}`} x={10} y={stringY(s) + 4}>
+              <text className={`fp-neck-sname ${isActiveString ? "is-lit" : ""}`} x={13} y={stringY(s) + 4}>
                 {name}
               </text>
             </g>
@@ -282,18 +284,28 @@ export const FreeFretboard = memo(function FreeFretboard({
           );
         })}
 
-        {/* Wind-ribbon motion trail connecting the last played spots across exact strings */}
-        {ribbon ? <path className="fp-wind-ribbon" d={ribbon} stroke="url(#fp-ribbon-grad)" /> : null}
-        {trailPoints.slice(0, -1).map((pt, idx) => {
-          const ratio = (idx + 1) / trailPoints.length;
+        {/* Crisp, minimal fading step connectors (last 3 physical moves) + calm afterglow rings */}
+        {stepLinks.map((seg) => (
+          <line
+            key={seg.key}
+            className="fp-step-link"
+            x1={seg.x1}
+            y1={seg.y1}
+            x2={seg.x2}
+            y2={seg.y2}
+            opacity={seg.opacity}
+          />
+        ))}
+        {recentSpots.slice(0, -1).map((pt, idx) => {
+          const ratio = (idx + 1) / Math.max(1, recentSpots.length);
           return (
             <circle
               key={`tr-${pt.at}-${idx}`}
               className="fp-trail-dot"
               cx={pt.x}
               cy={pt.y}
-              r={4 + ratio * 4.5}
-              opacity={0.18 + ratio * 0.62}
+              r={RADIUS - 1.5}
+              opacity={0.12 + ratio * 0.36}
             />
           );
         })}

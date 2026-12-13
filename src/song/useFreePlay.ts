@@ -41,9 +41,11 @@ import {
 } from "./freeplay";
 import {
   classifyFreePlay,
+  createDisplayStabilizer,
   createEpisodeTracker,
   readCustomExercisesSafe,
   recordFreeEpisode,
+  type DisplayStabilizer,
   type EpisodeTrackerApi,
   type FreeClassification,
   type FreeEpisode,
@@ -127,7 +129,7 @@ const LOOKAHEAD_S = 0.2;
 const TICK_MS = 25;
 const READ_BEATS = 8; // two bars between looks at how the player sits on the click
 const KEY_NOTES = 48;
-const PATTERN_NOTES = 24;
+const PATTERN_NOTES = 28;
 const HISTORY = 128;
 const FRESH_MS = 1500; // a tempo is the player's only while they are playing
 const PLAYING_MS = 3000; // notes this close together count as time spent playing
@@ -345,6 +347,9 @@ export function useFreePlay(input: InputApi, active: boolean) {
   const log = useRef<FreeEntry[] | null>(null);
   const customRef = useRef(readCustomExercisesSafe());
   const rewardRef = useRef<RewardState>(createRewardState((Date.now() & 0xffffff) || 0x51e7a1));
+  const stabilizerRef = useRef<DisplayStabilizer | null>(null);
+  if (!stabilizerRef.current) stabilizerRef.current = createDisplayStabilizer();
+  const stabilizer = stabilizerRef.current;
   const trackerRef = useRef<EpisodeTrackerApi | null>(null);
   if (!trackerRef.current) {
     trackerRef.current = createEpisodeTracker((episode) => {
@@ -380,27 +385,21 @@ export function useFreePlay(input: InputApi, active: boolean) {
       const midis = s.onsets.map((x) => x.midi);
       const keyBefore = s.key?.scale.id;
       const before = `${keyBefore}:${s.pattern}`;
-      s.key = guessKey(midis.slice(-KEY_NOTES)) ?? s.key;
-      const patGuess = s.key ? guessPattern(midis.slice(-PATTERN_NOTES), s.key.scale) : null;
-      s.pattern = patGuess?.pattern ?? (s.key ? s.pattern : null);
+      const rawKey = guessKey(midis.slice(-KEY_NOTES));
+      const evalKey = rawKey ?? s.key;
+      const patGuess = evalKey ? guessPattern(midis.slice(-PATTERN_NOTES), evalKey.scale) : null;
+      const rawPattern = patGuess?.pattern ?? (evalKey ? s.pattern : null);
       s.inKeyLast = patGuess?.inKey ?? s.inKeyLast;
-      if (s.key && s.key.scale.id !== keyBefore) s.vamp = vamp(s.key.scale);
-      if (s.key && s.pattern && `${s.key.scale.id}:${s.pattern}` !== before) {
-        log.current ??= loadFreePlay();
-        s.record = freeRecord(log.current, s.key.scale.id, s.pattern);
-        s.best = null;
-        s.beaten = false;
-      }
 
-      // Update live fretboard position + exact string/fret placement
-      s.board = stepLiveBoard(s.board, o.midi, midis.slice(-16), s.key?.scale ?? null, o.at);
+      // Update live fretboard position + exact string/fret placement against the calm locked key
+      s.board = stepLiveBoard(s.board, o.midi, midis.slice(-10), s.key?.scale ?? rawKey?.scale ?? null, o.at);
       if (s.board.active) rewardOnNote(rewardRef.current, s.board.active);
 
-      // Classify what exercise/scale/technique/loop is being played
-      const cls = classifyFreePlay({
+      // Classify raw stream, then pass through the calm display stabilizer so mistakes never cause frantic switching
+      const rawCls = classifyFreePlay({
         midis: midis.slice(-28),
-        key: s.key,
-        pattern: s.pattern,
+        key: evalKey,
+        pattern: rawPattern,
         inKey: s.inKeyLast,
         division: s.division,
         windowP: s.board.windowP,
@@ -409,7 +408,24 @@ export function useFreePlay(input: InputApi, active: boolean) {
         recentChordMs: f.now - s.lastChordAt,
         customExercises: customRef.current,
       });
-      if (cls) s.classification = cls;
+      const stable = stabilizer.step({
+        now: o.at,
+        rawKey,
+        rawPattern,
+        rawClass: rawCls,
+        midi: o.midi,
+      });
+      s.key = stable.key ?? s.key;
+      s.pattern = stable.pattern ?? s.pattern;
+      s.classification = stable.classification ?? s.classification;
+
+      if (s.key && s.key.scale.id !== keyBefore) s.vamp = vamp(s.key.scale);
+      if (s.key && s.pattern && `${s.key.scale.id}:${s.pattern}` !== before) {
+        log.current ??= loadFreePlay();
+        s.record = freeRecord(log.current, s.key.scale.id, s.pattern);
+        s.best = null;
+        s.beaten = false;
+      }
 
       // Estimate own steady BPM even when the metronome is off
       const ownGap = steadyGap(s.onsets.slice(-8).map((x) => x.at));
@@ -434,7 +450,7 @@ export function useFreePlay(input: InputApi, active: boolean) {
       s.heard = true;
       s.dirty = true;
     });
-  }, [active, listening, subscribe, tracker]);
+  }, [active, listening, subscribe, tracker, stabilizer]);
 
   // Chords: a strum, then what rings just after it; a chord counts once two strums agree
   useEffect(() => {
@@ -483,7 +499,7 @@ export function useFreePlay(input: InputApi, active: boolean) {
       }
       if (s.loop?.map((x) => x.symbol).join(" ") !== before) s.dirty = true;
     });
-  }, [active, listening, subscribe, tracker]);
+  }, [active, listening, subscribe, tracker, stabilizer]);
 
   // The click, the band, phrase-landing Kokoro whispers, and episode ticking
   useEffect(() => {

@@ -67,32 +67,43 @@ export function spellLiveNote(scale: Scale | null, midi: number): string {
 /** Choose the best 4-fret window [p, p+3] for recent notes with strong hysteresis toward `prevP`. */
 export function chooseLiveWindow(midis: readonly number[], prevP: number, scale: Scale | null): number {
   if (!midis.length) return prevP;
-  const tail = midis.slice(-16);
+  // Use a focused recent hand window (last 8 notes) so diagonal climbs up the neck glide smoothly
+  const tail = midis.slice(-8);
   const cagedPs = scale ? new Set(cagedShapes(scale).map((s) => s.p).filter((p): p is number => p !== null)) : null;
+
+  // Only allow open position (p=0) to win if at least 2 recent notes genuinely require frets 0–3
+  // on the low E string (MIDI < 45); otherwise prefer closed playable positions so fret 5 isn't
+  // yanked down to open D/G/B strings or a stray low-E hum.
+  const lowRequired = tail.filter((m) => m < OPEN_MIDI[5] + 4).length;
+  const minP = lowRequired >= 2 || prevP === 0 ? 0 : 1;
+
+  // Check whether the current window already comfortably holds almost all recent notes
+  const curW = windowAt(Math.max(1, prevP));
+  const curLo = prevP === 0 ? OPEN_MIDI[5] : Math.max(OPEN_MIDI[5], curW.low - 1);
+  const curHi = curW.high + 1;
+  const curOutside = tail.filter((m) => m < curLo || m > curHi).length;
+  if (curOutside === 0 && tail.length < 6) return prevP;
 
   let bestP = prevP;
   let bestScore = Infinity;
-  for (let p = 0; p <= 12; p++) {
+  for (let p = minP; p <= 12; p++) {
     const w = windowAt(p === 0 ? 1 : p);
     const lo = p === 0 ? OPEN_MIDI[5] : Math.max(OPEN_MIDI[5], w.low - 1);
     const hi = w.high + 1;
     let out = 0;
-    let openBonus = 0;
     for (const m of tail) {
       if (m < lo || m > hi) out += 10 + Math.min(Math.abs(m - lo), Math.abs(m - hi));
-      if (p === 0 && (OPEN_MIDI as readonly number[]).includes(m)) openBonus -= 0.7;
     }
-    // Check actual fingered movement cost inside this window
     const fingered = fingerLine([...tail], windowAt(Math.max(1, p)));
     let travel = 0;
     for (let i = 1; i < fingered.length; i++) {
       travel += 0.25 * Math.abs(fingered[i].fret - fingered[i - 1].fret);
     }
-    // Hysteresis: prefer staying near the current hand position unless notes really moved away
-    const hysteresis = Math.abs(p - prevP) * 1.15;
-    // Slight gravitational pull toward CAGED positions for the detected key
-    const cagedBonus = cagedPs && (cagedPs.has(p) || (p === 0 && cagedPs.has(0))) ? -1.1 : 0;
-    const score = out + travel + hysteresis + openBonus + cagedBonus;
+    // Strong hysteresis so the hand box glides smoothly instead of jumping on a stray note
+    const hysteresis = Math.abs(p - prevP) * 1.55;
+    const cagedBonus = cagedPs && cagedPs.has(p) && p > 0 ? -0.9 : 0;
+    const openPenalty = p === 0 && lowRequired < 2 ? 4.5 : 0;
+    const score = out + travel + hysteresis + cagedBonus + openPenalty;
     if (score < bestScore) {
       bestScore = score;
       bestP = p;
@@ -126,13 +137,16 @@ export function resolveLiveSpot(
     let cost = 0;
     if (fret >= coreLo && fret <= coreHi) {
       cost += 0;
-    } else if (fret === 0 && windowP <= 2) {
-      cost += 0.35;
+    } else if (fret === 0 && windowP === 0) {
+      cost += 0.25;
+    } else if (fret === 0) {
+      // Closed position: strongly avoid jumping to an open string when a fretted note fits nearby
+      cost += 3.8;
     } else if (fret === coreLo - 1 || fret === coreHi + 1) {
-      cost += 1.35; // 1-fret stretch
+      cost += 1.25; // 1-fret stretch
     } else {
       const dist = fret < coreLo ? coreLo - fret : fret - coreHi;
-      cost += 3.5 + dist * 1.4;
+      cost += 3.2 + dist * 1.3;
     }
 
     // 2. Physical continuity from previous spot
@@ -198,21 +212,9 @@ export function stepLiveBoard(
   at: number,
 ): LiveBoardState {
   const windowP = prev.pinnedP !== null ? prev.pinnedP : chooseLiveWindow(recentMidis, prev.windowP, scale);
-  // If the window shifted cleanly, re-finger the recent trail inside the new window so the ribbon stays coherent
-  let priorTrail = prev.trail;
-  if (windowP !== prev.windowP && priorTrail.length > 1) {
-    const refingered = fingerLine(priorTrail.map((t) => t.midi), windowAt(Math.max(1, windowP)));
-    priorTrail = priorTrail.map((t, i) => ({
-      ...t,
-      string: refingered[i]?.string ?? t.string,
-      fret: refingered[i]?.fret ?? t.fret,
-      name: spellLiveNote(scale, t.midi),
-      ...(() => {
-        const d = degreeLabelIn(scale, t.midi);
-        return { degree: d.degree, inKey: scale ? d.idx >= 0 : true, isChordTone: d.isChordTone };
-      })(),
-    }));
-  }
+  // Keep already-played trail spots in place during automatic sliding so diagonal climbs up the
+  // neck read naturally from low frets into high frets instead of scrambling backwards.
+  const priorTrail = prev.trail;
 
   const spot = resolveLiveSpot(midi, windowP, priorTrail, scale, at);
   const trail = [...priorTrail, spot].slice(-TRAIL_MAX);

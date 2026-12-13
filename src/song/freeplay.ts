@@ -95,9 +95,11 @@ export function createOnsets(): (frame: { midi: number | null; rms: number; now:
 
 // ---------- the key ----------
 
-// Krumhansl–Kessler key profiles: how much each scale degree belongs
+// Krumhansl–Kessler key profiles + harmonic minor variant (raised 7th + flat 6th) so harmonic
+// minor scales lock on cleanly without being pulled toward relative major or natural minor.
 const MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
 const MINOR_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+const HARMONIC_MINOR_PROFILE = [6.35, 2.15, 3.55, 5.38, 2.2, 3.62, 2.2, 4.82, 4.25, 2.15, 2.25, 4.45];
 const MIN_NOTES = 8;
 const MIN_PITCH_CLASSES = 4;
 const TURN_WEIGHT = 3; // where a line starts or turns says more about the key than the notes in between
@@ -136,12 +138,14 @@ export function guessKey(midis: number[]): KeyGuess | null {
   });
   if (weight.filter((w) => w > 0).length < MIN_PITCH_CLASSES) return null;
   let best: { tonic: number; mode: "major" | "minor"; fit: number } | null = null;
-  for (let tonic = 0; tonic < 12; tonic++)
-    for (const mode of ["major", "minor"] as const) {
-      const profile = mode === "major" ? MAJOR_PROFILE : MINOR_PROFILE;
-      const fit = correlation(weight, profile.map((_, pc) => profile[mod(pc - tonic)]));
-      if (!best || fit > best.fit) best = { tonic, mode, fit };
-    }
+  for (let tonic = 0; tonic < 12; tonic++) {
+    const majFit = correlation(weight, MAJOR_PROFILE.map((_, pc) => MAJOR_PROFILE[mod(pc - tonic)]));
+    if (!best || majFit > best.fit) best = { tonic, mode: "major", fit: majFit };
+    const natFit = correlation(weight, MINOR_PROFILE.map((_, pc) => MINOR_PROFILE[mod(pc - tonic)]));
+    const harmFit = correlation(weight, HARMONIC_MINOR_PROFILE.map((_, pc) => HARMONIC_MINOR_PROFILE[mod(pc - tonic)]));
+    const minFit = Math.max(natFit, harmFit);
+    if (!best || minFit > best.fit) best = { tonic, mode: "minor", fit: minFit };
+  }
   if (!best || best.fit < 0.45) return null;
   const { tonic, mode } = best;
   if (mode === "major") return { ...best, scale: makeScale(tonic, "major") };
@@ -167,7 +171,8 @@ export function guessPattern(midis: number[], scale: Scale): { pattern: Pattern;
   const steps = at.slice(1).map((p, i) => p - at[i]).filter((s) => s !== 0);
   if (steps.length < MIN_STEPS) return null;
   const share = (size: number) => steps.filter((s) => Math.abs(s) === size).length / steps.length;
-  if (share(1) >= 0.7) return { pattern: "run", inKey };
+  // Forgiving of occasional skipped notes or slips while running a scale
+  if (share(1) >= 0.6 || (share(1) >= 0.52 && share(1) + share(2) >= 0.8)) return { pattern: "run", inKey };
   if (share(2) < 0.45) return { pattern: "melody", inKey };
   // thirds in a row, in one direction: 1 at a time is thirds, 2 a triad, 3 a 7th chord
   const runs: number[] = [];
