@@ -828,3 +828,106 @@
   .progress-history-table td:nth-child(3) { grid-column: 1 / -1; grid-row: 2; }
   .progress-history-cell-label { display: block; margin-bottom: 5px; color: var(--ink-faint); font-size: 9px; }
 }
+
+/* Free Play · Drift Analysis card */
+.pr-fp-card {
+  display: grid;
+  gap: 18px;
+}
+.pr-fp-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font: 400 11.5px var(--font-mono);
+  color: var(--ink-faint);
+}
+.pr-fp-kpis strong {
+  color: var(--algae-cyan, #38e8c6);
+  font-weight: 500;
+}
+.pr-fp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.pr-fp-col {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+.pr-fp-list,
+.pr-fp-recs {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pr-fp-list li,
+.pr-fp-recs li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(4, 12, 24, 0.56);
+}
+.pr-fp-row-main,
+.pr-fp-recs li > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.pr-fp-row-main strong,
+.pr-fp-recs strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+.pr-fp-row-main small,
+.pr-fp-recs small {
+  color: var(--ink-faint);
+  font: 400 11px/1.4 var(--font-mono);
+}
+.pr-fp-btn {
+  flex: none;
+  padding: 6px 12px;
+  border: 1px solid rgba(56, 232, 198, 0.36);
+  border-radius: 8px;
+  background: rgba(14, 48, 52, 0.58);
+  color: var(--algae-cyan, #38e8c6);
+  font: 500 11.5px var(--font-mono);
+  cursor: pointer;
+  transition: background 0.16s, border-color 0.16s;
+}
+.pr-fp-btn:hover {
+  background: rgba(24, 82, 84, 0.72);
+  border-color: var(--algae-cyan, #38e8c6);
+}
+.pr-fp-zones {
+  display: grid;
+  gap: 8px;
+}
+.pr-fp-zone {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 10px;
+  font: 400 11.5px var(--font-mono);
+  color: var(--ink-soft);
+}
+.pr-fp-zone em {
+  font-style: normal;
+  text-align: right;
+  color: var(--ink-faint);
+}
+.pr-fp-rec-title {
+  margin-top: 8px;
+}
+@media (max-width: 780px) {
+  .pr-fp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

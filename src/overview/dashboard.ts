@@ -5,6 +5,7 @@ import { addDays, BOXES, chronologicalAttempts, type Store } from "../song/leitn
 import { loadArc, newCards, planBlocks, ROLE_LABEL, type Arc, type Role } from "../song/planner";
 import { allAttempts, buildProfile, type MistakeClass, type SkillProfile, type Weakness } from "../song/profile";
 import { familyOf } from "../song/stats";
+import { buildFreePlayInsights, type FreePlayInsights } from "../song/freeAnalysis";
 import type { LeadSheet } from "../tunes/musicxml";
 
 // Read-only analytics & scheduler transparency for the Progress dashboard.
@@ -77,7 +78,7 @@ export interface PlannedBlockPreview {
 }
 
 export interface SchedulerExplanation {
-  focusKind: "weakness-arc" | "run-bars" | "goal" | "neglected" | "balanced";
+  focusKind: "weakness-arc" | "run-bars" | "goal" | "neglected" | "freeplay" | "balanced";
   focusHeadline: string;
   focusReason: string;
   arcDay: number | null;
@@ -150,11 +151,12 @@ export function buildPracticeDashboard(
   stores: { tuneId: string; store: Store }[],
   day: string,
   latencyOk = true,
+  freeInsights?: FreePlayInsights | null,
 ): PracticeDashboard {
   const attempts = allAttempts(stores);
   const profile = buildProfile(attempts, day, latencyOk);
 
-  // Aggregate daily practice minutes & session counts across all stores
+  // Aggregate daily practice minutes & session counts across all stores + Free Play episodes
   const byDay = new Map<string, { minutes: number; sessions: number }>();
   let totalMinutes = 0;
   let totalSessions = 0;
@@ -174,6 +176,17 @@ export function buildPracticeDashboard(
       if (!a.day || a.result === "skip") continue;
       const cur = byDay.get(a.day);
       if (!cur) byDay.set(a.day, { minutes: Math.max(1, Math.round((a.secs || 30) / 60)), sessions: 1 });
+    }
+  }
+  if (freeInsights) {
+    for (const [d, secs] of freeInsights.byDaySeconds) {
+      const mins = secs / 60;
+      if (mins <= 0) continue;
+      totalMinutes += mins;
+      const cur = byDay.get(d) ?? { minutes: 0, sessions: 0 };
+      cur.minutes += mins;
+      if (cur.sessions === 0) cur.sessions = 1;
+      byDay.set(d, cur);
     }
   }
 
@@ -305,6 +318,7 @@ export function explainScheduling({
   profile,
   day,
   arc = loadArc(),
+  freeInsights = buildFreePlayInsights(day),
 }: {
   sheet: LeadSheet;
   deck: Deck;
@@ -312,6 +326,7 @@ export function explainScheduling({
   profile: SkillProfile;
   day: string;
   arc?: Arc | null;
+  freeInsights?: FreePlayInsights | null;
 }): SchedulerExplanation {
   const goal = loadActiveGoal(sheet, deck);
   const plan = planBlocks(deck, store, day, {
@@ -320,6 +335,7 @@ export function explainScheduling({
     profile,
     arc,
     goal,
+    freeInsights,
   });
 
   const byId = new Map(deck.cards.map((c) => [c.id, c]));
@@ -384,6 +400,10 @@ export function explainScheduling({
       focusKind = "goal";
       focusHeadline = plan.why;
       focusReason = "Prioritizing unfinished tasks needed to demonstrate your active musical goal at target tempo.";
+    } else if (plan.why.startsWith("Free Play")) {
+      focusKind = "freeplay";
+      focusHeadline = plan.why;
+      focusReason = "Detected directly from your recent Free Play sessions — the planner brings this forward so your organic playing shapes Practice Mode.";
     } else if (plan.why.includes("days")) {
       focusKind = "neglected";
       focusHeadline = plan.why;

@@ -33,6 +33,8 @@ export interface TreeInput {
   credit: Record<string, number>;
   tunes: { id: string; title: string; key: string; fill: number }[]; // key: "D-minor"
   free: FreeEntry[];
+  /** Graduated per-skill fill ("M0/run", "m9/thirds", "M0/run:triplets") derived from Free Play episodes. */
+  freeFill?: ReadonlyMap<string, number>;
   lit: Set<string>; // card ids that moved this session
   stagger?: boolean; // several tunes in one key: every other one further out, so their names clear each other
 }
@@ -93,10 +95,13 @@ export function buildTree(input: TreeInput): { nodes: TreeNode[]; edges: TreeEdg
     if (!t || input.cards[id]) continue;
     note(`${hubOf(t.root, t.kind !== "major")}/${t.rhythm ? `${t.drill}:${t.rhythm}` : t.drill}`, Math.min(1, c) * 0.12, false);
   }
-  // playing a pattern freely counts as having been there
+  // playing a pattern freely counts as having been there — graduated fill from recorded Free Play episodes
   for (const e of input.free) {
     const t = parseScaleId(`scale:${e.key}:${e.pattern === "melody" ? "run" : e.pattern}`);
-    if (t) note(`${hubOf(t.root, t.kind !== "major")}/${t.drill}`, 0.1, false);
+    if (t) note(`${hubOf(t.root, t.kind !== "major")}/${t.drill}`, 0.14, false);
+  }
+  if (input.freeFill) {
+    for (const [skillKey, val] of input.freeFill) note(skillKey, val, false);
   }
 
   // a key also grows with the tunes played in it, not only with its drills

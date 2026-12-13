@@ -5,6 +5,7 @@ import { clickBuffer, harmonicBuffer, OneShots, padBuffer, type PlayOptions } fr
 import type { GuitarTone } from "../audio/tone";
 import { playBass, playGuitar, playGuitarStrum } from "../audio/voices";
 import { categoryRoomScale, createBus, speechVolume, type ManagedBus } from "../audio/volume";
+import { hushWhisper, parseNoteWhisper, playWhisper } from "../audio/whisper";
 import { mod } from "../musicTheory";
 
 // Small sounds around the exercises: a soft chord under your own-pace playing, a bass note for the
@@ -117,6 +118,30 @@ export function lift() {
 }
 
 /**
+ * A key-aware acoustic overtone shimmer for Free Play pocket milestones & personal bests:
+ * pitched softly to the active tonic's octave + fifth (+ ninth on records) so it blends seamlessly
+ * into whatever key the guitarist is riding.
+ */
+export function shimmer(tonicPc?: number, record = false) {
+  const a = ready();
+  if (!a) return;
+  const base = tonicPc !== undefined ? 72 + mod(tonicPc) : 76;
+  const notes = record ? [base, base + 7, base + 12, base + 14] : [base, base + 7, base + 12];
+  notes.forEach((m, i) => {
+    const pan = notes.length > 1 ? ((i / (notes.length - 1)) * 2 - 1) * 0.24 : 0;
+    a.shots.play(
+      harmonicBuffer(m),
+      a.out,
+      a.now + i * (record ? 0.085 : 0.105),
+      record ? 0.28 : 0.19,
+      record ? 1.8 : 1.35,
+      0.45,
+      cueOpts({ pan, room: 0.48 }),
+    );
+  });
+}
+
+/**
  * A few bars of air between sessions: the home chord opened out slowly, then its fourth and
  * back. Returns how long it lasts, in ms (0 when audio isn't running).
  */
@@ -147,13 +172,22 @@ export function interlude(tonic: number, minor: boolean): number {
 export function hush() {
   shots?.stopAll();
   pads?.stopAll();
+  hushWhisper();
 }
 
-/** Speaks a card title, chord symbols read the way a musician says them. */
+/**
+ * Speaks a note name via the velvet Kokoro whisper sprite, or a longer card title softly.
+ * Single note names never invoke the jarring browser robot speech engine.
+ */
 export function say(text: string) {
   try {
     const vol = speechVolume();
     if (vol <= 0) return;
+    const whisperKey = parseNoteWhisper(text);
+    if (whisperKey) {
+      void playWhisper(whisperKey);
+      return;
+    }
     const synth = window.speechSynthesis;
     if (!synth) return;
     synth.cancel();
@@ -169,8 +203,8 @@ export function say(text: string) {
       .replace(/·/g, ",")
       .replace(/–/g, " ");
     const u = new SpeechSynthesisUtterance(spoken);
-    u.rate = 1.02;
-    u.volume = vol;
+    u.rate = 0.96;
+    u.volume = vol * 0.85;
     synth.speak(u);
   } catch {
     // no speech here

@@ -6,6 +6,7 @@ import { techniqueFamily } from "./technique";
 import type { Axis, MistakeClass, SkillProfile, Weakness } from "./profile";
 import { familyOf } from "./stats";
 import { GOAL_LABELS, goalProgress, type Goal } from "./goals";
+import type { FreePlayInsights } from "./freeAnalysis";
 
 // A session with a shape, as a teacher would plan it: hands first (a key- and position-anchored
 // warm-up), then the one thing most worth working on (the focus), an in-key pattern-breaker /
@@ -166,6 +167,8 @@ export interface PlanOptions {
   arc?: Arc | null;
   exclude?: Set<string>;
   goal?: Goal | null;
+  /** Optional Free Play insights: skips redundant warm-ups already played today & elevates Free Play trouble spots. */
+  freeInsights?: FreePlayInsights | null;
 }
 
 export function planBlocks(deck: Deck, store: Store, day: string, opts: PlanOptions): SessionPlan {
@@ -355,7 +358,9 @@ export function planBlocks(deck: Deck, store: Store, day: string, opts: PlanOpti
     base.find((id) => !used.has(id) && !excluded(id) && byId.get(id)?.family === "scales" && known(id));
   const homeArpWarm = findKnown((c) => isHomeArp(c) && c.p === activePos) ?? findKnown((c) => isHomeArp(c));
   const techWarm = !hasDeckScales ? findKnown((c) => c.family === "technique") : undefined;
-  const warm = homeScaleWarm ?? homeArpWarm ?? techWarm;
+  const candidateWarm = homeScaleWarm ?? homeArpWarm ?? techWarm;
+  // If the player already warmed up cleanly on this exact card in Free Play today, don't nag it again.
+  const warm = candidateWarm && opts.freeInsights?.warmedUpToday.has(candidateWarm) ? undefined : candidateWarm;
   const warmup: string[] = [];
 
   // focus: the arc's mistake, where it shows most (capped at MAX_FOCUS = 3)
@@ -410,6 +415,24 @@ export function planBlocks(deck: Deck, store: Store, day: string, opts: PlanOpti
     if (id) {
       focus = [id];
       why = `${GOAL_LABELS[goal.kind]} · ${byId.get(id)!.title}`;
+    }
+  }
+  if (!focus.length && opts.freeInsights && !goal) {
+    // Free Play spotted a timing/intonation trouble spot or a clean exercise ready for its next rung
+    const trouble = opts.freeInsights.troubleSpots.find(
+      (s) => byId.has(s.cardId) && !used.has(s.cardId) && !excluded(s.cardId) && !whole(s.cardId),
+    );
+    if (trouble) {
+      focus = [trouble.cardId];
+      why = trouble.reason;
+    } else {
+      const next = opts.freeInsights.readyToAdvance.find(
+        (r) => byId.has(r.nextCardId) && !used.has(r.nextCardId) && !excluded(r.nextCardId) && unlocked(byId.get(r.nextCardId), store),
+      );
+      if (next) {
+        focus = [next.nextCardId];
+        why = `Free Play · ${next.reason}`;
+      }
     }
   }
   if (!focus.length && opts.profile && !goal) {
@@ -569,6 +592,7 @@ export interface CurriculumPlanOptions {
   scaleIds?: readonly string[]; // standalone scales selected in the curriculum
   skipSongs?: ReadonlySet<string>; // unconfirmed thin parts: kept out of learning until confirmed in Library
   avoid?: ReadonlySet<string>; // already played in this sitting: prefer fresh material for a next round
+  freeInsights?: FreePlayInsights | null;
 }
 
 export function planCurriculum(deck: Deck, store: Store, day: string, opts: CurriculumPlanOptions): SessionPlan {
@@ -614,6 +638,14 @@ export function planCurriculum(deck: Deck, store: Store, day: string, opts: Curr
       if (byId.has(id) && !whole(id)) take(focus, id);
     }
     if (focus.length) why = weak.fact;
+  }
+  if (!focus.length && opts.freeInsights && !opts.short) {
+    const trouble = opts.freeInsights.troubleSpots.find((s) => byId.has(s.cardId) && !whole(s.cardId));
+    if (trouble && take(focus, trouble.cardId)) why = trouble.reason;
+    else {
+      const next = opts.freeInsights.readyToAdvance.find((r) => byId.has(r.nextCardId));
+      if (next && take(focus, next.nextCardId)) why = `Free Play · ${next.reason}`;
+    }
   }
 
   // 3. every selected song: the lead first, then the others as the deck has them

@@ -6,6 +6,7 @@ import { isValidBarBook } from "../song/bars";
 import { ECHO_KEY, validEcho } from "../song/echoStats";
 import { NECK_KEY, validNeck } from "../song/neckStats";
 import { validCustomExerciseBook } from "../song/customExercises";
+import { FREE_LOG_KEY, validFreeEpisode, validFreeSessionBook } from "../song/freeSession";
 import { SHAPES_KEY, validShapeBook } from "../song/scaleShapes";
 import { validTriadStore } from "../triads/model";
 
@@ -50,7 +51,7 @@ export interface MergeResult {
   revision: number;
 }
 
-const SETTINGS = new Set(["guitar-key", "guitar-tune", "guitar-arc", "guitar-freeplay", "guitar-freeplay-prefs", "guitar-ear-v1", "guitar-skills", "guitar-goals-v1", "guitar-triads-v1", "guitar-session-set", SHAPES_KEY, "guitar-custom-exercises-v1", "guitar-curriculum-v1", "guitar-repertoire-v1", CARRY_KEY, ECHO_KEY, NECK_KEY]);
+const SETTINGS = new Set(["guitar-key", "guitar-tune", "guitar-arc", "guitar-freeplay", "guitar-freeplay-prefs", FREE_LOG_KEY, "guitar-ear-v1", "guitar-skills", "guitar-goals-v1", "guitar-triads-v1", "guitar-session-set", SHAPES_KEY, "guitar-custom-exercises-v1", "guitar-curriculum-v1", "guitar-repertoire-v1", CARRY_KEY, ECHO_KEY, NECK_KEY]);
 const reserved = (key: string) => key === "prototype" || Object.prototype.hasOwnProperty.call(Object.prototype, key);
 export function syncableStorageKey(key: string): boolean {
   return SETTINGS.has(key) || key.startsWith("guitar-song-deck:") || key.startsWith("guitar-learn:");
@@ -129,6 +130,7 @@ function session(value: unknown): boolean {
 
 function validFragments(tx: SyncTransaction, value: unknown): boolean {
   if (tx.key === "guitar-freeplay") return Array.isArray(value) && value.every(validFreeEntry);
+  if (tx.key === FREE_LOG_KEY) return isRecord(value) && optional(value.episodes, (eps) => Array.isArray(eps) && eps.every(validFreeEpisode));
   if (!isRecord(value)) return false;
   if (tx.kind === "tune") return (value.id === undefined || value.id === tx.key)
     && optional(value.name, (name) => typeof name === "string") && optional(value.xml, (xml) => typeof xml === "string" && xml.length <= 20 * 1024 * 1024)
@@ -219,6 +221,7 @@ function validPayload(tx: SyncTransaction, raw: string | null): boolean {
     return Object.values(value.cards).every(validCard);
   }
   if (tx.key === "guitar-freeplay") return Array.isArray(value) && value.every(validFreeEntry);
+  if (tx.key === FREE_LOG_KEY) return validFreeSessionBook(value);
   if (tx.key === "guitar-goals-v1") return validGoalData(value);
   if (tx.key === "guitar-ear-v1") return validEar(value);
   if (tx.key === "guitar-triads-v1") return validTriadStore(value);
@@ -290,7 +293,7 @@ export function compactValues(before: string | null, after: string | null, key?:
   const diff = (a: unknown, b: unknown, path: string): [unknown, unknown] => {
     if (canonical(a) === canonical(b)) return [undefined, undefined];
     if (/^(cards|bars)\.[^.]+$/.test(path) || /\.mastery\.[^.]+$/.test(path)) return [a, b];
-    if ((path === "history" || path === "sessions") && Array.isArray(a) && Array.isArray(b)) {
+    if ((path === "history" || path === "sessions" || path === "episodes") && Array.isArray(a) && Array.isArray(b)) {
       const added = addedRows(a, b);
       return added.length ? [[], added] : [undefined, undefined];
     }

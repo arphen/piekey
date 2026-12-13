@@ -274,9 +274,18 @@ export function homeTreeProgress(
       const t = d.track;
       const st = shared.cards[t.id];
       const box = st?.box ?? 0;
-      const bpm = st?.bpm ?? t.bpm;
-      const locked = Boolean(t.needs) && (shared.cards[t.needs!]?.box ?? 0) < 2 && (shared.credit[t.id] ?? 0) < 1;
-      out.set(n.id, { fill: box / BOXES, box, locked, tempo: { bpm, start: t.bpm, goal: t.goalBpm }, tags: box >= 4 ? ["mastered"] : box > 0 ? ["growing"] : [] });
+      const freeF = map.foundationFill?.get(t.id) ?? 0;
+      const freeBpm = map.foundationTempo?.get(t.id) ?? 0;
+      const combinedFill = Math.max(box / BOXES, freeF);
+      const bpm = Math.max(st?.bpm ?? t.bpm, freeBpm || 0);
+      const locked = Boolean(t.needs) && (shared.cards[t.needs!]?.box ?? 0) < 2 && (shared.credit[t.id] ?? 0) < 1 && (map.foundationFill?.get(t.needs!) ?? 0) < 0.35;
+      out.set(n.id, {
+        fill: combinedFill,
+        box,
+        locked,
+        tempo: { bpm, start: t.bpm, goal: t.goalBpm },
+        tags: combinedFill >= 0.8 ? ["mastered"] : combinedFill > 0 ? ["growing"] : [],
+      });
     }
   }
   return out;

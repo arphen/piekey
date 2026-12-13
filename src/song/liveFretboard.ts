@@ -1,0 +1,313 @@
+import type { FretNote, NoteRole, Position } from "../core/contract";
+import { OPEN_MIDI } from "../core/scales";
+import { mod, pitchClassToName } from "../musicTheory";
+import { fingerLine, windowAt, type Fingered } from "./fingering";
+import { spellIn, type Scale } from "./harmony";
+import { cagedShapes, type ShapeLetter } from "./scaleShapes";
+
+// Live guitar fretboard state & intelligent string/position tracking for Free Play.
+//
+// Because a standard microphone hears pitch rather than which string was plucked, showing the
+// *right* string and fret in real time requires modelling how a guitarist's hand actually moves:
+//   1. Smooth hand-window tracking (hysteresis so the box stays calm instead of jumping).
+//   2. Full-phrase Viterbi fingering (`fingerLine`) blended with immediate continuity from the last
+//      2-3 played spots so ascending lines stay on ascending strings, chromatic spiders stay 4 notes
+//      per string, and open strings resolve naturally in open position.
+//   3. One-tap manual pin (clicking any fret or CAGED shape locks the window there immediately).
+
+export interface LiveSpot {
+  midi: number;
+  string: number; // 0 = high e .. 5 = low E
+  fret: number; // 0..22
+  name: string; // spelled in the active key ("F♯", "B♭", etc.)
+  degree: string; // "1", "♭3", "5", or "" outside key
+  at: number; // performance.now() timestamp
+  inKey: boolean;
+  isChordTone: boolean; // root, 3rd, 5th, or 7th of active scale
+}
+
+export interface LiveBoardState {
+  windowP: number; // active 4-fret core start (0..15)
+  pinnedP: number | null; // non-null when the player manually pinned a fret/shape
+  shape: ShapeLetter | null; // matching CAGED shape if a scale is active
+  trail: LiveSpot[]; // newest last, up to TRAIL_MAX
+  active: LiveSpot | null; // the latest note
+  fretSpan: number; // horizontal fret span over the recent trail
+  fretHits: Record<string, number>; // "string:fret" -> hit count this visit (for neck map)
+}
+
+export const FREE_FRET_COUNT = 15;
+const TRAIL_MAX = 12;
+const DEGREE_LABELS_MAJOR = ["1", "2", "3", "4", "5", "6", "7"];
+const DEGREE_LABELS_MINOR = ["1", "2", "♭3", "4", "5", "♭6", "♭7"];
+const DEGREE_LABELS_HARM = ["1", "2", "♭3", "4", "5", "♭6", "7"];
+const DEGREE_LABELS_MEL = ["1", "2", "♭3", "4", "5", "6", "7"];
+
+export function degreeLabelIn(scale: Scale | null, midi: number): { degree: string; idx: number; isChordTone: boolean } {
+  if (!scale) return { degree: "", idx: -1, isChordTone: false };
+  const pc = mod(midi);
+  const idx = scale.pcs.indexOf(pc);
+  if (idx < 0) return { degree: "", idx: -1, isChordTone: false };
+  const labels =
+    scale.kind === "major"
+      ? DEGREE_LABELS_MAJOR
+      : scale.kind === "harmonicMinor"
+        ? DEGREE_LABELS_HARM
+        : scale.kind === "melodicMinor"
+          ? DEGREE_LABELS_MEL
+          : DEGREE_LABELS_MINOR;
+  return { degree: labels[idx] ?? String(idx + 1), idx, isChordTone: idx === 0 || idx === 2 || idx === 4 || idx === 6 };
+}
+
+export function spellLiveNote(scale: Scale | null, midi: number): string {
+  if (scale) return spellIn(scale, midi);
+  return pitchClassToName(mod(midi)).replace("#", "♯").replace("b", "♭");
+}
+
+/** Choose the best 4-fret window [p, p+3] for recent notes with strong hysteresis toward `prevP`. */
+export function chooseLiveWindow(midis: readonly number[], prevP: number, scale: Scale | null): number {
+  if (!midis.length) return prevP;
+  const tail = midis.slice(-16);
+  const cagedPs = scale ? new Set(cagedShapes(scale).map((s) => s.p).filter((p): p is number => p !== null)) : null;
+
+  let bestP = prevP;
+  let bestScore = Infinity;
+  for (let p = 0; p <= 12; p++) {
+    const w = windowAt(p === 0 ? 1 : p);
+    const lo = p === 0 ? OPEN_MIDI[5] : Math.max(OPEN_MIDI[5], w.low - 1);
+    const hi = w.high + 1;
+    let out = 0;
+    let openBonus = 0;
+    for (const m of tail) {
+      if (m < lo || m > hi) out += 10 + Math.min(Math.abs(m - lo), Math.abs(m - hi));
+      if (p === 0 && (OPEN_MIDI as readonly number[]).includes(m)) openBonus -= 0.7;
+    }
+    // Check actual fingered movement cost inside this window
+    const fingered = fingerLine([...tail], windowAt(Math.max(1, p)));
+    let travel = 0;
+    for (let i = 1; i < fingered.length; i++) {
+      travel += 0.25 * Math.abs(fingered[i].fret - fingered[i - 1].fret);
+    }
+    // Hysteresis: prefer staying near the current hand position unless notes really moved away
+    const hysteresis = Math.abs(p - prevP) * 1.15;
+    // Slight gravitational pull toward CAGED positions for the detected key
+    const cagedBonus = cagedPs && (cagedPs.has(p) || (p === 0 && cagedPs.has(0))) ? -1.1 : 0;
+    const score = out + travel + hysteresis + openBonus + cagedBonus;
+    if (score < bestScore) {
+      bestScore = score;
+      bestP = p;
+    }
+  }
+  return bestP;
+}
+
+/**
+ * Resolve one incoming MIDI pitch to the most physically natural (string, fret) given the active
+ * hand window and the immediately preceding played spots.
+ */
+export function resolveLiveSpot(
+  midi: number,
+  windowP: number,
+  prev: readonly LiveSpot[],
+  scale: Scale | null,
+  at: number,
+): LiveSpot {
+  const last = prev[prev.length - 1] ?? null;
+  const prev2 = prev[prev.length - 2] ?? null;
+  const coreLo = windowP === 0 ? 0 : windowP;
+  const coreHi = windowP === 0 ? 4 : windowP + 3;
+
+  let best: Fingered & { cost: number } = { string: 0, fret: 0, cost: Infinity };
+  for (let s = 0; s < 6; s++) {
+    const fret = midi - OPEN_MIDI[s];
+    if (fret < 0 || fret > FREE_FRET_COUNT + 5) continue;
+
+    // 1. Window fit cost
+    let cost = 0;
+    if (fret >= coreLo && fret <= coreHi) {
+      cost += 0;
+    } else if (fret === 0 && windowP <= 2) {
+      cost += 0.35;
+    } else if (fret === coreLo - 1 || fret === coreHi + 1) {
+      cost += 1.35; // 1-fret stretch
+    } else {
+      const dist = fret < coreLo ? coreLo - fret : fret - coreHi;
+      cost += 3.5 + dist * 1.4;
+    }
+
+    // 2. Physical continuity from previous spot
+    if (last) {
+      const df = Math.abs(fret - last.fret);
+      const ds = s - last.string; // negative = moving toward high e
+      const dm = midi - last.midi;
+      if (dm === 0) {
+        // Same pitch repeated -> stay on the exact same string/fret!
+        cost += ds === 0 && df === 0 ? -3.0 : 4.0;
+      } else {
+        cost += df * 0.42 + Math.abs(ds) * 0.38;
+        // Semitone or whole-tone step: strongly prefer staying on the SAME string inside the window
+        if (Math.abs(dm) <= 2 && ds === 0 && fret >= coreLo - 1 && fret <= coreHi + 1) cost -= 0.9;
+        // Ascending pitch moving to a thicker string (or descending to thinner) is awkward unless intentional
+        if ((dm > 0 && ds > 0) || (dm < 0 && ds < 0)) cost += 1.8;
+        // Skipping 2+ strings for a small interval is unlikely
+        if (Math.abs(ds) >= 2 && Math.abs(dm) <= 5) cost += 1.6;
+        // Chromatic spider continuity: 3rd/4th consecutive semitone on same string stays on that string
+        if (prev2 && last.string === prev2.string && Math.abs(last.midi - prev2.midi) <= 2 && Math.abs(dm) <= 2 && ds === 0 && df <= 3) {
+          cost -= 0.65;
+        }
+      }
+    } else {
+      // No prior note: slight preference for middle strings / comfortable frets
+      cost += Math.abs(s - 3) * 0.08;
+    }
+
+    if (cost < best.cost) best = { string: s, fret, cost };
+  }
+
+  const deg = degreeLabelIn(scale, midi);
+  return {
+    midi,
+    string: best.string,
+    fret: best.fret,
+    name: spellLiveNote(scale, midi),
+    degree: deg.degree,
+    at,
+    inKey: scale ? deg.idx >= 0 : true,
+    isChordTone: deg.isChordTone,
+  };
+}
+
+export function initialLiveBoard(defaultP = 5): LiveBoardState {
+  return {
+    windowP: defaultP,
+    pinnedP: null,
+    shape: null,
+    trail: [],
+    active: null,
+    fretSpan: 0,
+    fretHits: {},
+  };
+}
+
+/** Advance live fretboard state on a newly heard note onset. */
+export function stepLiveBoard(
+  prev: LiveBoardState,
+  midi: number,
+  recentMidis: readonly number[],
+  scale: Scale | null,
+  at: number,
+): LiveBoardState {
+  const windowP = prev.pinnedP !== null ? prev.pinnedP : chooseLiveWindow(recentMidis, prev.windowP, scale);
+  // If the window shifted cleanly, re-finger the recent trail inside the new window so the ribbon stays coherent
+  let priorTrail = prev.trail;
+  if (windowP !== prev.windowP && priorTrail.length > 1) {
+    const refingered = fingerLine(priorTrail.map((t) => t.midi), windowAt(Math.max(1, windowP)));
+    priorTrail = priorTrail.map((t, i) => ({
+      ...t,
+      string: refingered[i]?.string ?? t.string,
+      fret: refingered[i]?.fret ?? t.fret,
+      name: spellLiveNote(scale, t.midi),
+      ...(() => {
+        const d = degreeLabelIn(scale, t.midi);
+        return { degree: d.degree, inKey: scale ? d.idx >= 0 : true, isChordTone: d.isChordTone };
+      })(),
+    }));
+  }
+
+  const spot = resolveLiveSpot(midi, windowP, priorTrail, scale, at);
+  const trail = [...priorTrail, spot].slice(-TRAIL_MAX);
+  const frets = trail.map((t) => t.fret);
+  const fretSpan = frets.length >= 2 ? Math.max(...frets) - Math.min(...frets) : 0;
+
+  let shape: ShapeLetter | null = null;
+  if (scale) {
+    let bestD = Infinity;
+    for (const s of cagedShapes(scale)) {
+      if (s.p === null) continue;
+      const d = Math.min(Math.abs(s.p - windowP), Math.abs(s.p + 12 - windowP), Math.abs(s.p - 12 - windowP));
+      if (d <= 2 && d < bestD) {
+        bestD = d;
+        shape = s.id as ShapeLetter;
+      }
+    }
+  }
+
+  const hitKey = `${spot.string}:${spot.fret}`;
+  const fretHits = { ...prev.fretHits, [hitKey]: (prev.fretHits[hitKey] ?? 0) + 1 };
+
+  return {
+    windowP,
+    pinnedP: prev.pinnedP,
+    shape,
+    trail,
+    active: spot,
+    fretSpan,
+    fretHits,
+  };
+}
+
+/** Pin or unpin the hand window to a specific fret (null returns to automatic tracking). */
+export function pinLiveWindow(prev: LiveBoardState, fret: number | null, scale: Scale | null): LiveBoardState {
+  if (fret === null) return { ...prev, pinnedP: null };
+  const p = Math.max(0, Math.min(12, fret));
+  const refingered = prev.trail.length
+    ? fingerLine(prev.trail.map((t) => t.midi), windowAt(Math.max(1, p)))
+    : [];
+  const trail = prev.trail.map((t, i) => ({
+    ...t,
+    string: refingered[i]?.string ?? t.string,
+    fret: refingered[i]?.fret ?? t.fret,
+  }));
+  let shape: ShapeLetter | null = null;
+  if (scale) {
+    for (const s of cagedShapes(scale)) {
+      if (s.p !== null && Math.abs(s.p - p) <= 1) {
+        shape = s.id as ShapeLetter;
+        break;
+      }
+    }
+  }
+  return {
+    ...prev,
+    windowP: p,
+    pinnedP: p,
+    shape,
+    trail,
+    active: trail[trail.length - 1] ?? prev.active,
+  };
+}
+
+/** Build the scale constellation (`FretNote[]`) for the live fretboard in the current key and hand window. */
+export function buildLiveFretNotes(scale: Scale | null, windowP: number, fretCount = FREE_FRET_COUNT): { notes: FretNote[]; position: Position } {
+  const from = windowP === 0 ? 0 : windowP;
+  const to = Math.min(fretCount, windowP === 0 ? 4 : windowP + 3);
+  const position: Position = {
+    id: from <= 3 ? "II" : from <= 6 ? "V" : from <= 8 ? "VII" : from <= 10 ? "IX" : "XII",
+    label: from === 0 ? "Open · frets 0–4" : `Frets ${from}–${to}`,
+    from,
+    to,
+  };
+  if (!scale) return { notes: [], position };
+  const notes: FretNote[] = [];
+  for (let s = 0; s < 6; s++) {
+    for (let f = 0; f <= fretCount; f++) {
+      const midi = OPEN_MIDI[s] + f;
+      const deg = degreeLabelIn(scale, midi);
+      if (deg.idx < 0) continue;
+      const role: NoteRole = deg.idx === 0 ? "root" : deg.idx === 2 || deg.idx === 6 ? "guideTone" : deg.idx === 4 ? "chordTone" : "scale";
+      const inWindow = f >= from && f <= to;
+      notes.push({
+        string: s,
+        fret: f,
+        pc: mod(midi),
+        midi,
+        name: spellLiveNote(scale, midi),
+        degree: deg.degree,
+        role,
+        inWindow,
+        isNextTarget: false,
+      });
+    }
+  }
+  return { notes, position };
+}

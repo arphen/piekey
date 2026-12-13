@@ -19,6 +19,7 @@ Project-owned code, documentation, original music and visual assets are licensed
 | `public/audio/guitar-steel.mp3`, `public/audio/guitar-nylon.mp3`, `public/audio/piano.mp3` | Multi-sampled acoustic steel guitar, classical nylon guitar, and upright piano sprites compiled from Meta Open Sound (`facebookincubator/Meta-open-sound` @ `514c926e`). | CC0 1.0 Universal (Public Domain); full text in `notices/samples/CC0-1.0.txt`. |
 | `public/audio/bass.mp3` | Multi-sampled fingered bass sprite compiled from FreePats Electric Bass Guitar YR (`freepats/electric-bass-YR` @ `8dcb7ea9`). | CC0 1.0 Universal (Public Domain); full text in `notices/samples/CC0-1.0.txt`. |
 | `public/audio/drums.mp3` | Round-robin acoustic percussion sprite (cajon/bass kick, hi-hat, ride cymbal, cross-stick rim, shaker) compiled from Versilian Community Sample Library (`sgossner/VCSL` @ `c1ea7bcc`). | CC0 1.0 Universal (Public Domain); full text in `notices/samples/CC0-1.0.txt`. |
+| `public/audio/whispers.mp3` | Soft breathy note-name and musical-landing whisper voice sprite synthesized locally with Kokoro-82M (`hexgrad/Kokoro-82M` / `mlx-community/Kokoro-82M-bf16`, voice `af_nicole`), normalized and EQ-filtered for intimate playback. | Kokoro-82M model is Apache-2.0; synthesized audio output included with the project. |
 
 Third-party libraries and fonts retain their original licenses. See
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for notices and license links. The project AGPL

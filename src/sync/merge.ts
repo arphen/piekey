@@ -2,6 +2,7 @@ import type { TuneEntry } from "../tunes/library";
 import { isShared } from "../song/ids";
 import { addedRows, canonical, isRecord, parseValue, unionTransactions, validGoalData, validTune, type SyncConflict, type SyncTransaction } from "./model";
 import { ECHO_KEY } from "../song/echoStats";
+import { FREE_LOG_KEY, MAX_FREE_EPISODES } from "../song/freeSession";
 import { NECK_KEY } from "../song/neckStats";
 
 type Obj = Record<string, unknown>;
@@ -196,6 +197,18 @@ function practice(current: unknown, before: unknown, after: unknown, tx: SyncTra
   return next;
 }
 
+function freeplayLog(current: unknown, after: unknown): unknown {
+  const byId = new Map<string, Obj>();
+  for (const raw of [...rows(obj(current).episodes), ...rows(obj(after).episodes)]) {
+    const ep = obj(raw);
+    const id = typeof ep.uid === "string" ? ep.uid : canonical(ep);
+    const prev = byId.get(id);
+    if (!prev || num(ep.secs) >= num(prev.secs)) byId.set(id, ep);
+  }
+  const episodes = [...byId.values()].sort((a, b) => num(a.at) - num(b.at)).slice(-MAX_FREE_EPISODES);
+  return { v: 1, episodes };
+}
+
 function freeplay(current: unknown, before: unknown, after: unknown): unknown {
   const next = rows(current).map((row) => ({ ...obj(row) }));
   const identity = (row: Obj) => `${row.day}\0${row.key}\0${row.pattern}`;
@@ -353,6 +366,7 @@ export function projectTransactions(input: readonly SyncTransaction[]): Projecti
       if (kind === "tune") value = tx.delta ? patch(value, before, after, tx, resets) : clone(after);
       else if (key.startsWith("guitar-song-deck:") || key === "guitar-skills") value = practice(value, before, after, tx, resets);
       else if (key === "guitar-freeplay") value = freeplay(value, before, after);
+      else if (key === FREE_LOG_KEY) value = freeplayLog(value, after);
       else if (key === "guitar-ear-v1") value = ear(value, before, after, tx, resets);
       else if (key === ECHO_KEY) value = counters(value, before, after, ECHO_LATEST);
       else if (key === NECK_KEY) value = counters(value, before, after, NECK_LATEST);

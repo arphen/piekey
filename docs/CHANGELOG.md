@@ -6,6 +6,23 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Free Play "Drift": live fretboard, automatic attribution, Practice Mode bridge & Kokoro whispers (2026-12-13)
+
+- **Kokoro-82M whisper voice sprite (`public/audio/whispers.mp3`, `src/audio/whisper.ts`, `src/song/cues.ts`)**:
+  - Synthesized 26 breathy, close-mic whisper clips (all 17 chromatic note spellings, harmonic resolution degrees, and subtle flow cues) with Kokoro-82M (`af_nicole`), packed into one compact lazy-loaded MP3 sprite routed through Web Audio with alternating subtle pan and studio room air.
+  - Upgraded `cues.ts` `say()` to speak single note names through Kokoro whispers instead of `window.speechSynthesis`, and added key-aware acoustic overtone `shimmer()`.
+- **Multi-exercise recognition, attribution & automatic chapter recording (`src/song/freeSession.ts`, `src/sync/model.ts`, `src/sync/merge.ts`)**:
+  - Added real-time detection for chromatic spiders (`tech:spider:1234/4321/1324/1423`), string skipping (`tech:skip:adjacent/octave`), position shifting (`tech:shift:connect`), chord-tone enclosures (`tech:enclose:core`), saved custom exercises, chord progression loops, and scales with CAGED shapes and rhythm tiers.
+  - Built `createEpisodeTracker` to automatically segment and seal each distinct exercise chapter into a synced, validated journal (`guitar-freeplay-log-v1`) with per-zone neck distribution, tempo, pocket tightness, spread, and alignment, while keeping `guitar-freeplay` mirrored.
+- **Live Mind-Hand-Ear fretboard & variable-ratio micro-rewards (`src/song/liveFretboard.ts`, `src/components/FreeFretboard.tsx`, `src/song/reward.ts`)**:
+  - Added stateful hand-window tracking with hysteresis, CAGED shape matching, one-tap fret/shape pinning, scale constellation glow, beat-breathing hand window, luminous wind-ribbon motion trail across exact strings, and floating whisper halos over landing frets.
+  - Built `reward.ts` for tasteful variable-ratio phrase-landing Kokoro whispers and pocket-milestone blooms wired into Living Pool `bloom` events.
+- **Skill Tree, Practice Mode & Progress integration (`src/song/freeAnalysis.ts`, `src/song/tree.ts`, `src/overview/map.ts`, `src/overview/homeTree.ts`, `src/song/planner.ts`, `src/components/SongCoach.tsx`, `src/overview/dashboard.ts`, `src/components/ProgressView.tsx`, `src/overview/progress.css`)**:
+  - Free Play episodes now attribute graduated fill & tempo onto Home tree scale branches and foundation nodes, count toward Progress's 12-week heatmap & streaks, display a dedicated **Free Play · Drift Analysis** card, and feed `planBlocks`/`planCurriculum` (skipping redundant warm-ups already played cleanly today and pulling Free Play trouble spots / next rungs into Focus).
+- **Redesigned Free Play room (`src/song/useFreePlay.ts`, `src/components/FreePlay.tsx`, `src/song/freeplay-room.css`)**:
+  - Placed `FreeFretboard` as the centerpiece above a direct toggleable metronome bar (Click On/Off, Follows/Steady/Off, BPM `−4`/`+4`, Tap Tempo, Band, Whisper, keyboard shortcuts), captured chapter pills, toggleable Score strip, and expandable in-room Drift Analysis drawer.
+- **Verified:** `make check` (including new `src/__tests__/freeplay-drift.test.ts`), `npm run build:quiet`, and live browser preview with `?virtual-guitar`. **Runtime-unverified:** physical guitar microphone input and real-speaker Kokoro whisper balance.
+
 ## Wireless phone microphone via QR + WebRTC (2026-12-10)
 
 - **WebRTC phone microphone transport (`src/listen/remoteMic.ts`)**:

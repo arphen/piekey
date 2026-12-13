@@ -1,5 +1,6 @@
 import { allStores, BOXES, loadSharedSkills, type CardState } from "../song/leitner";
 import { loadFreePlay } from "../song/freeplay";
+import { freeTreeAttribution } from "../song/freeSession";
 import { parseScaleId } from "../song/kin";
 import { buildTree, parseKey, type TreeEdge, type TreeNode } from "../song/tree";
 import type { SongSummary } from "./summary";
@@ -20,6 +21,10 @@ export interface PracticeMap {
   edges: TreeEdge[];
   /** Tempo of each key exercise ("M0/run"): its furthest-along card's next tempo. */
   tempo?: ReadonlyMap<string, number>;
+  /** Graduated fill (0..0.85) for foundation nodes ("tech:spider:1234", ...) from Free Play. */
+  foundationFill?: ReadonlyMap<string, number>;
+  /** Best tempo for foundation nodes recorded in Free Play. */
+  foundationTempo?: ReadonlyMap<string, number>;
 }
 
 export interface KeySkillSummary {
@@ -191,6 +196,7 @@ export function practiceMap(songs: MapSong[]): PracticeMap {
   }
   let free: ReturnType<typeof loadFreePlay> = [];
   try { free = loadFreePlay(); } catch { /* free play history is optional here */ }
+  const freeAttr = freeTreeAttribution();
   const tempo = new Map<string, number>();
   const best = new Map<string, number>();
   for (const [id, state] of Object.entries(cards)) {
@@ -202,5 +208,13 @@ export function practiceMap(songs: MapSong[]): PracticeMap {
       tempo.set(key, state.bpm);
     }
   }
-  return { ...buildTree({ cards, credit, tunes: songs, free, lit: new Set(), stagger: true }), tempo };
+  for (const [key, bpm] of freeAttr.skillTempo) {
+    if (!tempo.has(key) || bpm > (tempo.get(key) ?? 0)) tempo.set(key, bpm);
+  }
+  return {
+    ...buildTree({ cards, credit, tunes: songs, free, freeFill: freeAttr.skillFill, lit: new Set(), stagger: true }),
+    tempo,
+    foundationFill: freeAttr.foundationFill,
+    foundationTempo: freeAttr.foundationTempo,
+  };
 }

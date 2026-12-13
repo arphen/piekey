@@ -17,6 +17,7 @@ import { isCustomExerciseId, useCustomExercises } from "../song/customExercises"
 import { useGoals } from "../song/useGoals";
 import { allStores, isExcluded, loadStore, loadStores, saveMeta, today, type LoopMode } from "../song/leitner";
 import { cardSeconds, LENGTH_MINUTES, LENGTHS, loadArc, planBlocks, planCurriculum, saveArc, type SessionPlan } from "../song/planner";
+import { buildFreePlayInsights } from "../song/freeAnalysis";
 import { carriedIn, loadCarry } from "../song/carry";
 import { loadEcho, weakInterval } from "../song/echoStats";
 import { loadNeck, slowFrets } from "../song/neckStats";
@@ -250,10 +251,11 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     const initialStore = loadStores(tuneIds);
     const day = today();
     const profile = buildProfile(allAttempts(allStores()), day, latencyMeasured());
+    const freeInsights = buildFreePlayInsights(day);
     const lengthPref = initialStore.settings.length ?? "normal";
     const planned = focus === "all"
-      ? planCurriculum(deck, initialStore, day, { tuneId: sheet.id, short: lengthPref === "short", carry: carriedIn(deck, loadCarry()), profile, arc: loadArc(), goal: activeGoal, scaleIds: curriculum.scaleIds, skipSongs })
-      : planBlocks(deck, initialStore, day, { minutes: LENGTH_MINUTES[lengthPref], tuneId: sheet.id, profile, arc: loadArc(), goal: activeGoal });
+      ? planCurriculum(deck, initialStore, day, { tuneId: sheet.id, short: lengthPref === "short", carry: carriedIn(deck, loadCarry()), profile, arc: loadArc(), goal: activeGoal, scaleIds: curriculum.scaleIds, skipSongs, freeInsights })
+      : planBlocks(deck, initialStore, day, { minutes: LENGTH_MINUTES[lengthPref], tuneId: sheet.id, profile, arc: loadArc(), goal: activeGoal, freeInsights });
     const rest = planned.ids.filter((id) => id !== card.id);
     if (!rest.length) {
       for (const id of deck.intro) {
@@ -512,26 +514,28 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     if (unavailablePassage) return { ids: [], blocks: [], minutes: 0, why: "This passage is unavailable in the current arrangement. Choose it again in Songs.", arc: null };
     const day = today();
     const profile = buildProfile(allAttempts(allStores()), day, latencyMeasured());
+    const freeInsights = buildFreePlayInsights(day);
     // the whole curriculum: every selected item is played and the length follows from it
-    if (focus === "all") return planCurriculum(deck, store, day, { tuneId: sheet.id, short: length === "short", carry: carriedIn(deck, loadCarry()), profile, arc: loadArc(), goal: activeGoal, scaleIds: curriculum.scaleIds, skipSongs });
-    return planBlocks(deck, store, day, { minutes: scope === "technique" ? LENGTH_MINUTES.normal : LENGTH_MINUTES[length], tuneId: sheet.id, profile, arc: loadArc(), goal: activeGoal });
+    if (focus === "all") return planCurriculum(deck, store, day, { tuneId: sheet.id, short: length === "short", carry: carriedIn(deck, loadCarry()), profile, arc: loadArc(), goal: activeGoal, scaleIds: curriculum.scaleIds, skipSongs, freeInsights });
+    return planBlocks(deck, store, day, { minutes: scope === "technique" ? LENGTH_MINUTES.normal : LENGTH_MINUTES[length], tuneId: sheet.id, profile, arc: loadArc(), goal: activeGoal, freeInsights });
   }, [chosenCard, deck, store, length, sheet.id, activeGoal, unavailablePassage, focus, scope, curriculum.scaleIds, skipSongs]);
   const plan = shaped.ids;
   const nextRound = useMemo<SessionPlan | null>(() => {
     if (!finished || (session.remaining ?? 0) > 0) return null;
     const day = today();
     const profile = buildProfile(allAttempts(allStores()), day, latencyMeasured());
+    const freeInsights = buildFreePlayInsights(day);
     const playedIds = new Set((session.log ?? []).filter((o) => o.result !== "skip").map((o) => o.id));
     const lastId = session.queue?.[session.pos];
     if (lastId) playedIds.add(lastId);
     if (focus === "all") {
-      const opts = { tuneId: sheet.id, short: length === "short", profile, arc: loadArc(), goal: activeGoal, scaleIds: curriculum.scaleIds, skipSongs };
+      const opts = { tuneId: sheet.id, short: length === "short", profile, arc: loadArc(), goal: activeGoal, scaleIds: curriculum.scaleIds, skipSongs, freeInsights };
       const fresh = planCurriculum(deck, store, day, { ...opts, avoid: playedIds });
       return fresh.ids.length ? fresh : planCurriculum(deck, store, day, opts);
     }
     const minutes = scope === "technique" ? LENGTH_MINUTES.normal : LENGTH_MINUTES[length];
-    const fresh = planBlocks(deck, store, day, { minutes, tuneId: sheet.id, profile, arc: loadArc(), goal: activeGoal, exclude: playedIds });
-    return fresh.ids.length ? fresh : planBlocks(deck, store, day, { minutes, tuneId: sheet.id, profile, arc: loadArc(), goal: activeGoal });
+    const fresh = planBlocks(deck, store, day, { minutes, tuneId: sheet.id, profile, arc: loadArc(), goal: activeGoal, exclude: playedIds, freeInsights });
+    return fresh.ids.length ? fresh : planBlocks(deck, store, day, { minutes, tuneId: sheet.id, profile, arc: loadArc(), goal: activeGoal, freeInsights });
   }, [finished, session.remaining, session.log, session.queue, session.pos, focus, deck, store, length, scope, sheet.id, activeGoal, curriculum.scaleIds, skipSongs]);
   const carryOnSession = () => {
     if ((session.remaining ?? 0) > 0) return Boolean(session.resume?.());

@@ -492,25 +492,14 @@ configurable axis model and shared-scale archive browser remain absent.
 
 ## Free play
 
-`FreePlay` + `useFreePlay` + `song/freeplay.ts`:
+`FreePlay` + `FreeFretboard` + `useFreePlay` + `song/freeplay.ts` + `song/freeSession.ts` + `song/liveFretboard.ts` + `song/reward.ts` + `song/freeAnalysis.ts`:
 
-- Opens with a quiet listening invitation and input control; notation appears after three notes,
-  timing and best tempo only once measured. A manually enabled click shows its pulse before notes.
-  Shares `PracticeAtmosphere` and the heard-beat `BeatPulse` with the coached session.
-- Listens to single notes; estimates key (Krumhansl profiles), pattern (run, thirds, triads, 7ths)
-  and grid/division (quarters, triplets, 16ths).
-- The click joins once notes are steady, starts under the player's tempo, and follows the rules in
-  `freeplay.ts`: clean readings raise it, sustained lateness lowers it, rushing never raises it,
-  messy playing sends the band away.
-- Writes the played notes to a score (`playedSheet`), logs what was practised to
-  `guitar-freeplay`, tracks best tempo/record per key+pattern, and offers a matching card from the
-  box when one exists.
-- Guitar menu (D♯5 gesture), also a persistent button: slower/stay, faster, click mode, band and matching-card
-  practice. Leave is on the first page when no card is offered; band status distinguishes playing,
-  waiting and off. Stats distinguish consecutive bars and this visit's best tempo.
-
-Strummed chords are read too (see Tutor layer): a loop of two to four chords offers its voicings
-card. Progressions are not logged to `guitar-freeplay` or the map yet.
+- Opens with a weightless listening invitation and direct quick toggles (Click Follows/Steady/Off, Band auto/off, Kokoro Whispers on/off); lifts into the full Drift stage on the first note or click toggle. Shares `PracticeAtmosphere`, the Living Pool (`bloom` on micro-rewards), and the heard-beat `BeatPulse` with the coached session.
+- **Live Mind-Hand-Ear Fretboard (`FreeFretboard` + `liveFretboard.ts`)**: visualizes what you are playing on the right strings in real time via hand-position hysteresis + Viterbi/continuity fingering, a glowing wind-ribbon trail across strings, scale constellation (roots, guide tones, chord tones), beat-breathing hand window, CAGED/Open shape pills, clickable fret pinning, and Notes/Both/Degrees labels.
+- **Toggleable metronome**: direct on-screen power pill, Follows/Steady/Off mode switch, `−4`/`+4` BPM nudge, Tap Tempo, keyboard shortcuts (`M`, `[`/`]`, `T`, `W`), and the engraved `BeatPulse` dial, alongside the guitar menu (`D♯5`).
+- **Multi-exercise recognition & automatic chapter recording (`freeSession.ts`)**: recognizes scales (`run`, `thirds`, `triads`, `sevenths`) with CAGED shapes and rhythm tiers (`triplets`, `sixteenths`), foundations (`tech:spider:*`, `tech:skip:*`, `tech:shift:connect`, `tech:enclose:core`), chord loops, and saved custom exercises; seals each distinct chapter automatically into synced `guitar-freeplay-log-v1` (and mirrors scales to `guitar-freeplay`).
+- **Tree, Practice Mode & Progress bridge (`freeAnalysis.ts`)**: Free Play episodes feed graduated fill and tempo directly onto Home tree scale branches and foundation nodes, count toward Progress's 12-week heatmap/streaks, surface a **Free Play · Drift Analysis** card (neck-zone coverage, pocket metrics, 1-click drills), and inform `planBlocks`/`planCurriculum` (skipping redundant warm-ups already played cleanly today and pulling Free Play trouble spots / next rungs into Focus).
+- **Variable-ratio micro-rewards & Kokoro whispers (`audio/whisper.ts`, `song/reward.ts`)**: intermittent phrase-landing whispers synthesized with Kokoro-82M (`af_nicole`, bundled in `public/audio/whispers.mp3`) softly name landing notes (with a floating whisper halo over the exact fret) and replace the browser robot speech voice for single-note cues in `cues.ts`, paired with key-aware acoustic overtone shimmers on pocket streaks and personal bests.
 
 ## Storage keys
 
@@ -523,7 +512,8 @@ card. Progressions are not logged to `guitar-freeplay` or the map yet.
 | `guitar-skills` | `song/leitner.ts` | Shared scale card states and credit. |
 | `guitar-scale-shapes` | `song/shapeBook.ts` | Shape chosen per scale exercise and the player's kept versions; portable journaled state. |
 | `guitar-freeplay` | `song/freeplay.ts` | Free-play log (`FreeEntry[]`), capped. |
-| `guitar-freeplay-prefs` | `song/useFreePlay.ts` | Band on/off. |
+| `guitar-freeplay-log-v1` | `song/freeSession.ts` | Synced Free Play exercise chapters (`FreeSessionBook`: scales, foundations, chord loops, custom exercises, neck-zone counts, tempo & pocket stats). |
+| `guitar-freeplay-prefs` | `song/useFreePlay.ts` | Band on/off, Kokoro whispers on/off, click mode. |
 | `guitar-room-render` | `pool/mode.ts` | Room mode `still`/`water`/`living`/`living-power`, default living-power (water on battery); device-local, excluded from sync/backup. |
 | `guitar-pool-tier` | `pool/host.ts` | Living pool's last quality tier (0–3); device-local, excluded from sync/backup. |
 | `guitar-score-zoom` | `song/scoreZoom.ts` | The score's size/closeness across flowing, melody, and line cards (via `− / +` buttons, `Z`/`X`, trackpad pinch on flow, or Settings → Score size), as an offset from the box's automatic level; device-local, excluded from sync/backup. |

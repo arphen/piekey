@@ -6,6 +6,8 @@ import { allStores, BOXES, loadStore, today } from "../song/leitner";
 import type { AttemptConditions } from "../song/leitner";
 import { AXES, type Axis, type SkillProfile } from "../song/profile";
 import { buildPracticeDashboard, explainScheduling, type DailyPracticeCell, type PracticeDashboard, type SchedulerExplanation } from "../overview/dashboard";
+import { buildFreePlayInsights, type FreePlayInsights } from "../song/freeAnalysis";
+import { DIVISION_LABEL } from "../song/freeplay";
 import { cachedSong, useSongSummaries } from "../overview/useSongSummaries";
 import { relativeDay } from "../overview/visual";
 import { songFill } from "../overview/map";
@@ -595,6 +597,102 @@ function GlobalDashboard({
   );
 }
 
+function FreePlayAnalytics({
+  insights,
+  tuneId,
+  onDrill,
+}: {
+  insights: FreePlayInsights;
+  tuneId: string | undefined;
+  onDrill(tuneId: string, cardId?: string): void;
+}) {
+  if (!insights.episodeCount) return null;
+  const totalMins = Math.max(1, Math.round(insights.totalSeconds / 60));
+  const weekMins = Math.round(insights.weekSeconds / 60);
+  const zoneLabels = ["0–3", "4–7", "8–11", "12+"];
+  return (
+    <section className="pr-card pr-fp-card" aria-labelledby="pr-fp-head">
+      <div className="pr-card-head">
+        <div>
+          <p className="pr-eyebrow">Free play · Drift analysis</p>
+          <h3 id="pr-fp-head">
+            <Glyph name="free" size={18} />
+            What you practised organically
+          </h3>
+        </div>
+        <div className="pr-fp-kpis">
+          <span><strong>{formatDuration(totalMins)}</strong> total</span>
+          <span><strong>{weekMins}m</strong> this week</span>
+          <span><strong>{insights.episodeCount}</strong> chapters</span>
+        </div>
+      </div>
+
+      <div className="pr-fp-grid">
+        <div className="pr-fp-col">
+          <p className="pr-sub-label">Attributed scales, techniques &amp; loops</p>
+          <ul className="pr-fp-list">
+            {insights.exercises.slice(0, 6).map((ex) => (
+              <li key={ex.key}>
+                <div className="pr-fp-row-main">
+                  <strong>{ex.label}</strong>
+                  <small>
+                    {Math.max(1, Math.round(ex.secs / 60))}m
+                    {ex.bestBpm ? ` · ♩ ${ex.bestBpm} ${DIVISION_LABEL[ex.bestDivision]}` : ""}
+                    {ex.avgOnGrid !== null ? ` · ${Math.round(ex.avgOnGrid * 100)}% pocket` : ""}
+                    {ex.avgSpreadMs !== null ? ` · ±${ex.avgSpreadMs}ms` : ""}
+                    {ex.tendency === "rushing" ? " · rushing" : ex.tendency === "dragging" ? " · dragging" : ""}
+                  </small>
+                </div>
+                {ex.cardId && tuneId ? (
+                  <button type="button" className="pr-fp-btn" onClick={() => onDrill(tuneId, ex.cardId!)}>
+                    Practise
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="pr-fp-col">
+          <p className="pr-sub-label">Fretboard coverage by zone</p>
+          <div className="pr-fp-zones" role="img" aria-label="Fretboard zone usage in Free Play">
+            {zoneLabels.map((lbl, i) => {
+              const share = Math.round(insights.zoneShares[i] * 100);
+              return (
+                <div key={lbl} className="pr-fp-zone">
+                  <span>Frets {lbl}</span>
+                  <div className="pr-fam-bar"><i style={{ width: `${Math.max(share > 0 ? 6 : 0, share)}%` }} /></div>
+                  <em>{share}%</em>
+                </div>
+              );
+            })}
+          </div>
+          {insights.recommendations.length ? (
+            <>
+              <p className="pr-sub-label pr-fp-rec-title">Feeding Practice Mode</p>
+              <ul className="pr-fp-recs">
+                {insights.recommendations.map((rec, i) => (
+                  <li key={`${rec.kind}-${i}`}>
+                    <div>
+                      <strong>{rec.title}</strong>
+                      <small>{rec.reason}</small>
+                    </div>
+                    {rec.cardId && tuneId ? (
+                      <button type="button" className="pr-fp-btn" onClick={() => onDrill(tuneId, rec.cardId!)}>
+                        Drill
+                      </button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function ProgressView({ onOpenSong, onStartPractice }: { onOpenSong(tuneId: string): void; onStartPractice(tuneId: string, cardId?: string): void }) {
   const { songs, currentTuneId, loading, error } = useSongSummaries();
   const [selected, setSelected] = useState<string | null>(null);
@@ -604,10 +702,12 @@ export function ProgressView({ onOpenSong, onStartPractice }: { onOpenSong(tuneI
   const fill = current ? songFill(current) : 0;
   const day = today();
 
+  const freeInsights = useMemo(() => buildFreePlayInsights(day), [day]);
+
   const dashboard = useMemo(() => {
     const stores = allStores();
-    return buildPracticeDashboard(stores, day, latencyMeasured());
-  }, [day, songs.length]);
+    return buildPracticeDashboard(stores, day, latencyMeasured(), freeInsights);
+  }, [day, songs.length, freeInsights]);
 
   const schedulerInsight = useMemo(() => {
     if (!music) return null;
@@ -618,8 +718,9 @@ export function ProgressView({ onOpenSong, onStartPractice }: { onOpenSong(tuneI
       store,
       profile: dashboard.profile,
       day,
+      freeInsights,
     });
-  }, [music, dashboard.profile, day]);
+  }, [music, dashboard.profile, day, freeInsights]);
 
   const milestoneTotals = useMemo(() => {
     let total = 0;
@@ -663,6 +764,14 @@ export function ProgressView({ onOpenSong, onStartPractice }: { onOpenSong(tuneI
           songCount={songs.length}
           totalMilestones={milestoneTotals.total}
           readyMilestones={milestoneTotals.ready}
+        />
+      ) : null}
+
+      {!loading ? (
+        <FreePlayAnalytics
+          insights={freeInsights}
+          tuneId={current?.tuneId}
+          onDrill={onStartPractice}
         />
       ) : null}
 

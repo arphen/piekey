@@ -323,7 +323,7 @@
   z-index: 20;
 }
 .app .fp-standalone .ss-free.fp-room {
-  padding-top: clamp(32px, 5vh, 58px);
+  padding-top: clamp(78px, 10vh, 104px);
 }
 /* Inside the unified shell, the topbar owns navigation, instruments, settings and Back. */
 .app .ss-instruments,
