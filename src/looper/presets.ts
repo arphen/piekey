@@ -199,22 +199,9 @@ export const TONE_PRESETS: Record<LayerTone, TonePreset> = {
 
 export function defaultLayerFx(tone: LayerTone): LayerFx {
   if (tone === "ambient") {
-    return { drive: 0, chorus: 38, delay: 28, delayDiv: "1/8.", reverb: 62, comp: 25 };
+    return { drive: 0, chorus: 0, delay: 0, delayDiv: "1/8.", reverb: 35, comp: 0 };
   }
-  if (tone === "lead") {
-    return { drive: 18, chorus: 0, delay: 14, delayDiv: "1/8.", reverb: 28, comp: 30 };
-  }
-  if (tone === "bass") {
-    return { drive: 6, chorus: 0, delay: 0, delayDiv: "1/8.", reverb: 6, comp: 45 };
-  }
-  return {
-    drive: 0,
-    chorus: 0,
-    delay: 0,
-    delayDiv: "1/8.",
-    reverb: Math.round(TONE_PRESETS[tone].room * 100),
-    comp: 20,
-  };
+  return { drive: 0, chorus: 0, delay: 0, delayDiv: "1/8.", reverb: 0, comp: 0 };
 }
 
 export const TONE_ORDER: LayerTone[] = ["warm", "clean", "lead", "bass", "ambient"];
@@ -233,12 +220,12 @@ export const GROOVE_STYLES: readonly { id: GrooveStyle; label: string }[] = [
  */
 export function defaultLayerMix(index: number): { name: string; tone: LayerTone; pan: number; volume: number; fx: LayerFx } {
   const presets: { name: string; tone: LayerTone; pan: number; volume: number }[] = [
-    { name: "Rhythm", tone: "warm", pan: 0, volume: 0.86 },
-    { name: "Layer 2", tone: "clean", pan: -0.22, volume: 0.82 },
-    { name: "Lead", tone: "lead", pan: 0.22, volume: 0.84 },
-    { name: "Texture", tone: "ambient", pan: -0.34, volume: 0.76 },
-    { name: "Counter", tone: "clean", pan: 0.34, volume: 0.78 },
-    { name: "Low end", tone: "bass", pan: 0, volume: 0.84 },
+    { name: "Rhythm", tone: "clean", pan: 0, volume: 0.9 },
+    { name: "Layer 2", tone: "clean", pan: -0.18, volume: 0.86 },
+    { name: "Lead", tone: "lead", pan: 0.18, volume: 0.86 },
+    { name: "Texture", tone: "ambient", pan: -0.3, volume: 0.8 },
+    { name: "Counter", tone: "warm", pan: 0.3, volume: 0.82 },
+    { name: "Low end", tone: "bass", pan: 0, volume: 0.86 },
   ];
   const base = presets[index % presets.length];
   return { ...base, fx: defaultLayerFx(base.tone) };
@@ -272,11 +259,11 @@ export function saveLooperOffsetTrim(ms: number): void {
 export function loadDefaultTighten(): number {
   try {
     const raw = localStorage.getItem(TIGHTEN_KEY);
-    if (raw === null) return 45;
+    if (raw === null) return 0;
     const n = Number(raw);
-    return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 45;
+    return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 0;
   } catch {
-    return 45;
+    return 0;
   }
 }
 

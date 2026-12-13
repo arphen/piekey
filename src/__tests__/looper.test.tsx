@@ -9,6 +9,7 @@ import {
   circularShift,
   cleanGuitarTake,
   computeWaveformPeaks,
+  conditionLoopTake,
   detectLoopTransients,
   encodeWavStereo,
   estimatePocketShift,
@@ -392,8 +393,24 @@ describe("looper DSP alignment & audio conditioning", () => {
     expect(clampLoopBars(0)).toBe(1);
     expect(clampLoopBars(7)).toBe(7);
     expect(clampLoopBars(120)).toBe(64);
-    expect(defaultLayerFx("ambient").reverb).toBeGreaterThan(50);
-    expect(defaultLayerFx("lead").drive).toBeGreaterThan(0);
+    expect(defaultLayerFx("ambient").reverb).toBeGreaterThan(20);
+    expect(defaultLayerFx("clean").drive).toBe(0);
+    expect(defaultLayerFx("clean").comp).toBe(0);
+
+    // conditionLoopTake removes DC offset cleanly without clipping or crushing dynamics
+    const rawDc = new Float32Array(SR);
+    for (let i = 0; i < rawDc.length; i++) rawDc[i] = 0.05 + 0.35 * Math.sin(2 * Math.PI * 220 * (i / SR));
+    const conditioned = conditionLoopTake(rawDc, SR);
+    let condPeak = 0;
+    let condMean = 0;
+    for (let i = Math.round(SR * 0.2); i < conditioned.length; i++) {
+      condPeak = Math.max(condPeak, Math.abs(conditioned[i]));
+      condMean += conditioned[i];
+    }
+    condMean /= conditioned.length - Math.round(SR * 0.2);
+    expect(Math.abs(condMean)).toBeLessThan(0.01);
+    expect(condPeak).toBeGreaterThan(0.5);
+    expect(condPeak).toBeLessThanOrEqual(0.93);
 
     expect(loadSwitchTriggerEnabled()).toBe(true);
     saveSwitchTriggerEnabled(false);

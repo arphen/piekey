@@ -21,8 +21,8 @@ import {
 } from "./arrangement";
 import {
   alignFreeLoop,
-  cleanGuitarTake,
   computeWaveformPeaks,
+  conditionLoopTake,
   detectLoopTransients,
   estimatePocketShift,
   tightenLoopGroove,
@@ -233,7 +233,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   const [groove, setGrooveState] = useState<GrooveStyle>("drums");
   const [grooveMuted, setGrooveMuted] = useState(false);
   const [autoFadeClick, setAutoFadeClick] = useState(true);
-  const [autoAlign, setAutoAlign] = useState(true);
+  // Default Auto-Align OFF so recordings play back 100% pure, faithful, and instant (opt-in anytime).
+  const [autoAlign, setAutoAlign] = useState(false);
   const [defaultTighten, setDefaultTightenState] = useState(loadDefaultTighten);
   const [offsetTrimMs, setOffsetTrimState] = useState(loadLooperOffsetTrim);
   const [monitor, setMonitor] = useState(false);
@@ -401,6 +402,29 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     (layer: InternalLayer, totalBeatsCount: number, isLayerOne: boolean) => {
       const engine = engineRef.current;
       if (!engine) return;
+
+      // Fast transparent path: when pocketShift === 0 and tighten === 0, pass the pure guitar audio straight through!
+      if (layer.tighten === 0 && layer.pocketShiftMs === 0) {
+        layer.processedBuffer = layer.rawBuffer;
+        layer.peaks = computeWaveformPeaks(layer.rawBuffer, 140);
+        layer.markers = [];
+        layer.alignedCount = 0;
+        layer.medianErrorBeforeMs = null;
+        layer.medianErrorAfterMs = null;
+        layer.transientSamples = [];
+
+        engine.upsertLayer({
+          id: layer.id,
+          samples: layer.rawBuffer,
+          volume: layer.volume,
+          pan: layer.pan,
+          tone: layer.tone,
+          fx: layer.fx,
+          muted: layer.muted,
+        });
+        return;
+      }
+
       const sr = engine.sampleRate;
       const ref = isLayerOne ? undefined : referenceTransients(layer.id);
       const res = tightenLoopGroove(layer.rawBuffer, sr, totalBeatsCount, {
@@ -509,15 +533,25 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
           tailMs: includeTail ? TAIL_WRAP_S * 1000 : 25,
           seamMs: 12,
         });
-        return cleanGuitarTake(wrapped, sr);
+        return conditionLoopTake(wrapped, sr);
       };
 
-      const rawImmediate = buildRaw(false);
+      const alreadyPastTail =
+        job.endFrame !== null &&
+        engine.currentFrame >= job.endFrame + latencyFrames + tailFrames + 128;
+
+      // Build ONCE with the full natural ring-out tail if it's already in the capture buffer!
+      const rawImmediate = buildRaw(alreadyPastTail);
+      if (alreadyPastTail) {
+        engine.endCaptureRetention();
+      }
+
       const mix = defaultLayerMix(job.layerIndex);
       const id = `layer-${layerSerial.current++}`;
       const isLayerOne = job.kind === "first";
       const ref = isLayerOne ? undefined : referenceTransients();
-      const pocket = settingsRef.current.autoAlign
+      // Never shift Layer 1 off the player's Beat 1; only auto-pocket overdubs when Auto-Align is explicitly enabled.
+      const pocket = settingsRef.current.autoAlign && !isLayerOne
         ? estimatePocketShift(rawImmediate, sr, job.totalBeats, { referenceTransients: ref })
         : { shiftSamples: 0, shiftMs: 0, matchedCount: 0, medianScatterMs: 0 };
 
@@ -537,7 +571,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         alignedCount: 0,
         medianErrorBeforeMs: null,
         medianErrorAfterMs: null,
-        tailWrapped: false,
+        tailWrapped: alreadyPastTail,
         rawBuffer: rawImmediate,
         processedBuffer: rawImmediate,
         transientSamples: [],
@@ -574,22 +608,12 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       const expandLabel = expandCycles > 1 ? ` (expanded loop ×${expandCycles} to ${job.bars} bars)` : "";
       setStatusNote(
         isLayerOne
-          ? `Looping ${job.bars} ${job.bars === 1 ? "bar" : "bars"} in-phase${shiftLabel}${tightenLabel}. Flip switch to overdub · 2× flip to stop.`
+          ? `Looping ${job.bars} ${job.bars === 1 ? "bar" : "bars"} in-phase${shiftLabel}${tightenLabel}. Flip switch to add a track · 2× flip to stop.`
           : `${layer.name} added${expandLabel}${shiftLabel}${tightenLabel}. Flip switch to add another track · 2× flip to stop.`,
       );
 
-      // Stage 2: once full 320 ms chord tail is in the capture ring, hot-swap seamless ring-out wrap!
-      const alreadyPastTail =
-        job.endFrame !== null &&
-        engine.currentFrame >= job.endFrame + latencyFrames + tailFrames + 128;
-      if (alreadyPastTail) {
-        const rawWithTail = buildRaw(true);
-        engine.endCaptureRetention();
-        layer.rawBuffer = rawWithTail;
-        layer.tailWrapped = true;
-        processAndPushLayer(layer, job.totalBeats, isLayerOne);
-        syncPublicLayers();
-      } else {
+      // Stage 2 (only needed if full 320 ms ring-out tail hadn't arrived yet when cut fired):
+      if (!alreadyPastTail) {
         const waitMs = Math.round((TAIL_WRAP_S + 0.08) * 1000 + latencyMs);
         const timerId = window.setTimeout(() => {
           tailTimers.current.delete(timerId);

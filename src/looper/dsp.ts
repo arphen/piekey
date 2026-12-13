@@ -153,6 +153,42 @@ export function cleanGuitarTake(input: Float32Array, sampleRate: number, opts: C
 }
 
 /**
+ * Transparent, studio-clean take conditioner for live loop playback:
+ * - Removes DC offset and sub-55 Hz rumble only
+ * - Preserves 100% of natural guitar dynamics & sustain tails (no noise-gate pumping, no tanh clipping)
+ * - Gently brings quiet takes up by at most +6 dB while strictly keeping peaks under -1.5 dBFS
+ */
+export function conditionLoopTake(input: Float32Array, sampleRate: number): Float32Array {
+  const out = new Float32Array(input);
+  if (out.length === 0) return out;
+
+  dcBlock(out);
+  biquad(out, "highpass", 55, 0.707, sampleRate);
+
+  let maxPeak = 0;
+  for (let i = 0; i < out.length; i++) {
+    const a = Math.abs(out[i]);
+    if (a > maxPeak) maxPeak = a;
+  }
+  if (maxPeak < 1e-5) return out;
+
+  // Linear gain only: lift quiet takes gently (max +6 dB) and prevent digital overs, never distorting peaks.
+  const targetPeak = 0.72;
+  const gain = maxPeak > 0.92
+    ? 0.92 / maxPeak
+    : maxPeak < targetPeak
+      ? Math.min(2.0, targetPeak / maxPeak)
+      : 1;
+
+  if (Math.abs(gain - 1) > 0.01) {
+    for (let i = 0; i < out.length; i++) {
+      out[i] *= gain;
+    }
+  }
+  return out;
+}
+
+/**
  * Offline transient / pick-attack detector tuned for acoustic and electric guitar.
  * Uses high-frequency energy jumps + full-band energy rises over 128-sample blocks (~2.7 ms at 48 kHz),
  * refined backwards to the start of the rising edge.

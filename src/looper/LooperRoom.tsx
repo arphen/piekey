@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Glyph } from "../components/Glyph";
 import { GuitarPad, SummonVisual, useSummon, type PadRow } from "../components/GuitarPad";
 import { InputBar } from "../components/InputBar";
@@ -84,7 +84,7 @@ function activeFxCount(fx: LayerFx): number {
   return n;
 }
 
-function LayerLane({
+const LayerLane = memo(function LayerLane({
   layer,
   index,
   bars,
@@ -102,10 +102,10 @@ function LayerLane({
   beatsPerBar: number;
   soloed: boolean;
   registerCursor(id: string, el: HTMLDivElement | null): void;
-  onUpdate(patch: LooperLayerPatch): void;
-  onAutoAlign(): void;
-  onSolo(): void;
-  onRemove(): void;
+  onUpdate(id: string, patch: LooperLayerPatch): void;
+  onAutoAlign(id: string): void;
+  onSolo(id: string): void;
+  onRemove(id: string): void;
 }) {
   const [fxOpen, setFxOpen] = useState(false);
   const totalBeats = bars * beatsPerBar;
@@ -155,7 +155,7 @@ function LayerLane({
             aria-label={`Track ${index + 1} name`}
             value={layer.name}
             maxLength={24}
-            onChange={(e) => onUpdate({ name: e.currentTarget.value })}
+            onChange={(e) => onUpdate(layer.id, { name: e.currentTarget.value })}
           />
           <span className="lp-layer-meta">{alignSummary}</span>
         </div>
@@ -167,7 +167,7 @@ function LayerLane({
               className={`lp-tone-btn ${layer.tone === toneId ? "is-on" : ""}`}
               aria-pressed={layer.tone === toneId}
               title={TONE_PRESETS[toneId].hint}
-              onClick={() => onUpdate({ tone: toneId })}
+              onClick={() => onUpdate(layer.id, { tone: toneId })}
             >
               {TONE_PRESETS[toneId].shortLabel}
             </button>
@@ -188,7 +188,7 @@ function LayerLane({
             className={`lp-mini-btn ${layer.muted ? "is-mute-on" : ""}`}
             aria-pressed={layer.muted}
             title={`Mute track ${index + 1} (key ${index + 1})`}
-            onClick={() => onUpdate({ muted: !layer.muted })}
+            onClick={() => onUpdate(layer.id, { muted: !layer.muted })}
           >
             M
           </button>
@@ -197,7 +197,7 @@ function LayerLane({
             className={`lp-mini-btn ${soloed ? "is-solo-on" : ""}`}
             aria-pressed={soloed}
             title={`Solo track ${index + 1}`}
-            onClick={onSolo}
+            onClick={() => onSolo(layer.id)}
           >
             S
           </button>
@@ -206,7 +206,7 @@ function LayerLane({
             className="lp-mini-btn lp-mini-del"
             aria-label={`Delete ${layer.name}`}
             title={`Remove ${layer.name}`}
-            onClick={onRemove}
+            onClick={() => onRemove(layer.id)}
           >
             <Glyph name="close" size={12} />
           </button>
@@ -240,7 +240,7 @@ function LayerLane({
             max={120}
             value={Math.round(layer.volume * 100)}
             aria-label={`${layer.name} volume`}
-            onChange={(e) => onUpdate({ volume: Number(e.currentTarget.value) / 100 })}
+            onChange={(e) => onUpdate(layer.id, { volume: Number(e.currentTarget.value) / 100 })}
           />
           <em>{Math.round(layer.volume * 100)}%</em>
         </label>
@@ -253,7 +253,7 @@ function LayerLane({
             max={80}
             value={Math.round(layer.pan * 100)}
             aria-label={`${layer.name} stereo pan`}
-            onChange={(e) => onUpdate({ pan: Number(e.currentTarget.value) / 100 })}
+            onChange={(e) => onUpdate(layer.id, { pan: Number(e.currentTarget.value) / 100 })}
           />
           <em>{formatPan(layer.pan)}</em>
         </label>
@@ -267,7 +267,7 @@ function LayerLane({
             step={5}
             value={layer.tighten}
             aria-label={`${layer.name} groove tighten`}
-            onChange={(e) => onUpdate({ tighten: Number(e.currentTarget.value) })}
+            onChange={(e) => onUpdate(layer.id, { tighten: Number(e.currentTarget.value) })}
           />
           <em>{layer.tighten === 0 ? "Raw" : `${layer.tighten}%`}</em>
         </label>
@@ -277,7 +277,7 @@ function LayerLane({
           <button
             type="button"
             title="Shift 5 ms earlier"
-            onClick={() => onUpdate({ pocketShiftMs: layer.pocketShiftMs - 5 })}
+            onClick={() => onUpdate(layer.id, { pocketShiftMs: layer.pocketShiftMs - 5 })}
           >
             −5
           </button>
@@ -287,7 +287,7 @@ function LayerLane({
           <button
             type="button"
             title="Shift 5 ms later"
-            onClick={() => onUpdate({ pocketShiftMs: layer.pocketShiftMs + 5 })}
+            onClick={() => onUpdate(layer.id, { pocketShiftMs: layer.pocketShiftMs + 5 })}
           >
             +5
           </button>
@@ -295,7 +295,7 @@ function LayerLane({
             type="button"
             className="lp-auto-btn"
             title="Re-run Auto-Pocket alignment for this track"
-            onClick={onAutoAlign}
+            onClick={() => onAutoAlign(layer.id)}
           >
             Auto
           </button>
@@ -311,7 +311,7 @@ function LayerLane({
                 key={preset.id}
                 type="button"
                 className="lp-tone-btn"
-                onClick={() => onUpdate({ fx: { ...preset.fx } })}
+                onClick={() => onUpdate(layer.id, { fx: { ...preset.fx } })}
               >
                 {preset.label}
               </button>
@@ -326,7 +326,7 @@ function LayerLane({
                 max={100}
                 value={layer.fx.drive}
                 aria-label={`${layer.name} drive`}
-                onChange={(e) => onUpdate({ fx: { drive: Number(e.currentTarget.value) } })}
+                onChange={(e) => onUpdate(layer.id, { fx: { drive: Number(e.currentTarget.value) } })}
               />
               <em>{layer.fx.drive}%</em>
             </label>
@@ -339,7 +339,7 @@ function LayerLane({
                 max={100}
                 value={layer.fx.chorus}
                 aria-label={`${layer.name} chorus`}
-                onChange={(e) => onUpdate({ fx: { chorus: Number(e.currentTarget.value) } })}
+                onChange={(e) => onUpdate(layer.id, { fx: { chorus: Number(e.currentTarget.value) } })}
               />
               <em>{layer.fx.chorus}%</em>
             </label>
@@ -353,7 +353,7 @@ function LayerLane({
                   max={100}
                   value={layer.fx.delay}
                   aria-label={`${layer.name} delay`}
-                  onChange={(e) => onUpdate({ fx: { delay: Number(e.currentTarget.value) } })}
+                  onChange={(e) => onUpdate(layer.id, { fx: { delay: Number(e.currentTarget.value) } })}
                 />
                 <em>{layer.fx.delay}%</em>
               </label>
@@ -364,7 +364,7 @@ function LayerLane({
                     type="button"
                     className={`lp-div-btn ${layer.fx.delayDiv === d.id ? "is-on" : ""}`}
                     aria-pressed={layer.fx.delayDiv === d.id}
-                    onClick={() => onUpdate({ fx: { delayDiv: d.id as DelayDivision } })}
+                    onClick={() => onUpdate(layer.id, { fx: { delayDiv: d.id as DelayDivision } })}
                   >
                     {d.label}
                   </button>
@@ -380,7 +380,7 @@ function LayerLane({
                 max={100}
                 value={layer.fx.reverb}
                 aria-label={`${layer.name} reverb`}
-                onChange={(e) => onUpdate({ fx: { reverb: Number(e.currentTarget.value) } })}
+                onChange={(e) => onUpdate(layer.id, { fx: { reverb: Number(e.currentTarget.value) } })}
               />
               <em>{layer.fx.reverb}%</em>
             </label>
@@ -393,7 +393,7 @@ function LayerLane({
                 max={100}
                 value={layer.fx.comp}
                 aria-label={`${layer.name} compression`}
-                onChange={(e) => onUpdate({ fx: { comp: Number(e.currentTarget.value) } })}
+                onChange={(e) => onUpdate(layer.id, { fx: { comp: Number(e.currentTarget.value) } })}
               />
               <em>{layer.fx.comp}%</em>
             </label>
@@ -402,9 +402,9 @@ function LayerLane({
       ) : null}
     </article>
   );
-}
+});
 
-function ArrangementPanel({
+const ArrangementPanel = memo(function ArrangementPanel({
   layers,
   blocks,
   arrangementMode,
@@ -629,7 +629,7 @@ function ArrangementPanel({
       )}
     </section>
   );
-}
+});
 
 /** Looper instrument room — can mount standalone (`LooperView`) or inside `SongCoach`. */
 export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps) {
@@ -839,11 +839,11 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
       case "recording":
         return looper.barChoice === "free" ? "Cut & loop" : "Recording…";
       case "playing":
-        return "Overdub next Beat 1";
+        return "Add track next Beat 1";
       case "armed-overdub":
-        return "Cancel overdub";
+        return "Cancel new track";
       case "overdubbing":
-        return "Lock overdub";
+        return "Lock track";
       case "stopped":
         return "Play loop";
       case "calibrating":
@@ -873,7 +873,7 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
             ? "Space after last bar"
             : "Auto-closes on Beat 1";
       case "playing":
-        return looper.switchTrigger ? "Flip = overdub · 2× flip = stop" : "Space to overdub";
+        return looper.switchTrigger ? "Flip = add track · 2× flip = stop" : "Space to add track";
       case "armed-overdub":
         return "Next Beat 1 · 2× flip = stop";
       case "overdubbing":
@@ -939,7 +939,7 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
         input={input}
         warmth={looper.phase === "playing" ? 0.9 : looper.phase === "recording" || looper.phase === "overdubbing" ? 0.72 : 0.35}
         flow={looper.phase === "playing" ? 0.85 : undefined}
-        playing={listening && pad === null}
+        playing={listening && pad === null && looper.phase !== "recording" && looper.phase !== "overdubbing"}
         beat={looper.beat}
         bpm={looper.bpm}
       />
@@ -1339,10 +1339,10 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
                   beatsPerBar={looper.beatsPerBar}
                   soloed={looper.soloId === layer.id}
                   registerCursor={registerCursor}
-                  onUpdate={(patch) => looper.updateLayer(layer.id, patch)}
-                  onAutoAlign={() => looper.autoAlignLayer(layer.id)}
-                  onSolo={() => looper.toggleSolo(layer.id)}
-                  onRemove={() => looper.removeLayer(layer.id)}
+                  onUpdate={looper.updateLayer}
+                  onAutoAlign={looper.autoAlignLayer}
+                  onSolo={looper.toggleSolo}
+                  onRemove={looper.removeLayer}
                 />
               ))}
             </section>

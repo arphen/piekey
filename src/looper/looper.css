@@ -5,7 +5,7 @@
   --lp-arm: #e6b85c;
   --lp-play: #5ae86b;
   --lp-jade: #52d9c6;
-  --lp-card: linear-gradient(165deg, rgba(6, 18, 34, 0.84), rgba(4, 10, 22, 0.92));
+  --lp-card: linear-gradient(165deg, rgba(6, 18, 34, 0.92), rgba(4, 10, 22, 0.96));
 }
 
 .looper-flow {
@@ -25,8 +25,6 @@
   border: 1px solid var(--line-strong);
   border-radius: 16px;
   background: var(--lp-card);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 12px 32px rgba(0, 6, 16, 0.44);
 }
 
@@ -222,8 +220,6 @@
   border: 1px solid var(--line-strong);
   border-radius: 22px;
   background: var(--lp-card);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 22px 54px rgba(0, 6, 16, 0.56), inset 0 1px 0 rgba(56, 232, 198, 0.08);
   transition: border-color 0.22s, box-shadow 0.22s;
 }
@@ -470,8 +466,6 @@
   border: 1px solid var(--line-strong);
   border-radius: 16px;
   background: var(--lp-card);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   transition: opacity 0.2s, border-color 0.2s;
 }
 
@@ -800,8 +794,6 @@
   border: 1px solid var(--line-strong);
   border-radius: 16px;
   background: var(--lp-card);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
 }
 
 .lp-arrange-head {
@@ -980,8 +972,7 @@
   padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: 16px;
-  background: rgba(4, 14, 28, 0.72);
-  backdrop-filter: blur(8px);
+  background: rgba(4, 14, 28, 0.9);
 }
 
 .lp-tips strong {
