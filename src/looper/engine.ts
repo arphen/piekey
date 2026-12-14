@@ -29,7 +29,7 @@ import {
 // ScriptProcessor fallback) using the exact hardware sample clock, keeping the main UI thread
 // free of per-sample DSP and eliminating codec lag, clock drift, and main-thread jank.
 
-const WORKLET_NAME = "piekey-looper-capture-v3";
+const WORKLET_NAME = "piekey-looper-capture-v4";
 const WORKLET_CODE = `
 class WorkletHP {
   constructor(sr, fc) {
@@ -78,6 +78,7 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
     this.minRatio15To12 = 0.55;
     this.minHp15ToRmsDb = -28;
     this.refractoryFrames = Math.round(0.15 * sr);
+    this.switchEnabled = false;
 
     this.port.onmessage = (e) => {
       const m = e.data;
@@ -89,6 +90,8 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
         this.refractoryFrames = Math.round((m.refractoryMs / 1000) * this.sr);
       } else if (m.cmd === "channel") {
         this.channelMode = m.mode || "auto";
+      } else if (m.cmd === "enabled") {
+        this.switchEnabled = Boolean(m.enabled);
       }
     };
   }
@@ -118,8 +121,8 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
     // When recording mic on Ch 2, keep listening for guitar pickup-switch flips on Ch 1!
     const switchSrc = this.channelMode === "ch2" ? ch0 : src;
 
-    // Audio-thread pickup-switch detection (~2.7 ms resolution, zero main-thread DSP cost).
-    if (this.sr >= 32000) {
+    // Audio-thread pickup-switch detection (~2.7 ms resolution, zero main-thread DSP cost; skipped when paused on mics).
+    if (this.switchEnabled && this.sr >= 32000) {
       let p12 = 0, p15 = 0, peakIdx = 0;
       for (let i = 0; i < switchSrc.length; i++) {
         const xi = switchSrc[i];
@@ -301,6 +304,7 @@ export class LooperAudioEngine {
   // Pickup-switch impulse detector fallback (for ScriptProcessor only; Worklet runs it on-thread).
   private fallbackSwitchDetector: SwitchDetector | null = null;
   private switchSensitivity: SwitchSensitivity = "balanced";
+  private switchDetectionEnabled = false;
   private inputChannelMode: InputChannelMode = "auto";
   private onSwitchFlipCallback: ((ev: SwitchFlipEvent) => void) | null = null;
   private recentSwitchFrames: number[] = [];
@@ -403,6 +407,14 @@ export class LooperAudioEngine {
     }
   }
 
+  setSwitchDetectionEnabled(enabled: boolean): void {
+    this.switchDetectionEnabled = enabled;
+    if (!enabled) this.fallbackSwitchDetector?.reset();
+    if (this.captureWorklet) {
+      this.captureWorklet.port.postMessage({ cmd: "enabled", enabled });
+    }
+  }
+
   setInputChannelMode(mode: InputChannelMode): void {
     this.inputChannelMode = mode;
     if (this.captureWorklet) {
@@ -486,6 +498,7 @@ export class LooperAudioEngine {
         const t = SWITCH_THRESHOLDS[this.switchSensitivity];
         worklet.port.postMessage({ cmd: "thresholds", ...t });
         worklet.port.postMessage({ cmd: "channel", mode: this.inputChannelMode });
+        worklet.port.postMessage({ cmd: "enabled", enabled: this.switchDetectionEnabled });
         worklet.port.onmessage = (event: MessageEvent<WorkletMessage>) => {
           const msg = event.data;
           if (!msg) return;
@@ -582,7 +595,7 @@ export class LooperAudioEngine {
     const endFrame = startFrame + data.length;
     this.latestFrame = endFrame;
 
-    if (runFallbackDetector && this.fallbackSwitchDetector) {
+    if (runFallbackDetector && this.switchDetectionEnabled && this.fallbackSwitchDetector) {
       const sw = this.fallbackSwitchDetector.process(data, startFrame);
       if (sw) this.handleSwitchEvent(sw);
     }

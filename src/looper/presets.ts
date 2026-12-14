@@ -6,6 +6,7 @@ export type BarChoice = number | "free";
 export type StartMode = "count-in" | "on-strum";
 export type DelayDivision = "1/8" | "1/8." | "1/4";
 export type InputChannelMode = "auto" | "ch1" | "ch2";
+export type SwitchTriggerMode = "auto" | "on" | "off";
 
 export const MIN_LOOP_BARS = 1;
 export const MAX_LOOP_BARS = 64;
@@ -307,19 +308,22 @@ export function saveDefaultTighten(percent: number): void {
   }
 }
 
-export function loadSwitchTriggerEnabled(): boolean {
+export function loadSwitchTriggerMode(): SwitchTriggerMode {
   try {
     const raw = localStorage.getItem(SWITCH_ENABLED_KEY);
-    if (raw === null) return true;
-    return raw !== "0" && raw !== "false";
+    // Migrate legacy "1"/"true" and unset to "auto" (active on audio interfaces, paused on laptop/room mics).
+    if (raw === null || raw === "auto" || raw === "1" || raw === "true") return "auto";
+    if (raw === "on") return "on";
+    if (raw === "off" || raw === "0" || raw === "false") return "off";
+    return "auto";
   } catch {
-    return true;
+    return "auto";
   }
 }
 
-export function saveSwitchTriggerEnabled(enabled: boolean): void {
+export function saveSwitchTriggerMode(mode: SwitchTriggerMode): void {
   try {
-    localStorage.setItem(SWITCH_ENABLED_KEY, enabled ? "1" : "0");
+    localStorage.setItem(SWITCH_ENABLED_KEY, mode);
   } catch {
     // preference only
   }

@@ -1124,13 +1124,35 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
           <div className="lp-setup-group" role="group" aria-label="Pickup switch control">
             <button
               type="button"
-              className={`lp-pill lp-switch-pill ${looper.switchTrigger ? "is-on" : ""} ${switchLedLit ? "is-flash" : ""}`}
+              className={`lp-pill lp-switch-pill ${
+                looper.switchTrigger
+                  ? looper.switchInputKind !== "interface"
+                    ? "is-warn-on"
+                    : "is-on"
+                  : ""
+              } ${switchLedLit ? "is-flash" : ""}`}
               aria-pressed={looper.switchTrigger}
-              title="Flip Treble/Rhythm to count in, flip after your last bar to cut & loop in-phase, flip while playing to add a track (1× or more cycles), double-flip to stop"
+              title={
+                looper.switchTrigger
+                  ? looper.switchInputKind !== "interface"
+                    ? "Pickup switch forced ON on a microphone input (typing or room clicks may trigger). Click to pause."
+                    : "Pickup switch active on audio interface: flip to count in, flip after last bar to loop, flip while playing to add a track, double-flip to stop."
+                  : looper.switchTriggerMode === "auto"
+                    ? "Auto-paused on built-in/room microphone so typing & room noise won't false-trigger. Auto-enables when your guitar interface is plugged in (click to force on)."
+                    : "Pickup switch trigger off. Click to enable."
+              }
               onClick={looper.toggleSwitchTrigger}
             >
               <span className={`lp-switch-led ${switchLedLit ? "is-lit" : ""}`} aria-hidden="true" />
-              <span>Switch</span>
+              <span>
+                {looper.switchTrigger
+                  ? looper.switchInputKind !== "interface"
+                    ? "Switch · mic on"
+                    : "Switch"
+                  : looper.switchTriggerMode === "auto" && looper.switchInputKind === "mic"
+                    ? "Switch · mic off"
+                    : "Switch"}
+              </span>
             </button>
           </div>
 

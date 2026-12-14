@@ -44,7 +44,7 @@ import {
   loadInputChannelMode,
   loadLooperOffsetTrim,
   loadSwitchSensitivity,
-  loadSwitchTriggerEnabled,
+  loadSwitchTriggerMode,
   MAX_LOOP_BARS,
   resolveDynamicBarCut,
   resolveDynamicCycleCut,
@@ -52,15 +52,21 @@ import {
   saveInputChannelMode,
   saveLooperOffsetTrim,
   saveSwitchSensitivity,
-  saveSwitchTriggerEnabled,
+  saveSwitchTriggerMode,
   type BarChoice,
   type GrooveStyle,
   type InputChannelMode,
   type LayerFx,
   type LayerTone,
   type StartMode,
+  type SwitchTriggerMode,
 } from "./presets";
-import { declickSwitchFrames, type SwitchSensitivity } from "./switchDetector";
+import {
+  classifyInputForSwitch,
+  declickSwitchFrames,
+  type SwitchInputKind,
+  type SwitchSensitivity,
+} from "./switchDetector";
 
 export type LooperPhase =
   | "empty"
@@ -150,7 +156,9 @@ export interface LooperApi {
   offsetTrimMs: number;
   latencyCalibrated: boolean;
   // Pickup-switch trigger & input channel state
-  switchTrigger: boolean;
+  switchTrigger: boolean; // effective active state (auto-paused on laptop/room mics)
+  switchTriggerMode: SwitchTriggerMode;
+  switchInputKind: SwitchInputKind;
   switchSensitivity: SwitchSensitivity;
   inputChannel: InputChannelMode;
   switchFlashSerial: number;
@@ -253,11 +261,24 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   const [monitor, setMonitor] = useState(false);
 
   // Pickup-switch trigger, input channel & pending cut state
-  const [switchTrigger, setSwitchTriggerState] = useState(loadSwitchTriggerEnabled);
+  const [switchTriggerMode, setSwitchTriggerModeState] = useState<SwitchTriggerMode>(loadSwitchTriggerMode);
   const [switchSensitivity, setSwitchSensitivityState] = useState<SwitchSensitivity>(loadSwitchSensitivity);
   const [inputChannel, setInputChannelState] = useState<InputChannelMode>(loadInputChannelMode);
   const [switchFlashSerial, setSwitchFlashSerial] = useState(0);
   const [pendingCut, setPendingCut] = useState<PendingCutState | null>(null);
+
+  const activeDeviceLabel = useMemo(() => {
+    const byId = input.deviceId ? input.devices.find((d) => d.id === input.deviceId)?.label : undefined;
+    if (byId) return byId;
+    const trackLabel = input.stream?.()?.getAudioTracks?.()?.[0]?.label;
+    if (trackLabel) return trackLabel;
+    return input.devices[0]?.label ?? "";
+  }, [input]);
+
+  const switchInputKind = useMemo(() => classifyInputForSwitch(activeDeviceLabel), [activeDeviceLabel]);
+  // In "auto" mode (default), pickup-switch detection is active on audio interfaces and auto-paused on laptop/room mics.
+  const switchTrigger =
+    switchTriggerMode === "on" || (switchTriggerMode === "auto" && switchInputKind === "interface");
 
   // Multi-track layers & Song Block Arrangement
   const [soloId, setSoloId] = useState<string | null>(null);
@@ -286,6 +307,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   const armedStrumSince = useRef<number>(0);
   const lastSwitchActionAt = useRef<number>(0);
   const lastPlayFlipAt = useRef<number>(0);
+  const lastKeydownAt = useRef<number>(0);
   const calibCleanup = useRef<(() => void) | null>(null);
 
   const settingsRef = useRef({
@@ -350,7 +372,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     engineRef.current?.setGroove(groove, grooveMuted);
   }, [groove, grooveMuted]);
 
-  // Keep engine switch sensitivity & capture channel synced.
+  // Keep engine switch detection gate, sensitivity & capture channel synced.
+  useEffect(() => {
+    engineRef.current?.setSwitchDetectionEnabled(switchTrigger);
+  }, [switchTrigger]);
+
   useEffect(() => {
     engineRef.current?.setSwitchSensitivity(switchSensitivity);
   }, [switchSensitivity]);
@@ -358,6 +384,15 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   useEffect(() => {
     engineRef.current?.setInputChannelMode(inputChannel);
   }, [inputChannel]);
+
+  // Suppress accidental mechanical keyboard clicks from triggering switch detection while typing.
+  useEffect(() => {
+    const onKey = () => {
+      lastKeydownAt.current = performance.now();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   // Keep engine arrangement mode & blocks synced.
   useEffect(() => {
@@ -1139,9 +1174,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     const engine = engineRef.current;
     if (!engine) return;
     engine.setSwitchFlipListener(() => {
-      setSwitchFlashSerial((n) => n + 1);
       if (!settingsRef.current.switchTrigger) return;
       const now = performance.now();
+      // Ignore broadband transients immediately coinciding with a physical keystroke.
+      if (now - lastKeydownAt.current < 260) return;
+      setSwitchFlashSerial((n) => n + 1);
       const p = phaseRef.current;
       if (p === "calibrating") return;
 
@@ -1661,12 +1698,18 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   }, []);
 
   const toggleSwitchTrigger = useCallback(() => {
-    setSwitchTriggerState((prev) => {
-      const next = !prev;
-      saveSwitchTriggerEnabled(next);
+    setSwitchTriggerModeState((prev) => {
+      let next: SwitchTriggerMode;
+      if (switchInputKind === "interface") {
+        next = prev === "off" ? "auto" : "off";
+      } else {
+        // On a built-in/room mic: cycle auto (paused) -> on (forced) -> off (disabled) -> auto
+        next = prev === "on" ? "auto" : "on";
+      }
+      saveSwitchTriggerMode(next);
       return next;
     });
-  }, []);
+  }, [switchInputKind]);
 
   const setSwitchSensitivity = useCallback((next: SwitchSensitivity) => {
     setSwitchSensitivityState(next);
@@ -1742,6 +1785,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     offsetTrimMs,
     latencyCalibrated,
     switchTrigger,
+    switchTriggerMode,
+    switchInputKind,
     switchSensitivity,
     inputChannel,
     switchFlashSerial,

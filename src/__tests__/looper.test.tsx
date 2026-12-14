@@ -42,16 +42,16 @@ import {
   loadInputChannelMode,
   loadLooperOffsetTrim,
   loadSwitchSensitivity,
-  loadSwitchTriggerEnabled,
+  loadSwitchTriggerMode,
   resolveDynamicBarCut,
   resolveDynamicCycleCut,
   saveDefaultTighten,
   saveInputChannelMode,
   saveLooperOffsetTrim,
   saveSwitchSensitivity,
-  saveSwitchTriggerEnabled,
+  saveSwitchTriggerMode,
 } from "../looper/presets";
-import { createSwitchDetector, declickSwitchFrames } from "../looper/switchDetector";
+import { classifyInputForSwitch, createSwitchDetector, declickSwitchFrames } from "../looper/switchDetector";
 
 const SR = 48000;
 
@@ -245,10 +245,13 @@ describe("looper DSP alignment & audio conditioning", () => {
       removeItem: (k: string) => { store.delete(k); },
     });
     const input: InputApi = {
-      status: "idle",
+      status: "listening",
       error: null,
-      devices: [],
-      deviceId: null,
+      devices: [
+        { id: "mac-mic", label: "MacBook Pro Microphone" },
+        { id: "scarlett", label: "Scarlett 2i2 USB" },
+      ],
+      deviceId: "mac-mic",
       paused: false,
       setDeviceId: vi.fn(),
       start: vi.fn(async () => undefined),
@@ -281,10 +284,19 @@ describe("looper DSP alignment & audio conditioning", () => {
     await act(async () => { moreBarsBtn!.click(); });
     expect(host.querySelector<HTMLInputElement>('input[aria-label="Custom loop bars"]')?.value).toBe("5");
 
-    // Verify pickup switch trigger toggle and input channel selector
-    const switchBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Switch");
+    // Pickup switch auto-pauses on MacBook Pro Microphone (avoiding typing/room false triggers)
+    const switchBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Switch"));
     expect(switchBtn).toBeDefined();
-    expect(switchBtn!.getAttribute("aria-pressed")).toBe("true");
+    expect(switchBtn!.getAttribute("aria-pressed")).toBe("false");
+    expect(switchBtn!.textContent).toContain("mic off");
+
+    // Re-render with Scarlett 2i2 USB active -> pickup switch auto-enables!
+    await act(async () => {
+      root.render(<LooperRoom input={{ ...input, deviceId: "scarlett" }} onClose={onClose} initialBpm={96} />);
+    });
+    const switchBtnOnInterface = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Switch"));
+    expect(switchBtnOnInterface?.getAttribute("aria-pressed")).toBe("true");
+
     const micChBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Ch 2 · Mic");
     expect(micChBtn).toBeDefined();
     await act(async () => { micChBtn!.click(); });
@@ -423,9 +435,24 @@ describe("looper DSP alignment & audio conditioning", () => {
     expect(condPeak).toBeGreaterThan(0.5);
     expect(condPeak).toBeLessThanOrEqual(0.93);
 
-    expect(loadSwitchTriggerEnabled()).toBe(true);
-    saveSwitchTriggerEnabled(false);
-    expect(loadSwitchTriggerEnabled()).toBe(false);
+    expect(loadSwitchTriggerMode()).toBe("auto");
+    // Legacy "1" migrates cleanly to "auto" so laptop mics auto-pause immediately
+    store.set("guitar-looper-switch-trigger", "1");
+    expect(loadSwitchTriggerMode()).toBe("auto");
+    saveSwitchTriggerMode("off");
+    expect(loadSwitchTriggerMode()).toBe("off");
+    saveSwitchTriggerMode("on");
+    expect(loadSwitchTriggerMode()).toBe("on");
+
+    expect(classifyInputForSwitch("MacBook Pro Microphone")).toBe("mic");
+    expect(classifyInputForSwitch("Built-in Microphone")).toBe("mic");
+    expect(classifyInputForSwitch("AirPods Pro")).toBe("mic");
+    expect(classifyInputForSwitch("Blue Yeti USB Microphone")).toBe("mic");
+    expect(classifyInputForSwitch("Scarlett 2i2 USB")).toBe("interface");
+    expect(classifyInputForSwitch("Focusrite USB Audio")).toBe("interface");
+    expect(classifyInputForSwitch("MOTU M2")).toBe("interface");
+    expect(classifyInputForSwitch("USB Audio CODEC")).toBe("interface");
+    expect(classifyInputForSwitch("")).toBe("unknown");
 
     expect(loadSwitchSensitivity()).toBe("balanced");
     saveSwitchSensitivity("strict");
