@@ -111,15 +111,21 @@ function inputErrorText(e: unknown): string {
   return e instanceof Error && e.message ? e.message : "Could not open the audio input.";
 }
 
+type RawAudioConstraints = MediaTrackConstraints & {
+  voiceIsolation?: ConstrainBoolean;
+};
+
 function openStream(deviceId: string | null) {
+  const audio: RawAudioConstraints = {
+    deviceId: deviceId ? { exact: deviceId } : undefined,
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+    voiceIsolation: false,
+    channelCount: { ideal: 2 },
+  };
   return navigator.mediaDevices.getUserMedia({
-    audio: {
-      deviceId: deviceId ? { exact: deviceId } : undefined,
-      echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-      channelCount: { ideal: 2 },
-    },
+    audio,
     video: false,
   });
 }

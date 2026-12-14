@@ -13,6 +13,7 @@ import {
   detectLoopTransients,
   encodeWavStereo,
   estimatePocketShift,
+  normalizeStereoMix,
   tightenLoopGroove,
   wrapLoopBuffer,
 } from "../looper/dsp";
@@ -434,6 +435,20 @@ describe("looper DSP alignment & audio conditioning", () => {
     expect(Math.abs(condMean)).toBeLessThan(0.01);
     expect(condPeak).toBeGreaterThan(0.5);
     expect(condPeak).toBeLessThanOrEqual(0.93);
+
+    // Stereo WAV export peak normalization lifts quiet mixes cleanly to ~-1 dBFS without altering L/R balance
+    const mixL = new Float32Array([0.1, -0.2, 0.15, -0.05]);
+    const mixR = new Float32Array([0.05, -0.1, 0.075, -0.025]);
+    const appliedGain = normalizeStereoMix(mixL, mixR);
+    expect(appliedGain).toBeCloseTo(4.0, 2); // capped at maxBoost 4x for -14 dB peak
+    expect(mixL[1] / mixR[1]).toBeCloseTo(2.0, 4);
+    expect(Math.max(...mixL.map(Math.abs))).toBeLessThanOrEqual(0.9);
+
+    const loudL = new Float32Array([0.5, -1.4, 0.3]);
+    const loudR = new Float32Array([0.2, -0.7, 0.1]);
+    normalizeStereoMix(loudL, loudR);
+    expect(Math.abs(loudL[1])).toBeCloseTo(0.89, 2);
+    expect(loudL[1] / loudR[1]).toBeCloseTo(2.0, 4);
 
     expect(loadSwitchTriggerMode()).toBe("auto");
     // Legacy "1" migrates cleanly to "auto" so laptop mics auto-pause immediately

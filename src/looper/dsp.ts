@@ -155,8 +155,8 @@ export function cleanGuitarTake(input: Float32Array, sampleRate: number, opts: C
 /**
  * Transparent, studio-clean take conditioner for live loop playback:
  * - Removes DC offset and sub-55 Hz rumble only
- * - Preserves 100% of natural guitar dynamics & sustain tails (no noise-gate pumping, no tanh clipping)
- * - Gently brings quiet takes up by at most +6 dB while strictly keeping peaks under -1.5 dBFS
+ * - Preserves 100% of natural guitar/voice dynamics & sustain tails (no noise-gate pumping, no tanh clipping)
+ * - Gently brings quiet takes up with pure linear gain (max +10.9 dB) while strictly keeping peaks under -1.5 dBFS
  */
 export function conditionLoopTake(input: Float32Array, sampleRate: number): Float32Array {
   const out = new Float32Array(input);
@@ -170,14 +170,14 @@ export function conditionLoopTake(input: Float32Array, sampleRate: number): Floa
     const a = Math.abs(out[i]);
     if (a > maxPeak) maxPeak = a;
   }
-  if (maxPeak < 1e-5) return out;
+  if (maxPeak < 0.008) return out;
 
-  // Linear gain only: lift quiet takes gently (max +6 dB) and prevent digital overs, never distorting peaks.
-  const targetPeak = 0.72;
+  // Linear gain only: lift quiet takes cleanly (max 3.5x) and prevent digital overs, never distorting peaks.
+  const targetPeak = 0.78;
   const gain = maxPeak > 0.92
     ? 0.92 / maxPeak
     : maxPeak < targetPeak
-      ? Math.min(2.0, targetPeak / maxPeak)
+      ? Math.min(3.5, targetPeak / maxPeak)
       : 1;
 
   if (Math.abs(gain - 1) > 0.01) {
@@ -186,6 +186,38 @@ export function conditionLoopTake(input: Float32Array, sampleRate: number): Floa
     }
   }
   return out;
+}
+
+/**
+ * Transparent stereo linear peak normalization for WAV export.
+ * Preserves 100% of stereo balance and dynamics (zero compression/clipping) while bringing quiet mixes
+ * up to a healthy studio listening level (~ -1.0 dBFS).
+ */
+export function normalizeStereoMix(
+  left: Float32Array,
+  right: Float32Array,
+  opts: { targetPeak?: number; maxBoost?: number } = {},
+): number {
+  const n = Math.min(left.length, right.length);
+  if (n === 0) return 1;
+  let peak = 0;
+  for (let i = 0; i < n; i++) {
+    const al = Math.abs(left[i]);
+    const ar = Math.abs(right[i]);
+    if (al > peak) peak = al;
+    if (ar > peak) peak = ar;
+  }
+  if (peak < 1e-4) return 1;
+  const target = opts.targetPeak ?? 0.89;
+  const maxBoost = opts.maxBoost ?? 4.0;
+  const gain = peak > target ? target / peak : Math.min(maxBoost, target / peak);
+  if (Math.abs(gain - 1) > 0.01) {
+    for (let i = 0; i < n; i++) {
+      left[i] *= gain;
+      right[i] *= gain;
+    }
+  }
+  return gain;
 }
 
 /**

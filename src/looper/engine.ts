@@ -1,12 +1,12 @@
 import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
 import { inputLag, nativeContext, heardTime } from "../audio/latency";
-import { roomSend } from "../audio/room";
+import { roomIrBuffer, roomSend } from "../audio/room";
 import { clickBuffer, OneShots } from "../audio/samples";
 import { playDrum } from "../audio/voices";
 import { categoryRoomScale, createBus, type ManagedBus } from "../audio/volume";
 import { resolveArrangementCycle, totalArrangementCycles, type ArrangementBlock } from "./arrangement";
-import { encodeWavStereo } from "./dsp";
+import { encodeWavStereo, normalizeStereoMix } from "./dsp";
 import {
   defaultLayerFx,
   delayDivisionBeats,
@@ -1067,19 +1067,16 @@ export class LooperAudioEngine {
     const right = new Float32Array(total);
     const edgeFade = Math.min(Math.round(this.sampleRate * 0.01), Math.floor(this.loopSamples / 8));
     let anyAudible = false;
-    let maxConcurrent = 1;
 
     for (let cyc = 0; cyc < totalCycles; cyc++) {
       const blk = useBlocks ? resolveArrangementCycle(blocks, cyc)?.block ?? null : null;
       const base = cyc * this.loopSamples;
-      let cycleCount = 0;
 
       for (const ch of this.layers.values()) {
         const trackAudible = this.soloId ? ch.id === this.soloId : !ch.muted;
         const blockAudible = !blk || blk.activeLayerIds.includes(ch.id);
         if (!trackAudible || !blockAudible) continue;
         anyAudible = true;
-        cycleCount++;
 
         const preset = TONE_PRESETS[ch.tone];
         const gain = ch.volume * preset.gainTrim;
@@ -1103,19 +1100,14 @@ export class LooperAudioEngine {
           right[base + i] += s * gR;
         }
       }
-      if (cycleCount > maxConcurrent) maxConcurrent = cycleCount;
     }
 
     if (!anyAudible) return null;
-    const norm = maxConcurrent > 1 ? 1 / Math.sqrt(maxConcurrent * 0.75) : 1;
-    for (let i = 0; i < total; i++) {
-      left[i] *= norm;
-      right[i] *= norm;
-    }
+    normalizeStereoMix(left, right);
     return encodeWavStereo(left, right, this.sampleRate);
   }
 
-  /** High-fidelity OfflineAudioContext WAV export rendering all active per-track FX & Song Blocks. */
+  /** High-fidelity OfflineAudioContext WAV export rendering all active per-track FX, room reverb & Song Blocks. */
   async exportMixWavWithFx(repeats = 2, blocks?: readonly ArrangementBlock[]): Promise<Uint8Array | null> {
     if (this.loopSamples <= 0 || this.layers.size === 0) return null;
     if (typeof OfflineAudioContext === "undefined") {
@@ -1126,13 +1118,32 @@ export class LooperAudioEngine {
     if (totalCycles <= 0) return null;
 
     const sr = this.sampleRate;
-    const tailSamples = Math.round(sr * 1.2);
+    let hasTailFx = false;
+    let hasReverb = false;
+    for (const ch of this.layers.values()) {
+      const trackAudible = this.soloId ? ch.id === this.soloId : !ch.muted;
+      if (!trackAudible) continue;
+      if (ch.fx.delay > 1 || ch.fx.reverb > 1) hasTailFx = true;
+      if (ch.fx.reverb > 1) hasReverb = true;
+    }
+    // Only add a ring-out tail when a track actually has delay or reverb; dry loops export seamlessly with zero dead silence.
+    const tailSamples = hasTailFx ? Math.round(sr * 1.2) : 0;
     const totalSamples = this.loopSamples * totalCycles + tailSamples;
     const loopDur = this.loopSamples / sr;
 
     try {
       const off = new OfflineAudioContext(2, totalSamples, sr);
       const master = off.createGain();
+      let offlineRoomSend: GainNode | null = null;
+      if (hasReverb && typeof off.createConvolver === "function") {
+        offlineRoomSend = off.createGain();
+        offlineRoomSend.gain.value = 1;
+        const conv = off.createConvolver();
+        conv.normalize = false;
+        conv.buffer = roomIrBuffer(off);
+        offlineRoomSend.connect(conv);
+        conv.connect(master);
+      }
       let audibleLayers = 0;
       for (const ch of this.layers.values()) {
         const trackAudible = this.soloId ? ch.id === this.soloId : !ch.muted;
@@ -1293,6 +1304,12 @@ export class LooperAudioEngine {
         vol.connect(gate);
         gate.connect(panner);
         panner.connect(master);
+        if (offlineRoomSend && ch.fx.reverb > 1) {
+          const revTap = off.createGain();
+          revTap.gain.value = (ch.fx.reverb / 100) * 0.9;
+          panner.connect(revTap);
+          revTap.connect(offlineRoomSend);
+        }
 
         src.start(0);
         src.stop(songEndS + 0.02);
@@ -1303,7 +1320,10 @@ export class LooperAudioEngine {
       master.connect(off.destination);
 
       const rendered = await off.startRendering();
-      return encodeWavStereo(rendered.getChannelData(0), rendered.getChannelData(1), sr);
+      const outL = new Float32Array(rendered.getChannelData(0));
+      const outR = new Float32Array(rendered.getChannelData(1));
+      normalizeStereoMix(outL, outR);
+      return encodeWavStereo(outL, outR, sr);
     } catch {
       return this.exportMixWav(repeats, blocks);
     }

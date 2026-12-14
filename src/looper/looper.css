@@ -1000,6 +1000,28 @@
   border-top: 1px solid rgba(120, 180, 180, 0.14);
 }
 
+/* ---------- Built-in Mic Advisory ---------- */
+
+.lp-mic-tip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid rgba(230, 184, 92, 0.36);
+  border-radius: 12px;
+  background: rgba(164, 118, 36, 0.14);
+  color: #f3dfb0;
+  font: 400 12px/1.45 var(--font-sans);
+  text-align: left;
+}
+
+.lp-mic-tip strong {
+  color: #ffe8b5;
+  font-weight: 600;
+}
+
 /* ---------- Empty Tips ---------- */
 
 .lp-tips {

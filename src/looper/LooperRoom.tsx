@@ -720,6 +720,7 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
   const render = useRoomRender();
   const [pad, setPad] = useState<0 | null>(null);
   const [syncOpen, setSyncOpen] = useState(false);
+  const [micTipDismissed, setMicTipDismissed] = useState(false);
   const [tempoDraft, setTempoDraft] = useState<string | null>(null);
   const [barsDraft, setBarsDraft] = useState<string | null>(null);
   const [switchLedLit, setSwitchLedLit] = useState(false);
@@ -969,6 +970,16 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
   })();
 
   const listening = input.status === "listening" && !input.paused;
+  const activeTrackSettings = listening
+    ? (input.stream?.()?.getAudioTracks?.()?.[0]?.getSettings?.() as (MediaTrackSettings & { voiceIsolation?: boolean }) | undefined)
+    : undefined;
+  const browserDspActive = Boolean(
+    activeTrackSettings?.voiceIsolation ||
+    activeTrackSettings?.noiseSuppression ||
+    activeTrackSettings?.echoCancellation ||
+    activeTrackSettings?.autoGainControl,
+  );
+  const showMicAudioTip = !micTipDismissed && listening && (looper.switchInputKind === "mic" || browserDspActive);
   const inputText = input.status === "starting"
     ? "Opening input…"
     : input.paused
@@ -1446,6 +1457,25 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
             <p className={`lp-status-line ${looper.error ? "is-error" : ""}`} role="status">
               {looper.error || looper.statusNote}
             </p>
+
+            {showMicAudioTip ? (
+              <div className="lp-mic-tip" role="note">
+                <span>
+                  <strong>Built-in mic:</strong>{" "}
+                  {browserDspActive
+                    ? "Your browser/OS has noise suppression or Voice Isolation active — switch the orange mic icon in the menu bar to Standard so guitar sustain isn't crushed, and wear headphones so playback doesn't bleed into new tracks."
+                    : "Wear headphones so drums & Track 1 don't bleed from speakers into new tracks, and check the orange macOS menu-bar mic icon is set to Standard (Voice Isolation crushes guitar)."}
+                </span>
+                <button
+                  type="button"
+                  className="lp-mini-btn"
+                  aria-label="Dismiss microphone tip"
+                  onClick={() => setMicTipDismissed(true)}
+                >
+                  <Glyph name="close" size={11} />
+                </button>
+              </div>
+            ) : null}
           </div>
         </section>
 
