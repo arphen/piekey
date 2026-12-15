@@ -503,7 +503,11 @@ describe("OverviewView large-library wheel scaling", () => {
       onOpenSong: vi.fn(),
       onStartPractice: vi.fn(),
     })));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); });
+    // Wait for async library load + 18-song MusicXML parse under parallel CI load.
+    const deadline = Date.now() + 2000;
+    while (host.querySelectorAll(".hm-song-wrap").length === 0 && Date.now() < deadline) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    }
 
     // Only the 3 active session songs render on the wheel by default
     expect(host.querySelectorAll(".hm-song-wrap")).toHaveLength(3);
