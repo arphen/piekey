@@ -1,5 +1,6 @@
 import { choosePitch, DEFAULT_TUNING, setDetectorTuning, setTuningOffset, type DetectorTuning, type PitchAnalysis } from "../pitchDetection";
 import { currentInputSetup, sameInputSetup, type InputSetup } from "../audio/setup";
+import { fitStringModel, setActiveStringModel, type HarmonicSignature, type StringModel } from "./stringDetect";
 
 // Learning one guitar. The player lets each open string ring; knowing which note each take is,
 // we can measure what the detector cannot know on its own:
@@ -17,6 +18,7 @@ const MIN_GATE = 0.0015;
 export interface StringTake {
   midi: number; // the open string
   frames: PitchAnalysis[]; // from the pick on
+  timbre?: HarmonicSignature[]; // sustain-window harmonic signatures for string detection (T22)
 }
 
 export interface StringReport {
@@ -35,6 +37,7 @@ export interface Profile {
   strings: StringReport[];
   cleanBefore: number; // share of frames read right with the stock detector, for comparison
   clean: number; // and with the fit
+  stringModel?: StringModel; // per-string inharmonicity & brightness profile (T22)
   input?: InputSetup; // older records are preserved, but cannot certify a newly opened device
 }
 
@@ -97,6 +100,10 @@ export function fitProfile(noise: number, takes: StringTake[], at: string): Prof
         bestScore = score;
       }
     }
+  const hasTimbre = takes.some((t) => (t.timbre?.length ?? 0) > 0);
+  const stringModel = hasTimbre
+    ? fitStringModel(takes.map((t) => ({ midi: t.midi, signatures: t.timbre ?? [] })))
+    : undefined;
   return {
     v: 1,
     at,
@@ -106,6 +113,7 @@ export function fitProfile(noise: number, takes: StringTake[], at: string): Prof
     strings: takes.map((take, i) => ({ midi: take.midi, cents: perString[i].cents === null ? null : Math.round(perString[i].cents!), level: perString[i].level, clean: grade(take, best, cents).exact / (take.frames.length || 1) })),
     cleanBefore: takes.reduce((n, t) => n + grade(t, DEFAULT_TUNING, 0).exact, 0) / total,
     clean: takes.reduce((n, t) => n + grade(t, best, cents).exact, 0) / total,
+    ...(stringModel ? { stringModel } : {}),
   };
 }
 
@@ -124,6 +132,7 @@ export function loadProfile(): Profile | null {
 export function applyProfile(p: Profile | null) {
   setDetectorTuning(p?.tuning ?? null);
   setTuningOffset(p?.cents ?? 0);
+  setActiveStringModel(p?.stringModel ?? null);
 }
 
 export function saveProfile(p: Profile) {

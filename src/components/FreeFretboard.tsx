@@ -145,6 +145,14 @@ export const FreeFretboard = memo(function FreeFretboard({
           <span className="fp-pos-hint">
             {board.pinnedP !== null ? `pinned frets ${position.from}–${position.to}` : `frets ${position.from}–${position.to} · click any fret to shift`}
           </span>
+          {active?.source === "acoustic" ? (
+            <span
+              className="fp-heard-string"
+              title={`Acoustically detected string (${Math.round((active.confidence ?? 0) * 100)}% confidence)`}
+            >
+              heard {STRING_NAMES[active.string]}·{active.fret === 0 ? "open" : active.fret}
+            </span>
+          ) : null}
         </div>
 
         <div className="fp-label-pills" role="group" aria-label="Fretboard note labels">

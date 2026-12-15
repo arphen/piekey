@@ -8,9 +8,11 @@ import { clickBuffer, keysBuffer, OneShots } from "../audio/samples";
 import { playBass, playDrum } from "../audio/voices";
 import { categoryRoomScale, createBus } from "../audio/volume";
 import { playWhisper, warmWhispers } from "../audio/whisper";
-import { midiOf } from "../listen/pitch";
+import { pitchOf } from "../listen/pitch";
+import { createStringTracker, getActiveStringModel } from "../listen/stringDetect";
 import { detectNotes, strongPitchClasses } from "../listen/spectrum";
 import type { InputApi } from "../listen/useInput";
+import { midiOfFrequency } from "../pitchDetection";
 import { mod } from "../musicTheory";
 import { shimmer } from "./cues";
 import {
@@ -53,6 +55,7 @@ import {
 import {
   initialLiveBoard,
   pinLiveWindow,
+  refineLiveSpot,
   stepLiveBoard,
   type LiveBoardState,
 } from "./liveFretboard";
@@ -375,9 +378,24 @@ export function useFreePlay(input: InputApi, active: boolean) {
     if (!active || !listening) return;
     const onset = createOnsets();
     const attacks = createAttacks();
+    const stringTracker = createStringTracker(getActiveStringModel);
     return subscribe((f) => {
-      const o = onset({ midi: midiOf(f), rms: f.rms, now: f.now, attacks: attacks(f) });
-      if (!o) return;
+      const p = pitchOf(f);
+      const m = p.frequency !== null ? midiOfFrequency(p.frequency) : null;
+      const foundAttacks = attacks(f);
+      const o = onset({ midi: m, rms: f.rms, now: f.now, attacks: foundAttacks });
+      const acoustic = stringTracker.push(f, m, p.frequency, Boolean(o) || foundAttacks.length > 0);
+      if (!o) {
+        const s = st.current;
+        if (acoustic && s.board.active && acoustic.midi === s.board.active.midi) {
+          const refined = refineLiveSpot(s.board, acoustic, s.key?.scale ?? null);
+          if (refined !== s.board) {
+            s.board = refined;
+            s.dirty = true;
+          }
+        }
+        return;
+      }
       const s = st.current;
       s.onsets.push(o);
       if (s.onsets.length > HISTORY) s.onsets.shift();
@@ -392,7 +410,7 @@ export function useFreePlay(input: InputApi, active: boolean) {
       s.inKeyLast = patGuess?.inKey ?? s.inKeyLast;
 
       // Update live fretboard position + exact string/fret placement against the calm locked key
-      s.board = stepLiveBoard(s.board, o.midi, midis.slice(-10), s.key?.scale ?? rawKey?.scale ?? null, o.at);
+      s.board = stepLiveBoard(s.board, o.midi, midis.slice(-10), s.key?.scale ?? rawKey?.scale ?? null, o.at, acoustic);
       if (s.board.active) rewardOnNote(rewardRef.current, s.board.active);
 
       // Classify raw stream, then pass through the calm display stabilizer so mistakes never cause frantic switching

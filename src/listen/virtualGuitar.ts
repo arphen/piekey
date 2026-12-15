@@ -1,5 +1,7 @@
 import { useEffect, useMemo } from "react";
+import { OPEN_MIDI } from "../core/scales";
 import type { Attack } from "./attacks";
+import { predictBeta, predictHiLoDb } from "./stringDetect";
 import type { InputApi, InputFrame } from "./useInput";
 
 // A stand-in for a guitar on the development server, so agents and developers can drive the app
@@ -19,10 +21,11 @@ const SAMPLE_RATE = 48000;
 const DECAY_MS = 1400; // a plucked string fades; long enough for held prompts
 const ATTACK_MS = 3;
 
-export interface VirtualVoice { midi: number; startedAt: number }
+export interface VirtualVoice { midi: number; startedAt: number; string?: number }
 
 export interface VirtualGuitarControl {
   play(midis: number | readonly number[], ms?: number): void;
+  playOnString(midi: number, string: number, ms?: number): void;
   hold(midis: number | readonly number[]): void;
   release(): void;
   sequence(steps: readonly (readonly [number | readonly number[] | null, number])[]): Promise<void>;
@@ -43,19 +46,35 @@ export function virtualGuitarRequested(): boolean {
 
 const frequencyOf = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 
-/** The newest `size` samples ending at `now`: each voice a decaying string with a few harmonics. */
+/** The newest `size` samples ending at `now`: each voice a decaying string with harmonics (and physical inharmonicity when `string` is specified). */
 export function renderFrame(voices: readonly VirtualVoice[], now: number, size: number, sampleRate = SAMPLE_RATE): { buf: Float32Array; rms: number } {
   const buf = new Float32Array(size);
   const gain = voices.length ? 0.3 / Math.sqrt(voices.length) : 0;
   for (const voice of voices) {
     const f = frequencyOf(voice.midi);
+    const hasString = typeof voice.string === "number" && voice.string >= 0 && voice.string < 6;
+    const fret = hasString ? Math.max(0, voice.midi - OPEN_MIDI[voice.string!]) : 0;
+    const beta = hasString ? predictBeta(voice.string!, fret) : 0;
+    const hiLoDb = hasString ? predictHiLoDb(voice.string!, fret) : -14;
+    const hiScale = hasString ? 10 ** (hiLoDb / 20) : 0;
     for (let i = 0; i < size; i++) {
       const ms = now - ((size - 1 - i) * 1000) / sampleRate - voice.startedAt;
       if (ms < 0) continue;
       const t = ms / 1000;
       const envelope = Math.min(1, ms / ATTACK_MS) * Math.exp(-ms / DECAY_MS);
-      const w = 2 * Math.PI * f * t;
-      buf[i] += gain * envelope * (Math.sin(w) + 0.45 * Math.sin(2 * w) + 0.2 * Math.sin(3 * w));
+      if (hasString) {
+        let sample = 0;
+        for (let k = 1; k <= 10; k++) {
+          const fk = k * f * Math.sqrt(1 + beta * k * k);
+          if (fk >= sampleRate * 0.44) break;
+          const amp = k <= 3 ? 1 / (k ** 0.7) : (hiScale * 1.4) / ((k - 3) ** 0.45);
+          sample += amp * Math.sin(2 * Math.PI * fk * t + k * 0.37);
+        }
+        buf[i] += gain * 0.55 * envelope * sample;
+      } else {
+        const w = 2 * Math.PI * f * t;
+        buf[i] += gain * envelope * (Math.sin(w) + 0.45 * Math.sin(2 * w) + 0.2 * Math.sin(3 * w));
+      }
     }
   }
   let sum = 0;
@@ -124,6 +143,13 @@ export function createVirtualGuitar(opts: { size?: number; intervalMs?: number; 
     play(midis, ms = 600) {
       clearRelease();
       sound(midis);
+      releaseTimer = window.setTimeout(() => { releaseTimer = null; silence(); }, ms);
+    },
+    playOnString(midi, string, ms = 700) {
+      clearRelease();
+      const at = performance.now();
+      voices = [{ midi, startedAt: at, string }];
+      attacks.push({ at, strength: 40, rise: 8 });
       releaseTimer = window.setTimeout(() => { releaseTimer = null; silence(); }, ms);
     },
     hold(midis) { clearRelease(); sound(midis); },

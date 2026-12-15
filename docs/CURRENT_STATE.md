@@ -610,8 +610,7 @@ migrate only after the new score storage and index have both saved successfully.
 - **Output.** `audio/output.ts` uses `AudioContext.setSinkId` where supported (Chrome/Edge), persists
   the device, falls back to system output when it disappears, and restores it on return. Only
   `SongCoach` exposes the picker (settings drawer and six-string menu), but routing is app-wide.
-- **Calibration.** `listen/calibration.ts` fits per-string detector profiles; `Calibrate.tsx` is
-  reachable from the session and stores `guitar-calibration`.
+- **Calibration & string detection.** `listen/calibration.ts` fits per-string detector profiles and acoustic string-timbre baselines (`listen/stringDetect.ts`: inharmonicity $\beta$ + harmonic brightness); `Calibrate.tsx` is reachable from the session, stores `guitar-calibration`, and includes a live string-detection tester. Confident acoustic string estimates fuse with hand continuity in Free Play (`liveFretboard.ts`) and wrong-note `ghostSpot` placement (`SongCoach`).
 
 ## Content and fixtures
 
@@ -680,8 +679,7 @@ no Playwright or other browser automation.
    observations and agent briefs still use retained recent stores.
 4. **Free play chord recognition is untested on a real acoustic**: strum detection and naming are
    unit-tested on pitch-class sets only.
-5. **String attribution is inferred, not heard.** `song/fingering.ts` chooses a position and
-   `ghostSpot` guesses the likely string/fret; this is the known "so-so" string detection.
+5. **Acoustic string detection is confidence-gated.** `listen/stringDetect.ts` estimates the plucked string from harmonic inharmonicity ($\beta$) and spectral tilt calibrated per guitar, fusing with hand-position continuity in Free Play and Coach ghosts; very short notes or low-SNR rooms fall back to inferred position until real-guitar tuning across gauges/pickups is completed.
 6. **Browser storage is still finite.** Large XML, recordings and the transaction journal use
    IndexedDB; private-mode restrictions and quota limits can prevent saving. Export `.fretpack`
    files to include recordings. The journal has a durable pending outbox when localStorage is

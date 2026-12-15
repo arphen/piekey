@@ -1,5 +1,6 @@
 import type { FretNote, NoteRole, Position } from "../core/contract";
 import { OPEN_MIDI } from "../core/scales";
+import type { StringEstimate } from "../listen/stringDetect";
 import { mod, pitchClassToName } from "../musicTheory";
 import { fingerLine, windowAt, type Fingered } from "./fingering";
 import { spellIn, type Scale } from "./harmony";
@@ -24,6 +25,8 @@ export interface LiveSpot {
   at: number; // performance.now() timestamp
   inKey: boolean;
   isChordTone: boolean; // root, 3rd, 5th, or 7th of active scale
+  source?: "acoustic" | "inferred"; // whether acoustic string detection guided placement
+  confidence?: number; // 0..1 acoustic string confidence when available
 }
 
 export interface LiveBoardState {
@@ -114,7 +117,7 @@ export function chooseLiveWindow(midis: readonly number[], prevP: number, scale:
 
 /**
  * Resolve one incoming MIDI pitch to the most physically natural (string, fret) given the active
- * hand window and the immediately preceding played spots.
+ * hand window, the immediately preceding played spots, and optional acoustic string evidence (T22).
  */
 export function resolveLiveSpot(
   midi: number,
@@ -122,11 +125,14 @@ export function resolveLiveSpot(
   prev: readonly LiveSpot[],
   scale: Scale | null,
   at: number,
+  acoustic?: StringEstimate | null,
 ): LiveSpot {
   const last = prev[prev.length - 1] ?? null;
   const prev2 = prev[prev.length - 2] ?? null;
   const coreLo = windowP === 0 ? 0 : windowP;
   const coreHi = windowP === 0 ? 4 : windowP + 3;
+  const useAcoustic = acoustic && acoustic.midi === midi && acoustic.confidence >= 0.25 ? acoustic : null;
+  const acousticWeight = useAcoustic ? useAcoustic.confidence * (useAcoustic.calibrated ? 2.8 : 1.9) : 0;
 
   let best: Fingered & { cost: number } = { string: 0, fret: 0, cost: Infinity };
   for (let s = 0; s < 6; s++) {
@@ -155,7 +161,7 @@ export function resolveLiveSpot(
       const ds = s - last.string; // negative = moving toward high e
       const dm = midi - last.midi;
       if (dm === 0) {
-        // Same pitch repeated -> stay on the exact same string/fret!
+        // Same pitch repeated -> stay on the exact same string/fret unless strong acoustics disagree
         cost += ds === 0 && df === 0 ? -3.0 : 4.0;
       } else {
         cost += df * 0.42 + Math.abs(ds) * 0.38;
@@ -175,10 +181,18 @@ export function resolveLiveSpot(
       cost += Math.abs(s - 3) * 0.08;
     }
 
+    // 3. Acoustic string likelihood from inharmonicity + harmonic brightness (T22)
+    if (useAcoustic) {
+      const cand = useAcoustic.candidates.find((c) => c.string === s && c.fret === fret);
+      const prob = Math.max(0.015, cand?.prob ?? 0.015);
+      cost += -Math.log(prob) * acousticWeight;
+    }
+
     if (cost < best.cost) best = { string: s, fret, cost };
   }
 
   const deg = degreeLabelIn(scale, midi);
+  const acousticallyLocked = Boolean(useAcoustic && useAcoustic.confidence >= 0.42 && best.string === useAcoustic.string);
   return {
     midi,
     string: best.string,
@@ -188,6 +202,8 @@ export function resolveLiveSpot(
     at,
     inKey: scale ? deg.idx >= 0 : true,
     isChordTone: deg.isChordTone,
+    source: acousticallyLocked ? "acoustic" : "inferred",
+    ...(useAcoustic ? { confidence: useAcoustic.confidence } : {}),
   };
 }
 
@@ -203,6 +219,29 @@ export function initialLiveBoard(defaultP = 5): LiveBoardState {
   };
 }
 
+function matchCagedShape(scale: Scale | null, windowP: number): ShapeLetter | null {
+  if (!scale) return null;
+  let shape: ShapeLetter | null = null;
+  let bestD = Infinity;
+  for (const s of cagedShapes(scale)) {
+    if (s.p === null) continue;
+    const d = Math.min(Math.abs(s.p - windowP), Math.abs(s.p + 12 - windowP), Math.abs(s.p - 12 - windowP));
+    if (d <= 2 && d < bestD) {
+      bestD = d;
+      shape = s.id as ShapeLetter;
+    }
+  }
+  return shape;
+}
+
+function windowForAcousticFret(windowP: number, fret: number): number {
+  const coreLo = windowP === 0 ? 0 : windowP;
+  const coreHi = windowP === 0 ? 4 : windowP + 3;
+  if (fret >= coreLo && fret <= coreHi) return windowP;
+  if (fret === 0) return 0;
+  return Math.max(1, Math.min(12, fret - 1));
+}
+
 /** Advance live fretboard state on a newly heard note onset. */
 export function stepLiveBoard(
   prev: LiveBoardState,
@@ -210,29 +249,21 @@ export function stepLiveBoard(
   recentMidis: readonly number[],
   scale: Scale | null,
   at: number,
+  acoustic?: StringEstimate | null,
 ): LiveBoardState {
-  const windowP = prev.pinnedP !== null ? prev.pinnedP : chooseLiveWindow(recentMidis, prev.windowP, scale);
+  let windowP = prev.pinnedP !== null ? prev.pinnedP : chooseLiveWindow(recentMidis, prev.windowP, scale);
   // Keep already-played trail spots in place during automatic sliding so diagonal climbs up the
   // neck read naturally from low frets into high frets instead of scrambling backwards.
   const priorTrail = prev.trail;
 
-  const spot = resolveLiveSpot(midi, windowP, priorTrail, scale, at);
+  const spot = resolveLiveSpot(midi, windowP, priorTrail, scale, at, acoustic);
+  if (prev.pinnedP === null && acoustic && acoustic.midi === midi && acoustic.confidence >= 0.68 && spot.source === "acoustic") {
+    windowP = windowForAcousticFret(windowP, spot.fret);
+  }
   const trail = [...priorTrail, spot].slice(-TRAIL_MAX);
   const frets = trail.map((t) => t.fret);
   const fretSpan = frets.length >= 2 ? Math.max(...frets) - Math.min(...frets) : 0;
-
-  let shape: ShapeLetter | null = null;
-  if (scale) {
-    let bestD = Infinity;
-    for (const s of cagedShapes(scale)) {
-      if (s.p === null) continue;
-      const d = Math.min(Math.abs(s.p - windowP), Math.abs(s.p + 12 - windowP), Math.abs(s.p - 12 - windowP));
-      if (d <= 2 && d < bestD) {
-        bestD = d;
-        shape = s.id as ShapeLetter;
-      }
-    }
-  }
+  const shape = matchCagedShape(scale, windowP);
 
   const hitKey = `${spot.string}:${spot.fret}`;
   const fretHits = { ...prev.fretHits, [hitKey]: (prev.fretHits[hitKey] ?? 0) + 1 };
@@ -243,6 +274,53 @@ export function stepLiveBoard(
     shape,
     trail,
     active: spot,
+    fretSpan,
+    fretHits,
+  };
+}
+
+/**
+ * Refine the active note's `(string, fret)` in place once sustain frames lock onto the real string
+ * acoustically (typically 50–180 ms after the initial attack). Returns `prev` unchanged if nothing moved.
+ */
+export function refineLiveSpot(
+  prev: LiveBoardState,
+  acoustic: StringEstimate | null,
+  scale: Scale | null,
+): LiveBoardState {
+  const cur = prev.active;
+  if (!cur || !acoustic || acoustic.midi !== cur.midi || acoustic.confidence < 0.42) return prev;
+  const priorTrail = prev.trail.length > 0 ? prev.trail.slice(0, -1) : [];
+  const nextSpot = resolveLiveSpot(cur.midi, prev.windowP, priorTrail, scale, cur.at, acoustic);
+  const spotChanged = nextSpot.string !== cur.string || nextSpot.fret !== cur.fret;
+  const sourceChanged = nextSpot.source !== cur.source;
+  const confChanged = Math.abs((nextSpot.confidence ?? 0) - (cur.confidence ?? 0)) >= 0.12;
+  if (!spotChanged && !sourceChanged && !confChanged) return prev;
+
+  let windowP = prev.windowP;
+  if (prev.pinnedP === null && acoustic.confidence >= 0.68 && nextSpot.source === "acoustic") {
+    windowP = windowForAcousticFret(windowP, nextSpot.fret);
+  }
+
+  const trail = prev.trail.length > 0 ? [...priorTrail, nextSpot] : [nextSpot];
+  const frets = trail.map((t) => t.fret);
+  const fretSpan = frets.length >= 2 ? Math.max(...frets) - Math.min(...frets) : 0;
+  let fretHits = prev.fretHits;
+  if (spotChanged) {
+    const oldKey = `${cur.string}:${cur.fret}`;
+    const newKey = `${nextSpot.string}:${nextSpot.fret}`;
+    fretHits = { ...prev.fretHits };
+    if ((fretHits[oldKey] ?? 0) > 1) fretHits[oldKey] -= 1;
+    else delete fretHits[oldKey];
+    fretHits[newKey] = (fretHits[newKey] ?? 0) + 1;
+  }
+
+  return {
+    windowP,
+    pinnedP: prev.pinnedP,
+    shape: windowP === prev.windowP ? prev.shape : matchCagedShape(scale, windowP),
+    trail,
+    active: nextSpot,
     fretSpan,
     fretHits,
   };

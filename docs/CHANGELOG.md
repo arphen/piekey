@@ -6,6 +6,19 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Acoustic string detection via inharmonicity & per-guitar timbre calibration (2026-12-15)
+
+- **Mono-signal acoustic string detector (`src/listen/stringDetect.ts`)**:
+  - Added high-resolution zero-padded Blackman-windowed FFT harmonic tracking (`extractHarmonicSignature`) with Theil-Sen + Huber IRLS regression over $(k^2, (f_k/k)^2)$ to measure per-note string inharmonicity ($\beta$) and upper-to-lower harmonic brightness (`hiLoDb`), resisting acoustic body resonances and sympathetic partials.
+  - Built physics-based per-string prediction ($\beta(s, n) = \beta_0(s) \cdot 2^{n \cdot \gamma / 6}$ plus fret damping roll-off), posterior scoring over valid `(string, fret)` candidates (`classifyString`), and a multi-frame sustain aggregator (`createStringTracker`) that skips noisy pick impact and locks onto the true string during the 25–260 ms golden sustain window.
+- **Per-guitar calibration & live verification UI (`src/listen/calibration.ts`, `src/components/Calibrate.tsx`, `src/song/song.css`)**:
+  - Automatically measures each open string's $\beta_0(s)$ and brightness baseline during the existing 6-string calibration flow (adapting to wound-G acoustic vs plain-G electric gauges) and stores `stringModel` on the local calibration `Profile`.
+  - Added a live **Check string detection** mode inside `Calibrate` so players can pluck unisons across strings (e.g. E4 on e·0 / B·5 / G·9 / D·14) and inspect live string posteriors, confidence, and measured $\beta$.
+- **Hybrid Bayesian fusion in Free Play & Practice Coach (`src/song/liveFretboard.ts`, `src/song/useFreePlay.ts`, `src/components/FreeFretboard.tsx`, `src/song/freeplay-room.css`, `src/components/coach/shared.ts`, `src/components/coach/stages.tsx`, `src/song/useSession.ts`, `src/listen/virtualGuitar.ts`)**:
+  - Fused acoustic string posteriors into `resolveLiveSpot` / `stepLiveBoard` and added in-place sustain refinement (`refineLiveSpot`) so Free Play's live fretboard locks onto the actual string plucked (with a `heard <string>·<fret>` badge) while gracefully falling back to hand-window continuity on fast or noisy notes.
+  - Wired acoustic string tracking into Practice Coach wrong-note `ghostSpot` placement (`useSession.heardString`) and added optional physical string synthesis (`playOnString`) to `virtualGuitar`.
+- **Verified:** `make check` (including new `src/__tests__/string-detect.test.ts`) and `npm run build:quiet`. **Runtime-unverified:** live acoustic/electric guitar accuracy across different pick positions and gauges (verifiable directly via Calibration → Check string detection).
+
 ## Free Play "Drift": live fretboard, automatic attribution, Practice Mode bridge & Kokoro whispers (2026-12-13)
 
 - **Kokoro-82M whisper voice sprite (`public/audio/whispers.mp3`, `src/audio/whisper.ts`, `src/song/cues.ts`)**:

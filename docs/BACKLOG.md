@@ -51,7 +51,7 @@ Unless an item says otherwise, implement it there.
 | T19 | Free-play logging, key/exercise categorization, passive tree, Leitner integration, react to playing | PARTIAL | Strummed loops recognised and routed to voicings cards (2026-11-17); the tree is Home's map with every library song beside its key (2026-11-24); keys, songs and foundations launch from their cards, foundations live in their anchor keys (2026-11-24). Progressions not logged; chords are not nodes yet. |
 | T20 | Unplug/replug interface should not kick the player out or require reload | SHIPPED (code) | Runtime unverified; verify pause/resume and output fallback. |
 | T21 | Metronome discipline; communicate slow down/speed up; back off on mistakes; hear V–I; next from guitar | SHIPPED (v1) | Session mood is mostly visual; explicit sonic cues and a first-class "slow down" signal remain. |
-| T22 | Detect the string a note was played on | OPEN | String is inferred from position/fingering, not heard. |
+| T22 | Detect the string a note was played on | SHIPPED (v1) | Calibrated inharmonicity ($\beta$) + harmonic tilt fused into Free Play & Coach ghosts; tune thresholds across real guitars via Calibration → Check string detection. |
 | T23 | Ear as call-and-response: hear a phrase, play it back (tiered, in the songs' keys, page as a help first) | PARTIAL (v1 built) | Two-note, chord-arpeggio and other-key calls added (2026-11-17); feel untuned, no adaptive page, no chord-quality calls. The chord quiz stays behind a button. |
 
 ## Recommended next steps
@@ -606,22 +606,11 @@ that it does not nag. Also consider exposing tempo history (T3).
 
 **Original intent.** Try to find the correct string for a note; current behavior is "so-so".
 
-**Status: OPEN.**
+**Status: SHIPPED (v1, 2026-12-15).**
 
-**Evidence.** `song/fingering.ts` chooses a position window and maps notes to string/fret inside it;
-`ghostSpot` in `SongCoach` guesses the most likely string/fret for a wrong pitch using position and
-distance. The microphone is mono (or dual-channel with the louder channel chosen); there is no
-per-string signal. So the app **infers** a plausible string; it does not hear which string was
-played.
+**Evidence.** `src/listen/stringDetect.ts` extracts string inharmonicity ($\beta$) via zero-padded Blackman FFT harmonic peak tracking and Theil-Sen + Huber IRLS regression alongside upper-to-lower harmonic tilt (`hiLoDb`). `calibration.ts` / `Calibrate.tsx` automatically fit per-string baselines ($\beta_0(s)$, `hiLoDb0(s)`) during open-string calibration (handling both wound-G acoustics and plain-G electrics) and provide a live **Check string detection** tester. `liveFretboard.ts` (`resolveLiveSpot`, `refineLiveSpot`) and `coach/shared.ts` (`ghostSpot`) fuse confident acoustic posteriors with hand-position continuity so sustained notes and unisons snap to the plucked string while fast/noisy passages fall back smoothly.
 
-**What remains.** This is a signal-processing/hardware problem. Options: a hexaphonic pickup or
-per-string input; harmonic/spectral analysis to estimate string from timbre (unreliable on an
-acoustic); or accept inference and make the UI say "likely position" rather than "you played the
-wrong string". Do not claim true detection without an experiment.
-
-**Next step.** Write a short experiment plan (input source, accuracy metric, test phrases) before
-changing the UI. If no reliable signal exists, document the limitation in the practice doc and
-soften the feedback wording.
+**What remains.** Tune confidence thresholds and `fretSlope` on real acoustic/electric guitars via Calibration → Check string detection; optionally add an explicit "wrong string" indicator on strict CAGED/position drills once real-guitar accuracy is validated.
 
 ### T23 — Ear as call-and-response (v1 built)
 

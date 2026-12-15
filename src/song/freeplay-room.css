@@ -56,6 +56,18 @@
   vertical-align: middle;
 }
 
+.fp-heard-string {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 232, 198, 0.38);
+  background: rgba(12, 46, 52, 0.72);
+  color: var(--algae-cyan, #38e8c6);
+  font: 500 10.5px/1.3 var(--font-mono);
+  letter-spacing: 0.04em;
+}
+
 .fp-heading-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
 .fp-instruments,
 .fp-view-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }

@@ -2193,6 +2193,36 @@
   max-width: 520px;
 }
 
+.ss-cal-strcheck {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  width: min(520px, 100%);
+}
+
+.ss-cal-str-row.is-cand {
+  opacity: 0.72;
+}
+
+.ss-cal-str-row.is-hit {
+  opacity: 1;
+}
+
+.ss-cal-str-row.is-hit .ss-pad-note {
+  box-shadow: inset 0 0 0 2px var(--algae-cyan, #38e8c6);
+  color: var(--ink);
+}
+
+.ss-cal-str-row.is-hit .ss-pad-string::after {
+  background: var(--algae-cyan, #38e8c6);
+  opacity: 0.85;
+}
+
+.ss-cal-str-row.is-cand .ss-pad-string::after {
+  background: var(--brass, #d4a85a);
+  opacity: 0.45;
+}
+
 /* ---------- lines are read: the staff in the middle, the neck as an aside ---------- */
 
 /* the staff is what is read: it takes the width and most of the height (Score's zoom engraves it large) */

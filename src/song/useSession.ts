@@ -7,8 +7,11 @@ import { useSearch } from "../follow/useSearch";
 import { searchSummary, type SearchOptions } from "../follow/search";
 import { loadEcho, recordCall, saveEcho } from "./echoStats";
 import { loadNeck, recordSet, saveNeck } from "./neckStats";
-import { midiOf } from "../listen/pitch";
+import { midiOf, pitchOf } from "../listen/pitch";
+import { createAttacks } from "../listen/attacks";
+import { createStringTracker, getActiveStringModel, type StringEstimate } from "../listen/stringDetect";
 import type { InputApi } from "../listen/useInput";
+import { midiOfFrequency } from "../pitchDetection";
 import type { NoteResult } from "../core/contract";
 import type { Timeline } from "../tunes/order";
 import { usePlayback } from "../tunes/usePlayback";
@@ -2189,6 +2192,28 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     return card.tl.targets.map(() => null);
   }, [card, phase, follow.results, chords.index, playback.results, selfGuided, searching, search.index]);
 
+  const heardStrings = useRef<Map<number, StringEstimate>>(new Map());
+  const heardString = useCallback((midi: number): StringEstimate | null => heardStrings.current.get(midi) ?? null, []);
+  const { subscribe: subscribeInput } = input;
+  const trackStrings = running && listening && !paused && !selfGuided && (phase === "pace" || phase === "time") && card?.view !== "chords";
+
+  useEffect(() => {
+    heardStrings.current.clear();
+  }, [cardKey]);
+
+  useEffect(() => {
+    if (!trackStrings) return;
+    const tracker = createStringTracker(getActiveStringModel);
+    const attacks = createAttacks();
+    return subscribeInput((f) => {
+      const found = attacks(f);
+      const p = pitchOf(f);
+      const m = p.frequency !== null ? midiOfFrequency(p.frequency) : null;
+      const est = tracker.push(f, m, p.frequency, found.length > 0);
+      if (est && est.confidence >= 0.35) heardStrings.current.set(est.midi, est);
+    });
+  }, [trackStrings, subscribeInput]);
+
   /** The pitch played in place of each missed note: drawn as a shadow next to it. */
   const shadows = useMemo((): (number | null)[] => {
     if (!card || card.view === "chords" || selfGuided) return [];
@@ -2287,6 +2312,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     beat: playback.beat,
     results,
     shadows,
+    heardString,
     shadow: memoryExercise ? null : shadow,
     pulse,
     flow,
