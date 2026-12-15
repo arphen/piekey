@@ -1526,11 +1526,13 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       const pocket = estimatePocketShift(layer.rawBuffer, engine.sampleRate, totalB, { referenceTransients: ref });
       layer.autoPocketMs = pocket.shiftMs;
       layer.pocketShiftMs = pocket.shiftMs;
-      if (layer.tighten === 0) layer.tighten = Math.max(40, settingsRef.current.defaultTighten);
+      // Keep Auto-Pocket 100% bit-exact lossless (circular shift only) — never silently force WSOLA tightening!
       processAndPushLayer(layer, totalB, idx === 0);
       syncPublicLayers();
       setStatusNote(
-        `${layer.name} re-aligned (pocket ${pocket.shiftMs >= 0 ? "+" : ""}${pocket.shiftMs} ms, tighten ${layer.tighten}%).`,
+        layer.tighten > 0
+          ? `${layer.name} aligned (pocket ${pocket.shiftMs >= 0 ? "+" : ""}${pocket.shiftMs} ms, tighten ${layer.tighten}%).`
+          : `${layer.name} pocket aligned (${pocket.shiftMs >= 0 ? "+" : ""}${pocket.shiftMs} ms · lossless raw audio).`,
       );
     },
     [processAndPushLayer, referenceTransients, syncPublicLayers],

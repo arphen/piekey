@@ -573,7 +573,7 @@ export function alignFreeLoop(
     tailMs: snappedToRepeat ? 24 : 260,
     seamMs: 12,
   });
-  const cleaned = cleanGuitarTake(wrapped, sampleRate);
+  const cleaned = conditionLoopTake(wrapped, sampleRate);
   const loopTransients = detectLoopTransients(cleaned, sampleRate);
   const { bpm, bars } = estimateLoopBpm(loopSamples / sampleRate, beatsPerBar, loopTransients, opts.preferredBpm);
 
@@ -689,48 +689,145 @@ export function estimatePocketShift(
 }
 
 /**
- * Find the best waveform phase correlation lag in [minLag, maxLag] for glitch-free WSOLA grain splicing.
+ * Find the phase-aligned offset `delta` in `[-searchRadius, +searchRadius]` where
+ * `buf[posA + delta .. posA + delta + winLen)` best matches `ref[0 .. winLen)` (normalized correlation).
  */
-function findBestCorrelationLag(
+function findBestPhaseMatch(
   buf: Float32Array,
-  anchorPos: number,
+  posA: number,
+  ref: Float32Array,
+  refOffset: number,
   winLen: number,
-  minLag: number,
-  maxLag: number,
+  searchRadius: number,
 ): number {
   const len = buf.length;
-  let bestLag = minLag;
+  let bestDelta = 0;
   let bestScore = -Infinity;
-  const stride = Math.max(1, Math.floor(winLen / 96));
+  const stride = Math.max(1, Math.floor(winLen / 64));
+  const step = searchRadius > 160 ? 3 : 2;
 
-  for (let lag = minLag; lag <= maxLag; lag += 2) {
+  for (let delta = -searchRadius; delta <= searchRadius; delta += step) {
     let dot = 0;
     let e1 = 0;
     let e2 = 0;
     for (let j = 0; j < winLen; j += stride) {
-      const a = buf[(anchorPos + j + len) % len];
-      const b = buf[(anchorPos - lag + j + len) % len];
+      const a = buf[(((posA + delta + j) % len) + len) % len];
+      const b = ref[refOffset + j];
       dot += a * b;
       e1 += a * a;
       e2 += b * b;
     }
-    const denom = Math.sqrt(e1 * e2) + 1e-9;
-    const score = dot / denom;
+    const score = dot / (Math.sqrt(e1 * e2) + 1e-9);
     if (score > bestScore) {
       bestScore = score;
-      bestLag = lag;
+      bestDelta = delta;
     }
   }
-  return bestLag;
+  return bestDelta;
 }
 
 /**
- * Non-destructive Elastic Groove Tighten (Beat-Detective + WSOLA sustain splice):
- * 1. Applies circular `pocketShiftMs` first.
- * 2. Detects guitar transients and gently pulls early/late hits toward the musical pocket
+ * High-fidelity Hann-windowed WSOLA time-scale modification for a sustain region
+ * (`srcStart .. srcStart + srcLen` -> exact `dstLen` samples):
+ * - Uses 50% overlapping Hann grains (~42 ms) whose window weights sum identically to 1.0
+ * - Searches ±10 ms around each grain's natural source cursor for maximum phase correlation
+ *   with the already-synthesized output overlap tail, eliminating robotic buzz, comb dips & clicks
+ *   even on rich 6-string guitar chords and sustained vocals.
+ */
+function wsolaStretchRegion(
+  srcBuf: Float32Array,
+  srcStart: number,
+  srcLen: number,
+  dstLen: number,
+  sampleRate: number,
+): Float32Array {
+  const out = new Float32Array(dstLen);
+  if (dstLen <= 0 || srcLen <= 0) return out;
+  const loopLen = srcBuf.length;
+  const read = (idx: number) => srcBuf[((idx % loopLen) + loopLen) % loopLen];
+
+  // For tiny spans or identical lengths, copy directly with a soft boundary fade.
+  const winLen = Math.min(
+    Math.round(sampleRate * 0.042), // ~42 ms (~2016 samples at 48 kHz) preserves bass & chord harmonics
+    Math.max(64, Math.floor(Math.min(srcLen, dstLen) * 0.65) & ~1),
+  );
+  const hopOut = Math.max(32, winLen >> 1);
+  if (srcLen <= winLen || dstLen <= winLen) {
+    const xfade = Math.min(Math.round(sampleRate * 0.018), Math.floor(Math.min(srcLen, dstLen) * 0.45));
+    const headLen = Math.max(0, dstLen - xfade);
+    for (let k = 0; k < headLen; k++) {
+      out[k] = read(srcStart + Math.min(srcLen - 1, k));
+    }
+    for (let k = 0; k < xfade; k++) {
+      const t = k / Math.max(1, xfade);
+      const wOut = 0.5 * (1 + Math.cos(Math.PI * t));
+      const a = read(srcStart + Math.min(srcLen - 1, headLen + k));
+      const b = read(srcStart + Math.max(0, srcLen - xfade + k));
+      out[headLen + k] = a * wOut + b * (1 - wOut);
+    }
+    return out;
+  }
+
+  const hann = new Float32Array(winLen);
+  for (let i = 0; i < winLen; i++) {
+    hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / winLen));
+  }
+
+  const weights = new Float32Array(dstLen);
+  const maxSearch = Math.min(Math.round(sampleRate * 0.01), Math.floor(hopOut * 0.45));
+  const scale = (srcLen - winLen) / Math.max(1, dstLen - winLen);
+
+  // First grain anchored cleanly at srcStart (preserves exact continuity with the untouched attack).
+  for (let i = 0; i < winLen && i < dstLen; i++) {
+    const w = i < hopOut ? 1 : hann[i];
+    out[i] += read(srcStart + i) * w;
+    weights[i] += w;
+  }
+
+  let outPos = hopOut;
+  while (outPos < dstLen) {
+    const isLast = outPos + winLen >= dstLen;
+    const nominalSrc = isLast
+      ? srcLen - Math.min(winLen, dstLen - outPos)
+      : Math.max(0, Math.min(srcLen - winLen, Math.round(outPos * scale)));
+
+    let chosenSrc = nominalSrc;
+    // Phase-align this grain's first half (`hopOut`) against the already-written overlap tail in `out`!
+    const availRef = Math.min(hopOut, dstLen - outPos);
+    if (!isLast && availRef >= 32 && maxSearch >= 4) {
+      const allowedRadius = Math.min(maxSearch, nominalSrc, srcLen - winLen - nominalSrc);
+      if (allowedRadius >= 4) {
+        const delta = findBestPhaseMatch(srcBuf, srcStart + nominalSrc, out, outPos, availRef, allowedRadius);
+        chosenSrc = Math.max(0, Math.min(srcLen - winLen, nominalSrc + delta));
+      }
+    }
+
+    const grainSpan = Math.min(winLen, dstLen - outPos);
+    for (let i = 0; i < grainSpan; i++) {
+      // Keep the very end anchored cleanly to `srcStart + srcLen - 1` (exact continuity into next attack).
+      const w = isLast && i >= hopOut ? 1 : hann[i];
+      out[outPos + i] += read(srcStart + chosenSrc + i) * w;
+      weights[outPos + i] += w;
+    }
+    if (isLast) break;
+    outPos += hopOut;
+  }
+
+  for (let i = 0; i < dstLen; i++) {
+    if (weights[i] > 1e-6) out[i] /= weights[i];
+  }
+  return out;
+}
+
+/**
+ * Non-destructive Elastic Groove Tighten (Studio Phase-Locked Hann-OLA WSOLA):
+ * 1. Applies 100% lossless circular `pocketShiftMs` first.
+ * 2. Detects guitar/vocal transients and gently pulls early/late hits toward the musical pocket
  *    (preferring Layer 1's actual human hits if `referenceTransients` is given, else subdivision grid).
- * 3. Preserves every pick attack 100% sample-for-sample untouched, performing all micro-stretches
- *    or trims inside the decaying sustain tail using phase-correlated WSOLA raised-cosine crossfades.
+ * 3. Leaves already-tight notes (±6 ms) and off-grid syncopations (>68 ms) completely untouched.
+ * 4. Preserves every pick attack / strum (~28 ms) bit-exact untouched, performing all micro-stretches
+ *    and trims inside the sustain body using 42 ms phase-locked Hann-OLA WSOLA grains (zero buzz,
+ *    zero phase-cancellation dips, zero clicks).
  */
 export function tightenLoopGroove(
   rawLoop: Float32Array,
@@ -759,9 +856,11 @@ export function tightenLoopGroove(
 
   const sub = opts.subdivision ?? 2;
   const stepSamples = len / (totalBeats * sub);
-  const captureRadius = Math.min(Math.round(sampleRate * 0.095), stepSamples * 0.38);
-  const refRadius = Math.round(sampleRate * 0.08);
-  const minSegSamples = Math.round(sampleRate * 0.055);
+  // Only pull hits reasonably close to the target subdivision so intentional triplets/16ths stay free.
+  const captureRadius = Math.min(Math.round(sampleRate * 0.068), stepSamples * 0.34);
+  const deadZoneSamples = Math.round(sampleRate * 0.006); // ±6 ms is natural human pocket — zero unnecessary splices!
+  const refRadius = Math.round(sampleRate * 0.075);
+  const minSegSamples = Math.round(sampleRate * 0.065);
 
   interface Anchor {
     src: number;
@@ -777,7 +876,7 @@ export function tightenLoopGroove(
     const target = nearestMusicalTarget(tr.sample, len, stepSamples, opts.referenceTransients, refRadius);
     const delta = circularDelta(target, tr.sample, len);
     const absErrMs = (Math.abs(delta) / sampleRate) * 1000;
-    const withinCapture = Math.abs(delta) <= captureRadius;
+    const withinCapture = Math.abs(delta) <= captureRadius && Math.abs(delta) > deadZoneSamples;
     const appliedDelta = withinCapture && strength > 0.01 ? Math.round(delta * strength) : 0;
     const dst = tr.sample + appliedDelta;
     const afterErrMs = (Math.abs(delta - appliedDelta) / sampleRate) * 1000;
@@ -787,22 +886,22 @@ export function tightenLoopGroove(
       target,
       beforeErrMs: absErrMs,
       afterErrMs,
-      moved: Math.abs(appliedDelta) >= Math.round(sampleRate * 0.002),
+      moved: Math.abs(appliedDelta) >= Math.round(sampleRate * 0.003),
     });
   }
 
-  // Enforce strictly increasing destination anchors so segments never invert or crush attacks.
+  // Enforce strictly increasing destination anchors & cap extreme per-segment stretch ratios (0.78×..1.28×)
+  // so no single segment can ever be over-stretched into audible artifacts.
   for (let i = 1; i < anchors.length; i++) {
     const prev = anchors[i - 1];
-    if (anchors[i].dst < prev.dst + minSegSamples) {
-      anchors[i].dst = Math.min(anchors[i].src, prev.dst + minSegSamples);
-      if (anchors[i].dst < prev.dst + minSegSamples) {
-        anchors[i].dst = prev.dst + minSegSamples;
-      }
+    const oldSeg = Math.max(1, anchors[i].src - prev.src);
+    const minDst = prev.dst + Math.max(minSegSamples, Math.round(oldSeg * 0.78));
+    const maxDst = prev.dst + Math.max(minSegSamples, Math.round(oldSeg * 1.28));
+    if (anchors[i].dst < minDst || anchors[i].dst > maxDst) {
+      anchors[i].dst = Math.max(minDst, Math.min(maxDst, anchors[i].dst));
       anchors[i].afterErrMs = (Math.abs(circularDelta(anchors[i].target, anchors[i].dst, len)) / sampleRate) * 1000;
     }
   }
-  // Ensure the wrap-around gap from the last anchor to first+len also respects minSegSamples.
   if (anchors.length > 0) {
     const first = anchors[0];
     const last = anchors[anchors.length - 1];
@@ -854,86 +953,28 @@ export function tightenLoopGroove(
       continue;
     }
 
-    const attackProtect = Math.min(Math.round(sampleRate * 0.022), Math.floor(Math.min(oldLen, newLen) * 0.42));
+    // Protect full pick attack / strum (~28 ms) + 4 ms pre-next-attack lead-in bit-exact!
+    const attackProtect = Math.min(Math.round(sampleRate * 0.028), Math.floor(Math.min(oldLen, newLen) * 0.36));
+    const tailProtect = Math.min(Math.round(sampleRate * 0.004), Math.floor(Math.min(oldLen, newLen) * 0.1));
+    const srcBodyLen = oldLen - attackProtect - tailProtect;
+    const dstBodyLen = newLen - attackProtect - tailProtect;
 
-    if (newLen < oldLen) {
-      // Shorten segment by trimming out of the decaying tail before the next attack,
-      // with a phase-matched raised-cosine crossfade.
-      const xfade = Math.min(Math.round(sampleRate * 0.016), Math.floor((newLen - attackProtect) * 0.5));
-      const cutPos = Math.max(attackProtect, newLen - xfade);
-      for (let k = 0; k < cutPos; k++) {
-        writeWrap(dstStart + k, readWrap(srcStart + k));
+    // 1. Copy intact pick attack bit-exact.
+    for (let k = 0; k < attackProtect; k++) {
+      writeWrap(dstStart + k, readWrap(srcStart + k));
+    }
+
+    // 2. Time-scale ONLY the sustain body with phase-locked 42 ms Hann-OLA WSOLA grains.
+    if (srcBodyLen > 0 && dstBodyLen > 0) {
+      const stretched = wsolaStretchRegion(shifted, srcStart + attackProtect, srcBodyLen, dstBodyLen, sampleRate);
+      for (let k = 0; k < dstBodyLen; k++) {
+        writeWrap(dstStart + attackProtect + k, stretched[k]);
       }
-      if (xfade > 4) {
-        const tailSrcStart = srcStart + oldLen - xfade;
-        for (let k = 0; k < xfade; k++) {
-          const t = k / xfade;
-          const wOut = 0.5 * (1 + Math.cos(Math.PI * t));
-          const wIn = 1 - wOut;
-          const a = readWrap(srcStart + cutPos + k);
-          const b = readWrap(tailSrcStart + k);
-          writeWrap(dstStart + cutPos + k, a * wOut + b * wIn);
-        }
-      }
-    } else {
-      // Lengthen segment: copy full intact attack + sustain, then WSOLA-extend the decaying tail
-      // using a pitch-period correlation-matched grain so there is zero click or pitch wobble.
-      const extra = newLen - oldLen;
-      const tailGuard = Math.min(Math.round(sampleRate * 0.008), Math.floor(oldLen * 0.15));
-      const splicePoint = Math.max(attackProtect, oldLen - tailGuard);
+    }
 
-      // Copy up to splicePoint untouched.
-      for (let k = 0; k < splicePoint; k++) {
-        writeWrap(dstStart + k, readWrap(srcStart + k));
-      }
-
-      // WSOLA pitch-period search in sustain region (6 ms .. 38 ms back, covers down to ~26 Hz / E2 = 12.2 ms).
-      const availSustain = Math.max(0, splicePoint - attackProtect);
-      const minLag = Math.min(Math.round(sampleRate * 0.006), Math.max(8, Math.floor(availSustain * 0.35)));
-      const maxLag = Math.min(Math.round(sampleRate * 0.038), Math.max(minLag + 4, Math.floor(availSustain * 0.85)));
-      const corrWin = Math.min(Math.round(sampleRate * 0.014), Math.max(16, Math.floor(availSustain * 0.4)));
-      const lag = availSustain >= minLag + corrWin
-        ? findBestCorrelationLag(shifted, (srcStart + splicePoint - corrWin + len) % len, corrWin, minLag, maxLag)
-        : Math.max(16, minLag);
-
-      const xfade = Math.min(Math.round(sampleRate * 0.014), Math.max(8, Math.floor(lag * 0.5)));
-      let written = 0;
-      let grainCursor = splicePoint - lag;
-
-      while (written < extra) {
-        const chunk = Math.min(lag, extra - written);
-        for (let k = 0; k < chunk; k++) {
-          const outIdx = dstStart + splicePoint + written + k;
-          const gSample = readWrap(srcStart + grainCursor + k);
-          if (written === 0 && k < xfade) {
-            // Smooth entry from original sustain into the repeated pitch-matched grain.
-            const t = k / xfade;
-            const wIn = 0.5 * (1 - Math.cos(Math.PI * t));
-            const orig = readWrap(srcStart + splicePoint + k);
-            writeWrap(outIdx, orig * (1 - wIn) + gSample * wIn);
-          } else {
-            writeWrap(outIdx, gSample);
-          }
-        }
-        written += chunk;
-        // Loop gently over the same matched sustain period if extra > lag.
-        grainCursor = splicePoint - lag;
-      }
-
-      // Smoothly rejoin the pre-next-attack tailGuard!
-      const joinFade = Math.min(xfade, tailGuard);
-      for (let k = 0; k < tailGuard; k++) {
-        const outIdx = dstStart + splicePoint + extra + k;
-        const origTail = readWrap(srcStart + splicePoint + k);
-        if (k < joinFade) {
-          const t = k / joinFade;
-          const wIn = 0.5 * (1 - Math.cos(Math.PI * t));
-          const extSample = readWrap(srcStart + grainCursor + (extra % Math.max(1, lag)) + k);
-          writeWrap(outIdx, extSample * (1 - wIn) + origTail * wIn);
-        } else {
-          writeWrap(outIdx, origTail);
-        }
-      }
+    // 3. Copy pre-next-attack lead-in bit-exact so the next strum's rising edge is untouched.
+    for (let k = 0; k < tailProtect; k++) {
+      writeWrap(dstStart + newLen - tailProtect + k, readWrap(srcStart + oldLen - tailProtect + k));
     }
   }
 

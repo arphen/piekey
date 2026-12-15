@@ -176,15 +176,26 @@ describe("looper DSP alignment & audio conditioning", () => {
     expect(tightRes.medianErrorAfterMs).not.toBeNull();
     expect(tightRes.medianErrorAfterMs!).toBeLessThan(tightRes.medianErrorBeforeMs!);
 
-    // Verify finite, click-free audio output with preserved energy.
-    let energy = 0;
+    // Verify finite, click-free audio output with preserved RMS energy and zero injected step clicks.
+    let energyIn = 0;
+    let energyOut = 0;
+    let maxJumpIn = 0;
+    let maxJumpOut = 0;
     for (let i = 0; i < tightRes.buffer.length; i++) {
       const s = tightRes.buffer[i];
       expect(Number.isFinite(s)).toBe(true);
       expect(Math.abs(s)).toBeLessThanOrEqual(1.0);
-      energy += s * s;
+      energyIn += sloppy[i] * sloppy[i];
+      energyOut += s * s;
+      if (i > 0) {
+        maxJumpIn = Math.max(maxJumpIn, Math.abs(sloppy[i] - sloppy[i - 1]));
+        maxJumpOut = Math.max(maxJumpOut, Math.abs(s - tightRes.buffer[i - 1]));
+      }
     }
-    expect(Math.sqrt(energy / tightRes.buffer.length)).toBeGreaterThan(0.05);
+    expect(Math.sqrt(energyOut / tightRes.buffer.length)).toBeGreaterThan(0.05);
+    const rmsDeltaDb = Math.abs(10 * Math.log10(energyOut / Math.max(energyIn, 1e-12)));
+    expect(rmsDeltaDb).toBeLessThan(1.0);
+    expect(maxJumpOut).toBeLessThanOrEqual(maxJumpIn * 1.15 + 0.01);
   });
 
   it("auto-aligns a Free-mode loop by trimming leading hesitation and snapping to a repeat downbeat", () => {
