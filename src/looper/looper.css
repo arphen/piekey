@@ -1000,6 +1000,189 @@
   border-top: 1px solid rgba(120, 180, 180, 0.14);
 }
 
+/* ---------- Live Guitar Stompbox Pedalboard ---------- */
+
+.lp-pedalboard {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid rgba(90, 232, 107, 0.32);
+  border-radius: 18px;
+  background: linear-gradient(165deg, rgba(6, 20, 36, 0.94), rgba(4, 11, 22, 0.97));
+  box-shadow: 0 18px 42px rgba(0, 6, 16, 0.56);
+}
+
+.lp-pb-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.lp-pb-title strong {
+  display: block;
+  font: 600 14px/1.25 var(--font-sans);
+  color: var(--ink);
+}
+
+.lp-pb-sub {
+  display: block;
+  margin-top: 2px;
+  font: 400 12px/1.4 var(--font-sans);
+  color: var(--ink-soft);
+}
+
+.lp-pb-head-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.lp-pb-out {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lp-pb-out select {
+  max-width: 190px;
+}
+
+.lp-pb-level {
+  min-width: 138px;
+}
+
+.lp-pb-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(8, 22, 38, 0.6);
+}
+
+.lp-pb-reset {
+  margin-left: auto;
+  opacity: 0.78;
+}
+
+.lp-stomp-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  transition: opacity 0.16s;
+}
+
+.lp-stomp-grid.is-bypassed {
+  opacity: 0.48;
+}
+
+.lp-stomp {
+  --stomp-accent: #52d9c6;
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-top: 2px solid rgba(140, 190, 200, 0.25);
+  border-radius: 13px;
+  background: rgba(7, 19, 34, 0.78);
+  transition: border-color 0.16s, background-color 0.16s, box-shadow 0.16s;
+}
+
+.lp-stomp-comp { --stomp-accent: #52d9c6; }
+.lp-stomp-drive { --stomp-accent: #f39c4b; }
+.lp-stomp-wah { --stomp-accent: #b78bfa; }
+.lp-stomp-phaser { --stomp-accent: #f07b92; }
+.lp-stomp-chorus { --stomp-accent: #5bc8f8; }
+.lp-stomp-tremolo { --stomp-accent: #e6c15c; }
+.lp-stomp-delay { --stomp-accent: #5ae86b; }
+.lp-stomp-reverb { --stomp-accent: #7fa7ff; }
+
+.lp-stomp.is-on {
+  border-color: color-mix(in srgb, var(--stomp-accent) 46%, transparent);
+  border-top-color: var(--stomp-accent);
+  background: color-mix(in srgb, var(--stomp-accent) 9%, rgba(7, 19, 34, 0.9));
+  box-shadow: 0 8px 20px rgba(0, 8, 18, 0.36);
+}
+
+.lp-stomp-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 600 13px/1.2 var(--font-sans);
+  cursor: pointer;
+  text-align: left;
+}
+
+.lp-stomp-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(160, 200, 205, 0.24);
+  flex-shrink: 0;
+  transition: background-color 0.14s, box-shadow 0.14s;
+}
+
+.lp-stomp.is-on .lp-stomp-led {
+  background: var(--stomp-accent);
+  box-shadow: 0 0 9px var(--stomp-accent);
+}
+
+.lp-stomp-tag {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink-faint);
+  font: 500 10px/1 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.lp-stomp.is-on .lp-stomp-tag {
+  color: var(--stomp-accent);
+  background: color-mix(in srgb, var(--stomp-accent) 16%, transparent);
+}
+
+.lp-stomp-desc {
+  margin: 0;
+  font: 400 11.5px/1.35 var(--font-sans);
+  color: var(--ink-soft);
+}
+
+.lp-pb-eq {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(6, 16, 30, 0.72);
+}
+
+@media (max-width: 960px) {
+  .lp-stomp-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .lp-stomp-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---------- Built-in Mic Advisory ---------- */
 
 .lp-mic-tip {

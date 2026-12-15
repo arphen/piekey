@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useOutputs } from "../audio/output";
 import { Glyph } from "../components/Glyph";
 import { GuitarPad, SummonVisual, useSummon, type PadRow } from "../components/GuitarPad";
 import { InputBar } from "../components/InputBar";
@@ -11,6 +12,15 @@ import { useRoomRender } from "../pool/mode";
 import { clampToolBpm, MAX_TOOL_BPM, MIN_TOOL_BPM, tapTempo } from "../tools/timing";
 import { totalArrangementBars, totalArrangementCycles, type ArrangementBlock } from "./arrangement";
 import { AUTOTUNE_KEYS, AUTOTUNE_SCALES, type AutotuneScale } from "./autotune";
+import {
+  countActivePedals,
+  PEDAL_DESCRIPTIONS,
+  PEDALBOARD_PRESETS,
+  type DriveType,
+  type MonitorMode,
+  type PedalboardPatch,
+  type PedalboardState,
+} from "./pedalboard";
 import {
   BAR_CHOICES,
   clampLoopBars,
@@ -43,6 +53,16 @@ const INPUT_CHANNEL_OPTIONS: readonly { id: InputChannelMode; label: string; hin
   { id: "auto", label: "Auto", hint: "Automatically records whichever stereo input channel is louder" },
   { id: "ch1", label: "Ch 1", hint: "Lock recording to Interface Input 1 (Guitar)" },
   { id: "ch2", label: "Ch 2 · Mic", hint: "Lock recording to Interface Input 2 (Voice mic — Ch 1 guitar switch still triggers hands-free!)" },
+];
+const DRIVE_TYPES: readonly { id: DriveType; label: string }[] = [
+  { id: "od", label: "OD" },
+  { id: "crunch", label: "Crunch" },
+  { id: "fuzz", label: "Fuzz" },
+];
+const MONITOR_MODES: readonly { id: MonitorMode; label: string; hint: string }[] = [
+  { id: "off", label: "Off", hint: "No browser monitor — use speakers or your Scarlett 2i2 front-panel Direct Monitor button" },
+  { id: "live", label: "Live", hint: "Always hear live guitar + pedals centered in your headphones (while recording and jamming over the loop)" },
+  { id: "rec", label: "Rec only", hint: "Hear live guitar + pedals in headphones only while counting in or recording" },
 ];
 const RING_R = 108;
 const RING_C = 2 * Math.PI * RING_R;
@@ -714,12 +734,514 @@ const ArrangementPanel = memo(function ArrangementPanel({
   );
 });
 
+/** Interactive Live Guitar Stompbox Pedalboard + Headphone Monitor Panel. */
+const PedalboardPanel = memo(function PedalboardPanel({
+  state,
+  monitorMode,
+  printPedals,
+  isMicInput,
+  outputs,
+  onSetMonitorMode,
+  onChooseOutput,
+  onUpdate,
+  onApplyPreset,
+  onReset,
+  onTogglePrint,
+}: {
+  state: PedalboardState;
+  monitorMode: MonitorMode;
+  printPedals: boolean;
+  isMicInput: boolean;
+  outputs: ReturnType<typeof useOutputs>;
+  onSetMonitorMode(mode: MonitorMode): void;
+  onChooseOutput(id: string): void;
+  onUpdate(patch: PedalboardPatch): void;
+  onApplyPreset(presetId: string): void;
+  onReset(): void;
+  onTogglePrint(): void;
+}) {
+  return (
+    <section className="lp-pedalboard" data-pool="calm" aria-label="Live guitar pedalboard and headphone monitor">
+      <div className="lp-pb-head">
+        <div className="lp-pb-title">
+          <strong>Live Guitar Rig &amp; Pedals</strong>
+          <span className="lp-pb-sub">
+            {monitorMode === "off"
+              ? "Turn Monitor to Live or Rec to hear your guitar & pedals centered in your headphones (~8 ms)."
+              : monitorMode === "live"
+                ? "Headphone monitor active — hear your guitar through these pedals live while recording and soloing."
+                : "Auto-monitoring during count-in & recording only."}
+          </span>
+        </div>
+
+        <div className="lp-pb-head-controls">
+          <div className="lp-setup-group" role="group" aria-label="Headphone monitor mode">
+            <span className="lp-group-label">Monitor</span>
+            {MONITOR_MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className={`lp-pill ${
+                  monitorMode === m.id
+                    ? m.id === "off"
+                      ? "is-on"
+                      : isMicInput
+                        ? "is-warn-on"
+                        : "is-on"
+                    : ""
+                }`}
+                aria-pressed={monitorMode === m.id}
+                title={m.hint}
+                onClick={() => onSetMonitorMode(m.id)}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {outputs.supported && outputs.devices.length > 1 ? (
+            <label className="lp-meter-select lp-pb-out" title="Choose headphone / audio interface output for playback and live guitar">
+              <span className="lp-group-label">Out</span>
+              <select
+                aria-label="Audio output device"
+                value={outputs.id}
+                onChange={(e) => onChooseOutput(e.currentTarget.value)}
+              >
+                {outputs.devices.map((d) => (
+                  <option key={d.id || "sys"} value={d.id}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+
+          <button
+            type="button"
+            className={`lp-pill ${state.enabled ? "is-on" : ""}`}
+            aria-pressed={state.enabled}
+            title="Master pedalboard bypass (dry guitar passes straight through to headphones)"
+            onClick={() => onUpdate({ enabled: !state.enabled })}
+          >
+            {state.enabled ? "FX On" : "FX Bypass"}
+          </button>
+
+          <button
+            type="button"
+            className={`lp-pill ${printPedals ? "is-on" : ""}`}
+            aria-pressed={printPedals}
+            title="When ON, newly recorded guitar tracks bake in your live pedal tone. Turn OFF to hear pedals live while recording dry guitar."
+            onClick={onTogglePrint}
+          >
+            {printPedals ? "Record FX" : "Live FX only"}
+          </button>
+
+          <label className="lp-slider lp-pb-level">
+            <span>Level</span>
+            <input
+              type="range"
+              min={0}
+              max={150}
+              value={Math.round(state.level * 100)}
+              aria-label="Live guitar monitor level"
+              onChange={(e) => onUpdate({ level: Number(e.currentTarget.value) / 100 })}
+            />
+            <em>{Math.round(state.level * 100)}%</em>
+          </label>
+        </div>
+      </div>
+
+      {/* Iconic 1-Click Guitar Rig Presets */}
+      <div className="lp-pb-presets" role="group" aria-label="Guitar pedalboard presets">
+        <span className="lp-group-label">Rigs</span>
+        {PEDALBOARD_PRESETS.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            className="lp-tone-btn"
+            title={preset.description}
+            onClick={() => onApplyPreset(preset.id)}
+          >
+            {preset.label}
+          </button>
+        ))}
+        <button type="button" className="lp-tone-btn lp-pb-reset" title="Reset pedals to clean studio defaults" onClick={onReset}>
+          Reset
+        </button>
+      </div>
+
+      {/* 8 Classic Guitar Stompboxes in Studio Signal-Chain Order */}
+      <div className={`lp-stomp-grid ${!state.enabled ? "is-bypassed" : ""}`}>
+        {/* 1. Compressor */}
+        <div className={`lp-stomp lp-stomp-comp ${state.comp.on ? "is-on" : ""}`}>
+          <button
+            type="button"
+            className="lp-stomp-head"
+            aria-pressed={state.comp.on}
+            onClick={() => onUpdate({ comp: { on: !state.comp.on } })}
+          >
+            <span className="lp-stomp-led" aria-hidden="true" />
+            <strong>Comp</strong>
+            <span className="lp-stomp-tag">Sustain</span>
+          </button>
+          <p className="lp-stomp-desc">{PEDAL_DESCRIPTIONS.comp}</p>
+          <label className="lp-slider lp-slider-fx">
+            <span>Amount</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={state.comp.amount}
+              aria-label="Pedalboard compressor amount"
+              onChange={(e) => onUpdate({ comp: { on: true, amount: Number(e.currentTarget.value) } })}
+            />
+            <em>{state.comp.amount}%</em>
+          </label>
+        </div>
+
+        {/* 2. Overdrive / Crunch / Fuzz */}
+        <div className={`lp-stomp lp-stomp-drive ${state.drive.on ? "is-on" : ""}`}>
+          <button
+            type="button"
+            className="lp-stomp-head"
+            aria-pressed={state.drive.on}
+            onClick={() => onUpdate({ drive: { on: !state.drive.on } })}
+          >
+            <span className="lp-stomp-led" aria-hidden="true" />
+            <strong>Drive</strong>
+            <span className="lp-stomp-tag">{state.drive.type.toUpperCase()}</span>
+          </button>
+          <p className="lp-stomp-desc">{PEDAL_DESCRIPTIONS.drive}</p>
+          <div className="lp-div-pills" role="group" aria-label="Overdrive mode">
+            {DRIVE_TYPES.map((dt) => (
+              <button
+                key={dt.id}
+                type="button"
+                className={`lp-div-btn ${state.drive.type === dt.id ? "is-on" : ""}`}
+                aria-pressed={state.drive.type === dt.id}
+                onClick={() => onUpdate({ drive: { on: true, type: dt.id } })}
+              >
+                {dt.label}
+              </button>
+            ))}
+          </div>
+          <label className="lp-slider lp-slider-fx">
+            <span>Gain</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={state.drive.gain}
+              aria-label="Pedalboard drive gain"
+              onChange={(e) => onUpdate({ drive: { on: true, gain: Number(e.currentTarget.value) } })}
+            />
+            <em>{state.drive.gain}%</em>
+          </label>
+          <label className="lp-slider lp-slider-fx">
+            <span>Tone</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={state.drive.tone}
+              aria-label="Pedalboard drive tone"
+              onChange={(e) => onUpdate({ drive: { on: true, tone: Number(e.currentTarget.value) } })}
+            />
+            <em>{state.drive.tone}%</em>
+          </label>
+        </div>
+
+        {/* 3. Auto-Wah */}
+        <div className={`lp-stomp lp-stomp-wah ${state.wah.on ? "is-on" : ""}`}>
+          <button
+            type="button"
+            className="lp-stomp-head"
+            aria-pressed={state.wah.on}
+            onClick={() => onUpdate({ wah: { on: !state.wah.on } })}
+          >
+            <span className="lp-stomp-led" aria-hidden="true" />
+            <strong>Auto-Wah</strong>
+            <span className="lp-stomp-tag">Funk</span>
+          </button>
+          <p className="lp-stomp-desc">{PEDAL_DESCRIPTIONS.wah}</p>
+          <label className="lp-slider lp-slider-fx">
+            <span>Depth</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={state.wah.depth}
+              aria-label="Pedalboard auto-wah depth"
+              onChange={(e) => onUpdate({ wah: { on: true, depth: Number(e.currentTarget.value) } })}
+            />
+            <em>{state.wah.depth}%</em>
+          </label>
+          <label className="lp-slider lp-slider-fx">
+            <span>Sens</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={state.wah.sensitivity}
+              aria-label="Pedalboard auto-wah sensitivity"
+              onChange={(e) => onUpdate({ wah: { on: true, sensitivity: Number(e.currentTarget.value) } })}
+            />
+            <em>{state.wah.sensitivity}%</em>
+          </label>
+        </div>
+
+        {/* 4. Phaser */}
+        <div className={`lp-stomp lp-stomp-phaser ${state.phaser.on ? "is-on" : ""}`}>
+          <button
+            type="button"
+            className="lp-stomp-head"
+            aria-pressed={state.phaser.on}
+            onClick={() => onUpdate({ phaser: { on: !state.phaser.on } })}
+          >
+            <span className="lp-stomp-led" aria-hidden="true" />
+            <strong>Phaser</strong>
+            <span className="lp-stomp-tag">Swirl</span>
+          </button>
+          <p className="lp-stomp-desc">{PEDAL_DESCRIPTIONS.phaser}</p>
+          <label className="lp-slider lp-slider-fx">
+            <span>Rate</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={state.phaser.rate}
+              aria-label="Pedalboard phaser rate"
+              onChange={(e) => onUpdate({ phaser: { on: true, rate: Number(e.currentTarget.value) } })}
+            />
+            <em>{state.phaser.rate}%</em>
+          </label>
+          <label className="lp-slider lp-slider-fx">
+            <span>Depth</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={state.phaser.depth}
+              aria-label="Pedalboard phaser depth"
+              onChange={(e) => onUpdate({ phaser: { on: true, depth: Number(e.currentTarget.value) } })}
+            />
+            <em>{state.phaser.depth}%</em>
+          </label>
+        </div>
+
+        {/* 5. Chorus */}
+        <div className={`lp-stomp lp-stomp-chorus ${state.chorus.on ? "is-on" : ""}`}>
+          <button
+            type="button"
+            className="lp-stomp-head"
+            aria-pressed={state.chorus.on}
+            onClick={() => onUpdate({ chorus: { on: !state.chorus.on } })}
+          >
+            <span className="lp-stomp-led" aria-hidden="true" />
+            <strong>Chorus</strong>
+            <span className="lp-stomp-tag">Shimmer</span>
+          </button>
+          <p className="lp-stomp-desc">{PEDAL_DESCRIPTIONS.chorus}</p>
+          <label className="lp-slider lp-slider-fx">
+            <span>Depth</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={state.chorus.depth}
+              aria-label="Pedalboard chorus depth"
+              onChange={(e) => onUpdate({ chorus: { on: true, depth: Number(e.currentTarget.value) } })}
+            />
+            <em>{state.chorus.depth}%</em>
+          </label>
+          <label className="lp-slider lp-slider-fx">
+            <span>Rate</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={state.chorus.rate}
+              aria-label="Pedalboard chorus rate"
+              onChange={(e) => onUpdate({ chorus: { on: true, rate: Number(e.currentTarget.value) } })}
+            />
+            <em>{state.chorus.rate}%</em>
+          </label>
+        </div>
+
+        {/* 6. Tremolo */}
+        <div className={`lp-stomp lp-stomp-tremolo ${state.tremolo.on ? "is-on" : ""}`}>
+          <button
+            type="button"
+            className="lp-stomp-head"
+            aria-pressed={state.tremolo.on}
+            onClick={() => onUpdate({ tremolo: { on: !state.tremolo.on } })}
+          >
+            <span className="lp-stomp-led" aria-hidden="true" />
+            <strong>Tremolo</strong>
+            <span className="lp-stomp-tag">Pulse</span>
+          </button>
+          <p className="lp-stomp-desc">{PEDAL_DESCRIPTIONS.tremolo}</p>
+          <label className="lp-slider lp-slider-fx">
+            <span>Depth</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={state.tremolo.depth}
+              aria-label="Pedalboard tremolo depth"
+              onChange={(e) => onUpdate({ tremolo: { on: true, depth: Number(e.currentTarget.value) } })}
+            />
+            <em>{state.tremolo.depth}%</em>
+          </label>
+          <label className="lp-slider lp-slider-fx">
+            <span>Rate</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={state.tremolo.rate}
+              aria-label="Pedalboard tremolo rate"
+              onChange={(e) => onUpdate({ tremolo: { on: true, rate: Number(e.currentTarget.value) } })}
+            />
+            <em>{state.tremolo.rate}%</em>
+          </label>
+        </div>
+
+        {/* 7. Tempo-Synced Tape Delay */}
+        <div className={`lp-stomp lp-stomp-delay ${state.delay.on ? "is-on" : ""}`}>
+          <button
+            type="button"
+            className="lp-stomp-head"
+            aria-pressed={state.delay.on}
+            onClick={() => onUpdate({ delay: { on: !state.delay.on } })}
+          >
+            <span className="lp-stomp-led" aria-hidden="true" />
+            <strong>Delay</strong>
+            <span className="lp-stomp-tag">Echo</span>
+          </button>
+          <p className="lp-stomp-desc">{PEDAL_DESCRIPTIONS.delay}</p>
+          <div className="lp-div-pills" role="group" aria-label="Pedalboard delay division">
+            {DELAY_DIVISIONS.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                className={`lp-div-btn ${state.delay.div === d.id ? "is-on" : ""}`}
+                aria-pressed={state.delay.div === d.id}
+                onClick={() => onUpdate({ delay: { on: true, div: d.id as DelayDivision } })}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
+          <label className="lp-slider lp-slider-fx">
+            <span>Mix</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={state.delay.mix}
+              aria-label="Pedalboard delay mix"
+              onChange={(e) => onUpdate({ delay: { on: true, mix: Number(e.currentTarget.value) } })}
+            />
+            <em>{state.delay.mix}%</em>
+          </label>
+          <label className="lp-slider lp-slider-fx">
+            <span>Echoes</span>
+            <input
+              type="range"
+              min={0}
+              max={88}
+              value={state.delay.feedback}
+              aria-label="Pedalboard delay feedback"
+              onChange={(e) => onUpdate({ delay: { on: true, feedback: Number(e.currentTarget.value) } })}
+            />
+            <em>{state.delay.feedback}%</em>
+          </label>
+        </div>
+
+        {/* 8. Reverb */}
+        <div className={`lp-stomp lp-stomp-reverb ${state.reverb.on ? "is-on" : ""}`}>
+          <button
+            type="button"
+            className="lp-stomp-head"
+            aria-pressed={state.reverb.on}
+            onClick={() => onUpdate({ reverb: { on: !state.reverb.on } })}
+          >
+            <span className="lp-stomp-led" aria-hidden="true" />
+            <strong>Reverb</strong>
+            <span className="lp-stomp-tag">Space</span>
+          </button>
+          <p className="lp-stomp-desc">{PEDAL_DESCRIPTIONS.reverb}</p>
+          <label className="lp-slider lp-slider-fx">
+            <span>Mix</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={state.reverb.mix}
+              aria-label="Pedalboard reverb mix"
+              onChange={(e) => onUpdate({ reverb: { on: true, mix: Number(e.currentTarget.value) } })}
+            />
+            <em>{state.reverb.mix}%</em>
+          </label>
+        </div>
+      </div>
+
+      {/* Compact 3-Band Amp Tone Stack */}
+      <div className="lp-pb-eq" aria-label="Live amp tone EQ">
+        <span className="lp-group-label">Amp EQ</span>
+        <label className="lp-slider lp-slider-fx">
+          <span>Bass</span>
+          <input
+            type="range"
+            min={-10}
+            max={10}
+            step={0.5}
+            value={state.eq.bass}
+            aria-label="Live amp bass"
+            onChange={(e) => onUpdate({ eq: { bass: Number(e.currentTarget.value) } })}
+          />
+          <em>{state.eq.bass > 0 ? `+${state.eq.bass}` : state.eq.bass} dB</em>
+        </label>
+        <label className="lp-slider lp-slider-fx">
+          <span>Mid</span>
+          <input
+            type="range"
+            min={-10}
+            max={10}
+            step={0.5}
+            value={state.eq.mid}
+            aria-label="Live amp mid"
+            onChange={(e) => onUpdate({ eq: { mid: Number(e.currentTarget.value) } })}
+          />
+          <em>{state.eq.mid > 0 ? `+${state.eq.mid}` : state.eq.mid} dB</em>
+        </label>
+        <label className="lp-slider lp-slider-fx">
+          <span>Treble</span>
+          <input
+            type="range"
+            min={-10}
+            max={10}
+            step={0.5}
+            value={state.eq.treble}
+            aria-label="Live amp treble"
+            onChange={(e) => onUpdate({ eq: { treble: Number(e.currentTarget.value) } })}
+          />
+          <em>{state.eq.treble > 0 ? `+${state.eq.treble}` : state.eq.treble} dB</em>
+        </label>
+      </div>
+    </section>
+  );
+});
+
 /** Looper instrument room — can mount standalone (`LooperView`) or inside `SongCoach`. */
 export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps) {
   const looper = useLooper(input, initialBpm, true);
+  const outputs = useOutputs();
   const render = useRoomRender();
   const [pad, setPad] = useState<0 | null>(null);
   const [syncOpen, setSyncOpen] = useState(false);
+  const [pedalsOpen, setPedalsOpen] = useState(false);
   const [micTipDismissed, setMicTipDismissed] = useState(false);
   const [tempoDraft, setTempoDraft] = useState<string | null>(null);
   const [barsDraft, setBarsDraft] = useState<string | null>(null);
@@ -817,9 +1339,17 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
     return () => window.cancelAnimationFrame(raf);
   }, [looper]);
 
+  const chooseOutput = useCallback(
+    (id: string) => {
+      looper.setMonitorOutputId(id);
+      void outputs.choose(id);
+    },
+    [looper, outputs],
+  );
+
   // Keyboard & Bluetooth foot-pedal shortcuts (Space, S, U, C, O, 1-6, Escape).
-  const keyState = useRef({ pad, syncOpen, onClose, looper });
-  keyState.current = { pad, syncOpen, onClose, looper };
+  const keyState = useRef({ pad, syncOpen, pedalsOpen, onClose, looper });
+  keyState.current = { pad, syncOpen, pedalsOpen, onClose, looper };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -828,6 +1358,7 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
         event.stopPropagation();
         event.preventDefault();
         if (keyState.current.pad !== null) setPad(null);
+        else if (keyState.current.pedalsOpen) setPedalsOpen(false);
         else if (keyState.current.syncOpen) setSyncOpen(false);
         else if (keyState.current.looper.phase === "calibrating") keyState.current.looper.cancelCalibration();
         else keyState.current.onClose();
@@ -1233,6 +1764,50 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
           <div className="lp-setup-group">
             <button
               type="button"
+              className={`lp-pill lp-mon-pill ${
+                looper.monitorMode === "live"
+                  ? looper.switchInputKind === "mic"
+                    ? "is-warn-on"
+                    : "is-on"
+                  : looper.monitorMode === "rec"
+                    ? "is-warn-on"
+                    : ""
+              }`}
+              aria-pressed={looper.monitorMode !== "off"}
+              title={
+                looper.monitorMode === "live"
+                  ? "Headphone monitor LIVE (hearing guitar + pedals centered in both ears). Click to switch to Rec-only or Off."
+                  : looper.monitorMode === "rec"
+                    ? "Headphone monitor REC ONLY (hear guitar while recording). Click to turn Off."
+                    : "Turn ON live headphone monitoring so you hear your guitar & pedals in your headphones while recording and jamming (use headphones to prevent speaker feedback)."
+              }
+              onClick={looper.toggleMonitor}
+            >
+              <span>
+                {looper.monitorMode === "live"
+                  ? "Mon · Live"
+                  : looper.monitorMode === "rec"
+                    ? "Mon · Rec"
+                    : "Mon · Off"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className={`lp-pill lp-pedals-pill ${pedalsOpen || countActivePedals(looper.pedalboard) > 0 ? "is-on" : ""}`}
+              aria-expanded={pedalsOpen}
+              title="Live guitar stompbox pedalboard (Comp, Drive/Fuzz, Auto-Wah, Phaser, Chorus, Tremolo, Synced Delay, Reverb) + headphone output"
+              onClick={() => setPedalsOpen((v) => !v)}
+            >
+              <span>
+                {countActivePedals(looper.pedalboard) > 0
+                  ? `Pedals · ${countActivePedals(looper.pedalboard)}`
+                  : "Pedals"}
+              </span>
+            </button>
+
+            <button
+              type="button"
               className={`lp-pill lp-align-pill ${looper.autoAlign ? "is-on" : ""}`}
               aria-pressed={looper.autoAlign}
               title="Automatically shift & gently tighten recorded tracks into the pocket"
@@ -1252,6 +1827,23 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
             </button>
           </div>
         </section>
+
+        {/* Collapsible Live Guitar Pedalboard & Headphone Monitor */}
+        {pedalsOpen ? (
+          <PedalboardPanel
+            state={looper.pedalboard}
+            monitorMode={looper.monitorMode}
+            printPedals={looper.printPedals}
+            isMicInput={looper.switchInputKind === "mic"}
+            outputs={outputs}
+            onSetMonitorMode={looper.setMonitorMode}
+            onChooseOutput={chooseOutput}
+            onUpdate={looper.updatePedalboard}
+            onApplyPreset={looper.applyPedalPreset}
+            onReset={looper.resetPedalboard}
+            onTogglePrint={looper.togglePrintPedals}
+          />
+        ) : null}
 
         {/* Expandable Sync Calibration & Defaults Drawer */}
         {syncOpen ? (
@@ -1334,12 +1926,12 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
 
               <button
                 type="button"
-                className={`lp-pill ${looper.monitor ? "is-warn-on" : ""}`}
-                aria-pressed={looper.monitor}
-                title="Live software monitoring — use headphones only to avoid speaker feedback"
+                className={`lp-pill ${looper.monitorMode !== "off" ? "is-warn-on" : ""}`}
+                aria-pressed={looper.monitorMode !== "off"}
+                title="Live headphone monitoring — cycles Off / Live / Rec only (use headphones to avoid speaker feedback)"
                 onClick={looper.toggleMonitor}
               >
-                Monitor {looper.monitor ? "ON (headphones)" : "off"}
+                Monitor {looper.monitorMode === "live" ? "Live (headphones)" : looper.monitorMode === "rec" ? "Rec only" : "off"}
               </button>
             </div>
           </section>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Tone from "tone";
+import { savedOutput } from "../audio/output";
 import { clickBuffer, OneShots } from "../audio/samples";
 import { createBus } from "../audio/volume";
 import type { InputApi } from "../listen/useInput";
@@ -35,6 +36,23 @@ import {
   type WaveformBucket,
 } from "./dsp";
 import { LooperAudioEngine, type TransportPhase } from "./engine";
+import {
+  defaultPedalboardState,
+  hasPedalProcessing,
+  LiveGuitarRig,
+  loadMonitorMode,
+  loadPedalboardState,
+  loadPrintPedals,
+  mergePedalboardPatch,
+  PEDALBOARD_PRESETS,
+  renderPedalboardOffline,
+  saveMonitorMode,
+  savePedalboardState,
+  savePrintPedals,
+  type MonitorMode,
+  type PedalboardPatch,
+  type PedalboardState,
+} from "./pedalboard";
 import {
   clampLoopBars,
   defaultLayerFx,
@@ -104,6 +122,7 @@ interface InternalLayer extends LooperLayer {
   rawBuffer: Float32Array; // cleaned, latency-compensated, tail-wrapped mono take
   processedBuffer: Float32Array;
   transientSamples: number[];
+  printGen?: number;
 }
 
 export interface CalibrationStatus {
@@ -153,6 +172,9 @@ export interface LooperApi {
   autoAlign: boolean;
   defaultTighten: number;
   monitor: boolean;
+  monitorMode: MonitorMode;
+  pedalboard: PedalboardState;
+  printPedals: boolean;
   roundTripMs: number;
   offsetTrimMs: number;
   latencyCalibrated: boolean;
@@ -189,6 +211,12 @@ export interface LooperApi {
   setDefaultTighten(percent: number): void;
   setOffsetTrimMs(ms: number): void;
   toggleMonitor(): void;
+  setMonitorMode(mode: MonitorMode): void;
+  setMonitorOutputId(id: string): void;
+  updatePedalboard(patch: PedalboardPatch): void;
+  applyPedalPreset(presetId: string): void;
+  resetPedalboard(): void;
+  togglePrintPedals(): void;
   toggleSwitchTrigger(): void;
   setSwitchSensitivity(next: SwitchSensitivity): void;
   setInputChannel(next: InputChannelMode): void;
@@ -244,6 +272,8 @@ const SWITCH_GUARD_MS = 320;
 export function useLooper(input: InputApi, initialBpm = 92, active = true): LooperApi {
   const engineRef = useRef<LooperAudioEngine | null>(null);
   if (!engineRef.current) engineRef.current = new LooperAudioEngine();
+  const rigRef = useRef<LiveGuitarRig | null>(null);
+  if (!rigRef.current) rigRef.current = new LiveGuitarRig();
 
   const [phase, setPhase] = useState<LooperPhase>("empty");
   const [bpm, setBpmState] = useState(() => clampToolBpm(initialBpm));
@@ -259,7 +289,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   const [autoAlign, setAutoAlign] = useState(false);
   const [defaultTighten, setDefaultTightenState] = useState(loadDefaultTighten);
   const [offsetTrimMs, setOffsetTrimState] = useState(loadLooperOffsetTrim);
-  const [monitor, setMonitor] = useState(false);
+  const [monitorMode, setMonitorModeState] = useState<MonitorMode>(loadMonitorMode);
+  const [micMonitorConfirmed, setMicMonitorConfirmed] = useState(false);
+  const [monitorOutputId, setMonitorOutputIdState] = useState<string>(savedOutput);
+  const [pedalboard, setPedalboardState] = useState<PedalboardState>(loadPedalboardState);
+  const [printPedals, setPrintPedalsState] = useState<boolean>(loadPrintPedals);
 
   // Pickup-switch trigger, input channel & pending cut state
   const [switchTriggerMode, setSwitchTriggerModeState] = useState<SwitchTriggerMode>(loadSwitchTriggerMode);
@@ -280,6 +314,10 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   // In "auto" mode (default), pickup-switch detection is active on audio interfaces and auto-paused on laptop/room mics.
   const switchTrigger =
     switchTriggerMode === "on" || (switchTriggerMode === "auto" && switchInputKind === "interface");
+  // Prevent sudden speaker feedback if a user who saved Monitor=Live on their Scarlett later opens on MacBook speakers.
+  const effectiveMonitorMode: MonitorMode =
+    switchInputKind === "mic" && !micMonitorConfirmed ? "off" : monitorMode;
+  const monitor = effectiveMonitorMode !== "off";
 
   // Multi-track layers & Song Block Arrangement
   const [soloId, setSoloId] = useState<string | null>(null);
@@ -326,6 +364,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     switchTrigger,
     switchSensitivity,
     inputChannel,
+    pedalboard,
+    printPedals,
     arrangementMode,
     blocks,
     soloBlockId,
@@ -345,6 +385,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     switchTrigger,
     switchSensitivity,
     inputChannel,
+    pedalboard,
+    printPedals,
     arrangementMode,
     blocks,
     soloBlockId,
@@ -352,7 +394,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
 
   const syncPublicLayers = useCallback(() => {
     setLayers(
-      internalLayers.current.map(({ rawBuffer: _r, processedBuffer: _p, transientSamples: _t, ...pub }) => pub),
+      internalLayers.current.map(({ rawBuffer: _r, processedBuffer: _p, transientSamples: _t, printGen: _g, ...pub }) => pub),
     );
   }, []);
 
@@ -440,12 +482,39 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     }
   }, [active, inputReady, input]);
 
+  // Drive ultra-low-latency live headphone monitor & stompbox pedalboard on dedicated interactive AudioContext.
+  useEffect(() => {
+    const rig = rigRef.current;
+    if (!rig) return;
+    const isRecPhase =
+      phase === "armed-strum" ||
+      phase === "count-in" ||
+      phase === "recording" ||
+      phase === "armed-overdub" ||
+      phase === "overdubbing";
+    const rigActive = active && inputReady && effectiveMonitorMode !== "off";
+    const rigMuted = effectiveMonitorMode === "rec" ? !isRecPhase : false;
+    const stream = rigActive ? (input.stream?.() ?? null) : null;
+    // Keep Tone's slow playback monitor disabled so LiveGuitarRig is the sole low-latency monitor.
+    engineRef.current?.setMonitor(false);
+    void rig.configure({
+      stream,
+      active: rigActive,
+      muted: rigMuted,
+      state: pedalboard,
+      bpm,
+      channelMode: inputChannel,
+      outputId: monitorOutputId,
+    });
+  }, [active, inputReady, input, effectiveMonitorMode, phase, pedalboard, bpm, inputChannel, monitorOutputId]);
+
   // Full cleanup on unmount.
   useEffect(() => {
     return () => {
       clearPoll();
       clearTailTimers();
       calibCleanup.current?.();
+      rigRef.current?.dispose();
       engineRef.current?.dispose();
     };
   }, [clearPoll, clearTailTimers]);
@@ -674,6 +743,23 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       processAndPushLayer(layer, job.totalBeats, isLayerOne);
       syncPublicLayers();
 
+      const applyPrintedPedals = (targetLayer: InternalLayer, dryRaw: Float32Array) => {
+        const s = settingsRef.current;
+        if (!s.printPedals || isVoiceCapture || !hasPedalProcessing(s.pedalboard)) return;
+        const gen = (targetLayer.printGen ?? 0) + 1;
+        targetLayer.printGen = gen;
+        const pedalSnap = s.pedalboard;
+        void renderPedalboardOffline(dryRaw, sr, pedalSnap, job.bpm).then((printed) => {
+          const live = internalLayers.current.find((item) => item.id === id);
+          if (!live || live.printGen !== gen) return;
+          live.rawBuffer = printed;
+          processAndPushLayer(live, job.totalBeats, isLayerOne);
+          syncPublicLayers();
+        });
+      };
+
+      applyPrintedPedals(layer, rawImmediate);
+
       // Auto-fade plain click once Layer 1 is rolling so you hear pure guitar.
       if (isLayerOne && settingsRef.current.autoFadeClick && settingsRef.current.groove === "click") {
         setGrooveMuted(true);
@@ -707,6 +793,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
           live.tailWrapped = true;
           processAndPushLayer(live, job.totalBeats, isLayerOne);
           syncPublicLayers();
+          applyPrintedPedals(live, rawWithTail);
         }, waitMs);
         tailTimers.current.add(timerId);
       }
@@ -1711,10 +1798,54 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     saveLooperOffsetTrim(clamped);
   }, []);
 
+  const setMonitorMode = useCallback(
+    (next: MonitorMode) => {
+      if (next !== "off" && switchInputKind === "mic") {
+        setMicMonitorConfirmed(true);
+      }
+      setMonitorModeState(next);
+      saveMonitorMode(next);
+      if (next !== "off" && (input.status !== "listening" || input.paused)) {
+        void input.start();
+      }
+    },
+    [input, switchInputKind],
+  );
+
   const toggleMonitor = useCallback(() => {
-    setMonitor((prev) => {
+    setMonitorMode(effectiveMonitorMode === "off" ? "live" : effectiveMonitorMode === "live" ? "rec" : "off");
+  }, [effectiveMonitorMode, setMonitorMode]);
+
+  const setMonitorOutputId = useCallback((id: string) => {
+    setMonitorOutputIdState(id);
+  }, []);
+
+  const updatePedalboard = useCallback((patch: PedalboardPatch) => {
+    setPedalboardState((prev) => {
+      const next = mergePedalboardPatch(prev, patch);
+      savePedalboardState(next);
+      return next;
+    });
+  }, []);
+
+  const applyPedalPreset = useCallback((presetId: string) => {
+    const preset = PEDALBOARD_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    const next = mergePedalboardPatch(defaultPedalboardState(), preset.state);
+    setPedalboardState(next);
+    savePedalboardState(next);
+  }, []);
+
+  const resetPedalboard = useCallback(() => {
+    const next = defaultPedalboardState();
+    setPedalboardState(next);
+    savePedalboardState(next);
+  }, []);
+
+  const togglePrintPedals = useCallback(() => {
+    setPrintPedalsState((prev) => {
       const next = !prev;
-      engineRef.current?.setMonitor(next);
+      savePrintPedals(next);
       return next;
     });
   }, []);
@@ -1803,6 +1934,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     autoAlign,
     defaultTighten,
     monitor,
+    monitorMode: effectiveMonitorMode,
+    pedalboard,
+    printPedals,
     roundTripMs,
     offsetTrimMs,
     latencyCalibrated,
@@ -1837,6 +1971,12 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     setDefaultTighten,
     setOffsetTrimMs,
     toggleMonitor,
+    setMonitorMode,
+    setMonitorOutputId,
+    updatePedalboard,
+    applyPedalPreset,
+    resetPedalboard,
+    togglePrintPedals,
     toggleSwitchTrigger,
     setSwitchSensitivity,
     setInputChannel,

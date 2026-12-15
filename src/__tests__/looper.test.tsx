@@ -37,6 +37,19 @@ import {
   snapMidiToScale,
 } from "../looper/autotune";
 import {
+  countActivePedals,
+  defaultPedalboardState,
+  hasPedalProcessing,
+  loadMonitorMode,
+  loadPedalboardState,
+  loadPrintPedals,
+  mergePedalboardPatch,
+  PEDALBOARD_PRESETS,
+  saveMonitorMode,
+  savePedalboardState,
+  savePrintPedals,
+} from "../looper/pedalboard";
+import {
   clampLoopBars,
   defaultLayerFx,
   defaultLayerMix,
@@ -546,6 +559,27 @@ describe("looper DSP alignment & audio conditioning", () => {
     expect(loadInputChannelMode()).toBe("ch2");
     expect(defaultLayerFx("voice").comp).toBeGreaterThan(0);
     expect(defaultLayerFx("voice").lofi).toBe(0);
+
+    // Live Guitar Pedalboard state, presets & headphone monitor persistence
+    const pb = defaultPedalboardState();
+    expect(countActivePedals(pb)).toBe(1); // subtle room reverb by default
+    expect(hasPedalProcessing(pb)).toBe(true);
+    const bypassedPb = mergePedalboardPatch(pb, { enabled: false });
+    expect(countActivePedals(bypassedPb)).toBe(0);
+    expect(hasPedalProcessing(bypassedPb)).toBe(false);
+    const fuzzPreset = PEDALBOARD_PRESETS.find((p) => p.id === "fuzz-lead")!;
+    expect(fuzzPreset.state.drive.on).toBe(true);
+    expect(fuzzPreset.state.drive.type).toBe("fuzz");
+    savePedalboardState(fuzzPreset.state);
+    expect(loadPedalboardState().drive.type).toBe("fuzz");
+    expect(loadMonitorMode()).toBe("off");
+    saveMonitorMode("live");
+    expect(loadMonitorMode()).toBe("live");
+    saveMonitorMode("rec");
+    expect(loadMonitorMode()).toBe("rec");
+    expect(loadPrintPedals()).toBe(true);
+    savePrintPedals(false);
+    expect(loadPrintPedals()).toBe(false);
   });
 
   it("pitch-corrects a slightly flat vocal tone cleanly to the target scale note while bypassing at 0% and preserving unvoiced noise", () => {
