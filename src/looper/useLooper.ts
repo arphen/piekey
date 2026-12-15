@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Tone from "tone";
-import { ctxToPerf, fitLatency, loadLatency, saveLatency } from "../audio/latency";
 import { clickBuffer, OneShots } from "../audio/samples";
 import { createBus } from "../audio/volume";
-import { createAttacks } from "../listen/attacks";
 import type { InputApi } from "../listen/useInput";
 import { IDLE_BEAT, type BeatSignal } from "../song/pulse";
 import { clampToolBpm } from "../tools/timing";
@@ -30,6 +28,7 @@ import {
   conditionLoopTake,
   detectLoopTransients,
   estimatePocketShift,
+  fitLooperRoundTripMs,
   tightenLoopGroove,
   wrapLoopBuffer,
   type TightenMarker,
@@ -43,6 +42,7 @@ import {
   loadDefaultTighten,
   loadInputChannelMode,
   loadLooperOffsetTrim,
+  loadLooperRoundTripMs,
   loadSwitchSensitivity,
   loadSwitchTriggerMode,
   MAX_LOOP_BARS,
@@ -51,6 +51,7 @@ import {
   saveDefaultTighten,
   saveInputChannelMode,
   saveLooperOffsetTrim,
+  saveLooperRoundTripMs,
   saveSwitchSensitivity,
   saveSwitchTriggerMode,
   type BarChoice,
@@ -428,7 +429,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     if (!engine) return;
     if (active && inputReady) {
       const stream = input.stream?.() ?? null;
-      if (stream) void engine.attachInputStream(stream);
+      if (stream) {
+        void engine.attachInputStream(stream).then((ok) => {
+          if (ok) setCalibRevision((r) => r + 1);
+        });
+      }
     } else if (!active) {
       engine.stopTransport();
       engine.setMonitor(false);
@@ -1585,22 +1590,34 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       const calibBpm = 92;
       const spb = 60 / calibBpm;
       const rawCtx = Tone.getContext().rawContext as AudioContext;
+      const sr = engine.sampleRate;
       const out = createBus("click", -2);
       const shots = new OneShots();
       const t0 = rawCtx.currentTime + 0.35;
-      const clickPerfTimes: number[] = [];
+      const originFrame = Math.max(0, Math.round((t0 - 0.12) * sr));
+      const clickLocalFrames: number[] = [];
+
+      // Record directly on LooperAudioEngine's own AudioWorklet capture ring buffer so we measure
+      // the EXACT end-to-end round-trip on the same AudioContext clock that recording uses!
+      engine.beginCaptureRetention(originFrame);
 
       for (let i = 0; i < totalClicks; i++) {
         const at = t0 + i * spb;
-        clickPerfTimes.push(ctxToPerf(rawCtx, at));
+        clickLocalFrames.push(Math.round(at * sr) - originFrame);
         shots.play(clickBuffer(i % 4 === 0), out.node, at, i % 4 === 0 ? 0.78 : 0.56);
       }
 
-      const heard: number[] = [];
-      const attackDetector = createAttacks();
-      const unsub = input.subscribe((frame) => {
-        const hits = attackDetector(frame);
-        for (const h of hits) heard.push(h.at);
+      // Live visual hit counter while the user plucks/claps along.
+      let liveHits = 0;
+      let prevRms = 0;
+      let lastHitAt = 0;
+      engine.setInputRmsListener((rms) => {
+        const nowMs = performance.now();
+        if (rms > 0.014 && rms > prevRms * 1.9 && nowMs - lastHitAt > 240) {
+          liveHits++;
+          lastHitAt = nowMs;
+        }
+        prevRms = prevRms * 0.7 + rms * 0.3;
       });
 
       setPhase("calibrating");
@@ -1616,36 +1633,41 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         const elapsed = rawCtx.currentTime - t0;
         const played = Math.max(0, Math.min(totalClicks, Math.floor(elapsed / spb) + 1));
         setCalibration((prev) =>
-          prev ? { ...prev, beatsPlayed: played, heardCount: heard.length } : null,
+          prev ? { ...prev, beatsPlayed: played, heardCount: liveHits } : null,
         );
       }, 60);
 
       const finishTimer = window.setTimeout(() => {
+        const totalFrames = Math.round((totalClicks * spb + 0.65) * sr);
+        const captured = engine.extractFrames(originFrame, totalFrames);
         cleanup();
-        const fitted = fitLatency(clickPerfTimes, heard);
+        const fitted = fitLooperRoundTripMs(captured, sr, clickLocalFrames);
         if (fitted !== null) {
-          saveLatency(fitted);
+          saveLooperRoundTripMs(fitted.roundTripMs);
           saveLooperOffsetTrim(0);
           setOffsetTrimState(0);
           setCalibRevision((r) => r + 1);
-          setStatusNote(`Sync calibrated! Measured ${fitted} ms input lag — overdubs will lock cleanly.`);
+          setStatusNote(
+            `Sync calibrated! Measured ${fitted.roundTripMs} ms true round-trip (±${fitted.scatterMs} ms across ${fitted.matchedCount} hits) — tracks will lock dead-on.`,
+          );
         } else {
-          setStatusNote("Could not read a steady pulse — try plucking louder on the clicks, or nudge Sync ms manually.");
+          setStatusNote("Could not read a steady pulse — try plucking louder on the clicks, or nudge Sync trim manually.");
         }
         setCalibration(null);
         setPhase(internalLayers.current.length > 0 ? "stopped" : "empty");
-      }, Math.round((totalClicks * spb + 0.65) * 1000));
+      }, Math.round((totalClicks * spb + 0.75) * 1000));
 
       const cleanup = () => {
         window.clearInterval(progressTimer);
         window.clearTimeout(finishTimer);
-        unsub();
+        engine.setInputRmsListener(null);
+        engine.endCaptureRetention();
         shots.stopAll();
         try { out.dispose(); } catch { /* ignore */ }
       };
       calibCleanup.current = cleanup;
     })();
-  }, [input, prepareForRecording]);
+  }, [prepareForRecording]);
 
   const setBpm = useCallback((next: number) => {
     if (internalLayers.current.length > 0) return;
@@ -1764,7 +1786,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
 
   const latencyCalibrated = useMemo(() => {
     void calibRevision;
-    return loadLatency() !== null;
+    return loadLooperRoundTripMs() !== null;
   }, [calibRevision]);
 
   return {

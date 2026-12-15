@@ -389,12 +389,23 @@ export function wrapLoopBuffer(
     }
   }
 
-  // 2. Boundary de-click: smooth equal-power crossfade over the final `seamLen` samples
-  //    into pre-roll samples (if available), or gentle micro-taper if no pre-roll exists.
+  // 2. Boundary de-click: keep BOTH terms 100% sample-continuous across the Beat 1 wrap!
+  //    - When additive tail-wrap ran (`tailLen > 16`), `out[len - 1]` already continues smoothly into
+  //      `captured[loopStart + len]` (added at `out[0]` with weight 1). Adding `preSample * fadeIn`
+  //      (0 -> 1) makes `out[len - 1] = tail[-1] + body[-1]` meet `out[0] = tail[0] + body[0]` seamlessly!
+  //    - When no post-tail exists (`tailLen <= 16`), use an equal-power crossfade into pre-roll.
   const seamLen = Math.min(Math.round(((opts.seamMs ?? 12) / 1000) * sampleRate), Math.floor(len * 0.12));
   if (seamLen >= 8) {
     const hasPreRoll = loopStartSample >= seamLen;
-    if (hasPreRoll) {
+    if (hasPreRoll && tailLen > 16) {
+      for (let i = 0; i < seamLen; i++) {
+        const t = (i + 1) / seamLen;
+        const fadeIn = 0.5 * (1 - Math.cos(t * Math.PI));
+        const tailIdx = len - seamLen + i;
+        const preSample = captured[loopStartSample - seamLen + i];
+        out[tailIdx] = softLimit(out[tailIdx] + preSample * fadeIn);
+      }
+    } else if (hasPreRoll) {
       for (let i = 0; i < seamLen; i++) {
         const t = i / seamLen;
         const fadeOut = Math.cos(t * Math.PI * 0.5);
@@ -959,6 +970,65 @@ export function computeWaveformPeaks(samples: Float32Array, buckets = 140): Wave
     out[b] = { min, max, rms: Math.sqrt(sumSq / (end - start)) };
   }
   return out;
+}
+
+export interface LooperCalibrationFit {
+  roundTripMs: number;
+  matchedCount: number;
+  scatterMs: number;
+}
+
+/**
+ * Measure exact end-to-end LooperAudioEngine round-trip latency directly from a captured PCM take:
+ * compares detected player attacks (`detectLoopTransients`) against exact AudioContext click sample
+ * positions on the same clock used for loop recording — cancelling output DAC, OS buffer, mic/cable,
+ * MediaStreamAudioSourceNode FIFO, and AudioWorklet capture lag in one direct measurement.
+ */
+export function fitLooperRoundTripMs(
+  captured: Float32Array,
+  sampleRate: number,
+  clickFrames: readonly number[],
+  opts: { warmupClicks?: number; minMatches?: number; maxScatterMs?: number } = {},
+): LooperCalibrationFit | null {
+  const warmup = opts.warmupClicks ?? 2;
+  const minMatches = opts.minMatches ?? 4;
+  const maxScatterMs = opts.maxScatterMs ?? 45;
+  if (captured.length < Math.round(sampleRate * 0.5) || clickFrames.length <= warmup) return null;
+
+  const transients = detectLoopTransients(captured, sampleRate, { minGapMs: 140, sensitivity: 1.15 });
+  if (transients.length < minMatches) return null;
+
+  const earlySamples = Math.round(sampleRate * 0.04);
+  const lateSamples = Math.round(sampleRate * 0.34);
+  const diffsMs: number[] = [];
+
+  for (const clickFrame of clickFrames.slice(warmup)) {
+    const lo = clickFrame - earlySamples;
+    const hi = clickFrame + lateSamples;
+    let best: LoopTransient | null = null;
+    for (const tr of transients) {
+      if (tr.sample < lo) continue;
+      if (tr.sample > hi) break;
+      // Pick the first clear attack in the window (closest to the click's onset, not a later echo).
+      if (!best) best = tr;
+    }
+    if (best) {
+      diffsMs.push(((best.sample - clickFrame) / sampleRate) * 1000);
+    }
+  }
+
+  if (diffsMs.length < minMatches) return null;
+  const sorted = [...diffsMs].sort((a, b) => a - b);
+  const median = sorted[sorted.length >> 1];
+  const deviations = sorted.map((d) => Math.abs(d - median)).sort((a, b) => a - b);
+  const scatterMs = deviations[deviations.length >> 1];
+  if (scatterMs > maxScatterMs) return null;
+
+  return {
+    roundTripMs: Math.max(0, Math.min(340, Math.round(median))),
+    matchedCount: diffsMs.length,
+    scatterMs: Math.round(scatterMs),
+  };
 }
 
 /** Encode stereo Float32 channels into a standard 16-bit PCM RIFF WAVE Blob payload. */

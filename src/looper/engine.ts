@@ -10,6 +10,7 @@ import { encodeWavStereo, normalizeStereoMix } from "./dsp";
 import {
   defaultLayerFx,
   delayDivisionBeats,
+  loadLooperRoundTripMs,
   TONE_PRESETS,
   type GrooveStyle,
   type InputChannelMode,
@@ -29,7 +30,7 @@ import {
 // ScriptProcessor fallback) using the exact hardware sample clock, keeping the main UI thread
 // free of per-sample DSP and eliminating codec lag, clock drift, and main-thread jank.
 
-const WORKLET_NAME = "piekey-looper-capture-v4";
+const WORKLET_NAME = "piekey-looper-capture-v5";
 const WORKLET_CODE = `
 class WorkletHP {
   constructor(sr, fc) {
@@ -60,24 +61,30 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
     this.avg0 = 0;
     this.avg1 = 0;
     this.pick = 0;
+    this.prevPick = 0;
+    this.mixScratch = new Float32Array(128);
     this.channelMode = "auto"; // "auto" | "ch1" | "ch2"
     // 2048-sample chunks (~42 ms at 48 kHz) keep IPC overhead tiny while switch detection runs every 128 samples (~2.7 ms).
     this.buf = new Float32Array(2048);
     this.fill = 0;
     this.startFrame = 0;
 
-    // On-thread >15 kHz pickup-switch impulse detector.
+    // On-thread >15 kHz pickup-switch impulse detector with crest-factor & sustained-sibilance rejection.
     this.hp12a = new WorkletHP(sr, Math.min(12000, sr * 0.34));
     this.hp12b = new WorkletHP(sr, Math.min(12000, sr * 0.34));
     this.hp15a = new WorkletHP(sr, Math.min(15000, sr * 0.42));
     this.hp15b = new WorkletHP(sr, Math.min(15000, sr * 0.42));
     this.rmsAlpha = 1 - Math.exp(-1 / (sr * 0.015));
+    this.bgAlpha = 1 - Math.exp(-128 / (sr * 0.03));
     this.rmsSq = 1e-10;
+    this.bg15Sq = 1e-10;
     this.lastFireFrame = -sr * 10;
-    this.minHp15Db = -65;
-    this.minRatio15To12 = 0.55;
-    this.minHp15ToRmsDb = -28;
-    this.refractoryFrames = Math.round(0.15 * sr);
+    this.minHp15Db = -63;
+    this.minRatio15To12 = 0.64;
+    this.minHp15ToRmsDb = -25;
+    this.minCrest15 = 3.6;
+    this.minJumpOverBgDb = 26;
+    this.refractoryFrames = Math.round(0.16 * sr);
     this.switchEnabled = false;
 
     this.port.onmessage = (e) => {
@@ -87,6 +94,8 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
         this.minHp15Db = m.minHp15Db;
         this.minRatio15To12 = m.minRatio15To12;
         this.minHp15ToRmsDb = m.minHp15ToRmsDb;
+        this.minCrest15 = m.minCrest15 ?? 3.6;
+        this.minJumpOverBgDb = m.minJumpOverBgDb ?? 26;
         this.refractoryFrames = Math.round((m.refractoryMs / 1000) * this.sr);
       } else if (m.cmd === "channel") {
         this.channelMode = m.mode || "auto";
@@ -112,36 +121,59 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
       const r1 = Math.sqrt(s1 / ch0.length);
       this.avg0 = this.avg0 * 0.94 + r0 * 0.06;
       this.avg1 = this.avg1 * 0.94 + r1 * 0.06;
-      if (this.avg1 > 0.0015 && this.avg1 > this.avg0 * 1.8) this.pick = 1;
-      else if (this.avg0 > 0.0015 && this.avg0 > this.avg1 * 1.8) this.pick = 0;
+      if (this.avg1 > 0.002 && this.avg1 > this.avg0 * 2.1) this.pick = 1;
+      else if (this.avg0 > 0.002 && this.avg0 > this.avg1 * 2.1) this.pick = 0;
     } else {
       this.pick = 0;
     }
-    const src = this.pick === 1 && ch1 ? ch1 : ch0;
+    let src = this.pick === 1 && ch1 ? ch1 : ch0;
+    // Smooth 128-sample crossfade when Auto switches between Ch 1 and Ch 2 so no hard sample-step click is injected!
+    if (this.pick !== this.prevPick && ch1) {
+      const from = this.prevPick === 1 ? ch1 : ch0;
+      const to = this.pick === 1 ? ch1 : ch0;
+      if (this.mixScratch.length !== src.length) this.mixScratch = new Float32Array(src.length);
+      const n = src.length;
+      for (let i = 0; i < n; i++) {
+        const w = (i + 1) / n;
+        this.mixScratch[i] = from[i] * (1 - w) + to[i] * w;
+      }
+      src = this.mixScratch;
+    }
+    this.prevPick = this.pick;
+
     // When recording mic on Ch 2, keep listening for guitar pickup-switch flips on Ch 1!
     const switchSrc = this.channelMode === "ch2" ? ch0 : src;
 
     // Audio-thread pickup-switch detection (~2.7 ms resolution, zero main-thread DSP cost; skipped when paused on mics).
     if (this.switchEnabled && this.sr >= 32000) {
-      let p12 = 0, p15 = 0, peakIdx = 0;
+      const preBg = Math.sqrt(Math.max(this.bg15Sq, 1e-12));
+      let p12 = 0, p15 = 0, s15 = 0, peakIdx = 0;
       for (let i = 0; i < switchSrc.length; i++) {
         const xi = switchSrc[i];
         this.rmsSq += this.rmsAlpha * (xi * xi - this.rmsSq);
         const y12 = this.hp12b.step(this.hp12a.step(xi));
         const y15 = this.hp15b.step(this.hp15a.step(xi));
+        s15 += y15 * y15;
         const a12 = Math.abs(y12); if (a12 > p12) p12 = a12;
         const a15 = Math.abs(y15); if (a15 > p15) { p15 = a15; peakIdx = i; }
       }
+      const rms15 = Math.sqrt(s15 / switchSrc.length);
+      this.bg15Sq += this.bgAlpha * (s15 / switchSrc.length - this.bg15Sq);
+
       if (p15 > 0.00025) {
         const rms = Math.sqrt(Math.max(this.rmsSq, 1e-12));
         const hp15Db = 20 * Math.log10(p15);
         const ratio15To12 = p15 / Math.max(p12, 1e-9);
         const hp15ToRmsDb = 20 * Math.log10(p15 / Math.max(rms, 1e-9));
+        const crest15 = p15 / Math.max(rms15, 1e-9);
+        const jumpOverBgDb = 20 * Math.log10(p15 / Math.max(preBg, 1e-9));
         const evFrame = currentFrame + peakIdx;
         if (
           hp15Db > this.minHp15Db &&
           ratio15To12 > this.minRatio15To12 &&
           hp15ToRmsDb > this.minHp15ToRmsDb &&
+          crest15 > this.minCrest15 &&
+          jumpOverBgDb > this.minJumpOverBgDb &&
           evFrame - this.lastFireFrame >= this.refractoryFrames
         ) {
           this.lastFireFrame = evFrame;
@@ -377,13 +409,26 @@ export class LooperAudioEngine {
   }
 
   /**
-   * Automatic round-trip latency estimate in milliseconds:
-   * Web Audio reported outputLatency + baseLatency + Piekey's measured/default inputLag.
+   * True end-to-end LooperAudioEngine round-trip latency in milliseconds:
+   * - Uses the direct capture-clock calibration (`guitar-looper-roundtrip-ms`) when available.
+   * - Otherwise combines live output pipeline delay (`getOutputTimestamp` / `outputLatency + baseLatency`)
+   *   with a realistic playback-context input buffer estimate (never under-reporting Chrome's `playback` FIFO).
    */
   estimatedRoundTripMs(): number {
+    const calibrated = loadLooperRoundTripMs();
+    if (calibrated !== null) return calibrated;
     const native = this.nativeCtx;
-    const outS = native ? (native.outputLatency || 0) + (native.baseLatency || 0) || 0.045 : 0.045;
-    return Math.round(outS * 1000 + inputLag());
+    let outS = 0.045;
+    if (native) {
+      const propOutS = (native.outputLatency || 0) + (native.baseLatency || 0);
+      const liveOutS = native.currentTime - heardTime(native);
+      const validLive = Number.isFinite(liveOutS) && liveOutS > 0.005 && liveOutS < 0.25 ? liveOutS : 0;
+      outS = Math.max(propOutS, validLive) || 0.045;
+    }
+    // Tone's AudioContext uses latencyHint:"playback", whose MediaStream input FIFO adds ~30-45 ms
+    // even when useInput's separate "interactive" context measures ~8 ms.
+    const fallbackInMs = Math.max(inputLag(), 35);
+    return Math.round(outS * 1000 + fallbackInMs);
   }
 
   setBeatListener(fn: ((info: { index: number; counting: boolean; countOut: boolean; atS: number }) => void) | null): void {

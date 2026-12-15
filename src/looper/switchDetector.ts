@@ -43,13 +43,17 @@ export interface SwitchDetectorThresholds {
   minHp15Db: number;
   minRatio15To12: number;
   minHp15ToRmsDb: number;
+  /** Peak-to-RMS sharpness of >15 kHz energy within the block (mechanical switch clicks >3.6; vocal sibilants ~2.0–3.2). */
+  minCrest15: number;
+  /** Minimum jump (dB) of the >15 kHz peak above the preceding 30 ms >15 kHz background RMS (rejects sustained breath/sibilance). */
+  minJumpOverBgDb: number;
   refractoryMs: number;
 }
 
 export const SWITCH_THRESHOLDS: Record<SwitchSensitivity, SwitchDetectorThresholds> = {
-  sensitive: { minHp15Db: -69, minRatio15To12: 0.52, minHp15ToRmsDb: -31, refractoryMs: 140 },
-  balanced: { minHp15Db: -65, minRatio15To12: 0.55, minHp15ToRmsDb: -28, refractoryMs: 150 },
-  strict: { minHp15Db: -60, minRatio15To12: 0.59, minHp15ToRmsDb: -25, refractoryMs: 170 },
+  sensitive: { minHp15Db: -67, minRatio15To12: 0.6, minHp15ToRmsDb: -28, minCrest15: 3.3, minJumpOverBgDb: 22, refractoryMs: 150 },
+  balanced: { minHp15Db: -63, minRatio15To12: 0.64, minHp15ToRmsDb: -25, minCrest15: 3.6, minJumpOverBgDb: 26, refractoryMs: 160 },
+  strict: { minHp15Db: -59, minRatio15To12: 0.68, minHp15ToRmsDb: -22, minCrest15: 3.9, minJumpOverBgDb: 30, refractoryMs: 180 },
 };
 
 class BiquadHP {
@@ -122,9 +126,11 @@ export function createSwitchDetector(
   const hp15b = new BiquadHP(sr, fc15);
   const rmsAlpha = 1 - Math.exp(-1 / (sr * 0.015));
   const subBlock = Math.max(32, Math.round(sr * 0.002));
+  const bgAlpha = 1 - Math.exp(-subBlock / (sr * 0.03));
 
   let thresholds = SWITCH_THRESHOLDS[sensitivity];
   let rmsSq = 1e-10;
+  let bg15Sq = 1e-10;
   let lastFireFrame = -sr * 10;
 
   return {
@@ -137,6 +143,7 @@ export function createSwitchDetector(
       hp15a.reset();
       hp15b.reset();
       rmsSq = 1e-10;
+      bg15Sq = 1e-10;
       lastFireFrame = -sr * 10;
     },
     process(block: Float32Array, startFrame: number): SwitchFlipEvent | null {
@@ -147,14 +154,18 @@ export function createSwitchDetector(
 
       for (let off = 0; off < block.length; off += subBlock) {
         const end = Math.min(block.length, off + subBlock);
+        const count = Math.max(1, end - off);
+        const preBg = Math.sqrt(Math.max(bg15Sq, 1e-12));
         let p12 = 0;
         let p15 = 0;
+        let s15 = 0;
         let peakIdx = off;
         for (let i = off; i < end; i++) {
           const xi = block[i];
           rmsSq += rmsAlpha * (xi * xi - rmsSq);
           const y12 = hp12b.step(hp12a.step(xi));
           const y15 = hp15b.step(hp15a.step(xi));
+          s15 += y15 * y15;
           const a12 = Math.abs(y12);
           if (a12 > p12) p12 = a12;
           const a15 = Math.abs(y15);
@@ -163,16 +174,23 @@ export function createSwitchDetector(
             peakIdx = i;
           }
         }
+        const rms15 = Math.sqrt(s15 / count);
+        bg15Sq += bgAlpha * (s15 / count - bg15Sq);
+
         const rms = Math.sqrt(Math.max(rmsSq, 1e-12));
         const hp15Db = 20 * Math.log10(Math.max(p15, 1e-9));
         const ratio15To12 = p15 / Math.max(p12, 1e-9);
         const hp15ToRmsDb = 20 * Math.log10(Math.max(p15, 1e-9) / Math.max(rms, 1e-9));
+        const crest15 = p15 / Math.max(rms15, 1e-9);
+        const jumpOverBgDb = 20 * Math.log10(Math.max(p15, 1e-9) / Math.max(preBg, 1e-9));
         const eventFrame = startFrame + peakIdx;
 
         if (
           hp15Db > thresholds.minHp15Db &&
           ratio15To12 > thresholds.minRatio15To12 &&
           hp15ToRmsDb > thresholds.minHp15ToRmsDb &&
+          crest15 > thresholds.minCrest15 &&
+          jumpOverBgDb > thresholds.minJumpOverBgDb &&
           eventFrame - lastFireFrame >= refractoryFrames
         ) {
           lastFireFrame = eventFrame;

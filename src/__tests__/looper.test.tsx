@@ -13,6 +13,7 @@ import {
   detectLoopTransients,
   encodeWavStereo,
   estimatePocketShift,
+  fitLooperRoundTripMs,
   normalizeStereoMix,
   tightenLoopGroove,
   wrapLoopBuffer,
@@ -367,6 +368,59 @@ describe("looper DSP alignment & audio conditioning", () => {
       if (det.process(declicked.subarray(off, off + 512), off)) residualHits++;
     }
     expect(residualHits).toBe(0);
+
+    // 4. Sustained broadband vocal sibilance ("ssss" / breath noise) has low >15 kHz crest factor & sustained floor -> rejected!
+    const sibilant = new Float32Array(SR);
+    let seed = 42;
+    for (let i = 0; i < sibilant.length; i++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const white = (seed / 0xffffffff) * 2 - 1;
+      const env = Math.sin(Math.PI * Math.min(1, Math.max(0, (i - SR * 0.15) / (SR * 0.35))));
+      sibilant[i] = env * white * 0.04;
+    }
+    det.reset();
+    let sibilantHits = 0;
+    for (let off = 0; off < sibilant.length; off += 512) {
+      if (det.process(sibilant.subarray(off, off + 512), off)) sibilantHits++;
+    }
+    expect(sibilantHits).toBe(0);
+  });
+
+  it("wraps loop boundaries seamlessly with zero Beat 1 step jump and recovers true round-trip latency via direct PCM calibration", () => {
+    // Continuous 220 Hz tone spanning pre-roll + loop + post-tail must have zero seam pop between wrapped[len-1] and wrapped[0].
+    const pre = Math.round(SR * 0.08);
+    const loopLen = Math.round(SR * 2.0);
+    const post = Math.round(SR * 0.35);
+    const continuous = new Float32Array(pre + loopLen + post);
+    for (let i = 0; i < continuous.length; i++) {
+      continuous[i] = 0.28 * Math.sin(2 * Math.PI * 220 * (i / SR) + 0.7);
+    }
+    const wrapped = wrapLoopBuffer(continuous, SR, pre, loopLen, { tailMs: 320, seamMs: 12 });
+    const seamJump = Math.abs(wrapped[0] - wrapped[wrapped.length - 1]);
+    // Max sample-to-sample slope of 2*0.28*sin(2*pi*220/48000) is ~0.016; old conflicting crossfade jumped by >0.20!
+    expect(seamJump).toBeLessThan(0.025);
+
+    // Direct capture calibration: 10 clicks at 92 BPM with player hits delayed by 74 ms (+ small human jitter)
+    const spb = 60 / 92;
+    const clickFrames: number[] = [];
+    const totalLen = Math.round(SR * (10 * spb + 0.6));
+    const cap = new Float32Array(totalLen);
+    const trueLagMs = 74;
+    const jitters = [0, 0, -2, 3, -1, 2, 0, -3, 1, 2];
+    for (let i = 0; i < 10; i++) {
+      const cf = Math.round((0.15 + i * spb) * SR);
+      clickFrames.push(cf);
+      const hitFrame = cf + Math.round(((trueLagMs + jitters[i]) / 1000) * SR);
+      for (let k = 0; k < Math.round(SR * 0.08) && hitFrame + k < cap.length; k++) {
+        const env = Math.exp(-k / (SR * 0.018));
+        cap[hitFrame + k] += 0.45 * env * Math.sin(2 * Math.PI * 330 * (k / SR));
+      }
+    }
+    const fit = fitLooperRoundTripMs(cap, SR, clickFrames);
+    expect(fit).not.toBeNull();
+    expect(Math.abs(fit!.roundTripMs - trueLagMs)).toBeLessThanOrEqual(4);
+    expect(fit!.matchedCount).toBeGreaterThanOrEqual(7);
+    expect(fit!.scatterMs).toBeLessThanOrEqual(6);
   });
 
   it("arranges tracks into repeatable song blocks and resolves cycling playback positions accurately", () => {

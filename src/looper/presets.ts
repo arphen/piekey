@@ -1,3 +1,4 @@
+import { currentAudioSetup, sameAudioSetup, type AudioSetup } from "../audio/setup";
 import type { SwitchSensitivity } from "./switchDetector";
 
 export type LayerTone = "warm" | "clean" | "lead" | "bass" | "ambient" | "voice";
@@ -264,10 +265,47 @@ export function defaultLayerMix(index: number): { name: string; tone: LayerTone;
 }
 
 const OFFSET_KEY = "guitar-looper-offset-ms";
+const ROUNDTRIP_KEY = "guitar-looper-roundtrip-ms";
 const TIGHTEN_KEY = "guitar-looper-tighten";
 const SWITCH_ENABLED_KEY = "guitar-looper-switch-trigger";
 const SWITCH_SENS_KEY = "guitar-looper-switch-sensitivity";
 const INPUT_CHANNEL_KEY = "guitar-looper-input-channel";
+
+interface StoredLooperRoundTrip {
+  ms: number;
+  at: string;
+  setup?: AudioSetup;
+}
+
+/** Calibrated end-to-end LooperAudioEngine round-trip latency for the current input+output setup. */
+export function loadLooperRoundTripMs(): number | null {
+  try {
+    const raw = localStorage.getItem(ROUNDTRIP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredLooperRoundTrip | null;
+    if (!parsed || !Number.isFinite(parsed.ms) || parsed.ms < 0 || parsed.ms > 340) return null;
+    const active = currentAudioSetup();
+    // If setup isn't open yet (e.g. before mic starts), don't match another setup's stale measurement.
+    if (!sameAudioSetup(parsed.setup, active)) return null;
+    return Math.round(parsed.ms);
+  } catch {
+    return null;
+  }
+}
+
+export function saveLooperRoundTripMs(ms: number): void {
+  if (!Number.isFinite(ms) || ms < 0 || ms > 340) return;
+  try {
+    const record: StoredLooperRoundTrip = {
+      ms: Math.round(ms),
+      at: new Date().toISOString(),
+      setup: currentAudioSetup() ?? undefined,
+    };
+    localStorage.setItem(ROUNDTRIP_KEY, JSON.stringify(record));
+  } catch {
+    // preference only
+  }
+}
 
 /** Device-local round-trip trim added on top of automatic Web Audio + Piekey latency estimate. */
 export function loadLooperOffsetTrim(): number {
