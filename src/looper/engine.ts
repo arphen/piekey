@@ -1,12 +1,20 @@
 import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
 import { inputLag, nativeContext, heardTime } from "../audio/latency";
-import { roomIrBuffer, roomSend } from "../audio/room";
+import { roomSend } from "../audio/room";
 import { clickBuffer, OneShots } from "../audio/samples";
 import { playDrum } from "../audio/voices";
 import { categoryRoomScale, createBus, type ManagedBus } from "../audio/volume";
 import { resolveArrangementCycle, totalArrangementCycles, type ArrangementBlock } from "./arrangement";
 import { encodeWavStereo, normalizeStereoMix } from "./dsp";
+import {
+  guitarCabIrBuffer,
+  makeAmpDriveCurve,
+  makeTapeSatCurve,
+  reverbIrBuffer,
+  type DriveType,
+  type ReverbType,
+} from "./fxDsp";
 import {
   defaultLayerFx,
   delayDivisionBeats,
@@ -201,32 +209,43 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor("${WORKLET_NAME}", PiekeyLooperCapture);
+try { registerProcessor("${WORKLET_NAME}", PiekeyLooperCapture); } catch (_) {}
 `;
 
 const registeredWorklets = new WeakSet<AudioContext>();
-const driveCurveCache = new Map<number, Float32Array<ArrayBuffer>>();
+const extraReverbSends = new WeakMap<AudioContext, Map<ReverbType, GainNode>>();
 
-function makeDriveCurve(drivePct: number): Float32Array<ArrayBuffer> {
-  const key = Math.max(0, Math.min(100, Math.round(drivePct)));
-  const cached = driveCurveCache.get(key);
-  if (cached) return cached;
-  const n = 513;
-  const curve = new Float32Array(new ArrayBuffer(n * 4));
-  const amt = key / 100;
-  if (amt < 0.01) {
-    for (let i = 0; i < n; i++) curve[i] = (i * 2) / (n - 1) - 1;
-  } else {
-    const k = 1 + amt * 11;
-    const asym = amt * 0.12;
-    const norm = Math.tanh(k + asym);
-    for (let i = 0; i < n; i++) {
-      const x = (i * 2) / (n - 1) - 1;
-      curve[i] = (Math.tanh(k * x + asym) - Math.tanh(asym)) / Math.max(0.25, norm);
-    }
+/** Shared multi-mode stereo reverb send bus (Room delegates to app's shared roomSend; Plate/Spring/Hall lazily cached per AudioContext). */
+function looperReverbSend(ctx: AudioContext, type: ReverbType): GainNode | null {
+  if (type === "room") return roomSend(ctx);
+  let byType = extraReverbSends.get(ctx);
+  if (!byType) {
+    byType = new Map();
+    extraReverbSends.set(ctx, byType);
   }
-  driveCurveCache.set(key, curve);
-  return curve;
+  const existing = byType.get(type);
+  if (existing) return existing;
+  if (typeof ctx.createConvolver !== "function" || typeof ctx.createGain !== "function") return null;
+  try {
+    const input = ctx.createGain();
+    input.gain.value = 1;
+    const preDelay = typeof ctx.createDelay === "function" ? ctx.createDelay(0.1) : null;
+    if (preDelay) preDelay.delayTime.value = type === "hall" ? 0.028 : type === "plate" ? 0.022 : 0.005;
+    const conv = ctx.createConvolver();
+    conv.normalize = false;
+    conv.buffer = reverbIrBuffer(ctx, type);
+    if (preDelay) {
+      input.connect(preDelay);
+      preDelay.connect(conv);
+    } else {
+      input.connect(conv);
+    }
+    Tone.connect(conv, Tone.getDestination());
+    byType.set(type, input);
+    return input;
+  } catch {
+    return null;
+  }
 }
 
 interface CaptureChunk {
@@ -260,30 +279,47 @@ interface LayerChannel {
   // Lazy true-bypass FX stages (only allocated & wired when the user turns that FX knob > 0!)
   drivePre: GainNode | null;
   driveShaper: WaveShaperNode | null;
+  driveDcHpf: BiquadFilterNode | null;
+  driveCabConv: ConvolverNode | null;
   driveCab: BiquadFilterNode | null;
   drivePost: GainNode | null;
   driveActive: boolean;
-  lastDriveVal: number;
+  lastDriveKey: string;
+  airShelf: BiquadFilterNode | null;
+  deEssPeak: BiquadFilterNode | null;
+  vocalSculptActive: boolean;
   comp: DynamicsCompressorNode | null;
   compMakeup: GainNode | null;
   compActive: boolean;
   lofiHp: BiquadFilterNode | null;
   lofiLp: BiquadFilterNode | null;
   lofiActive: boolean;
+  chorusHp: BiquadFilterNode | null;
   chorusDelay: DelayNode | null;
+  chorusDelayR: DelayNode | null;
   chorusLfo: OscillatorNode | null;
+  chorusLfoR: OscillatorNode | null;
   chorusDepth: GainNode | null;
+  chorusDepthR: GainNode | null;
   chorusWet: GainNode | null;
+  chorusWetR: GainNode | null;
+  chorusMerge: ChannelMergerNode | null;
   chorusActive: boolean;
+  delayHp: BiquadFilterNode | null;
   delayNode: DelayNode | null;
+  delayNodeR: DelayNode | null;
   delayTone: BiquadFilterNode | null;
+  delaySat: WaveShaperNode | null;
   delayFb: GainNode | null;
   delayWet: GainNode | null;
+  delayMerge: ChannelMergerNode | null;
   delayActive: boolean;
+  delayPingPong: boolean;
   volumeGain: GainNode;
   arrangeGain: GainNode;
   panner: StereoPannerNode | null;
   roomTap: GainNode | null;
+  reverbTapType: ReverbType | null;
   volume: number;
   pan: number;
   tone: LayerTone;
@@ -990,30 +1026,47 @@ export class LooperAudioEngine {
       fxOut,
       drivePre: null,
       driveShaper: null,
+      driveDcHpf: null,
+      driveCabConv: null,
       driveCab: null,
       drivePost: null,
       driveActive: false,
-      lastDriveVal: -1,
+      lastDriveKey: "",
+      airShelf: null,
+      deEssPeak: null,
+      vocalSculptActive: false,
       comp: null,
       compMakeup: null,
       compActive: false,
       lofiHp: null,
       lofiLp: null,
       lofiActive: false,
+      chorusHp: null,
       chorusDelay: null,
+      chorusDelayR: null,
       chorusLfo: null,
+      chorusLfoR: null,
       chorusDepth: null,
+      chorusDepthR: null,
       chorusWet: null,
+      chorusWetR: null,
+      chorusMerge: null,
       chorusActive: false,
+      delayHp: null,
       delayNode: null,
+      delayNodeR: null,
       delayTone: null,
+      delaySat: null,
       delayFb: null,
       delayWet: null,
+      delayMerge: null,
       delayActive: false,
+      delayPingPong: false,
       volumeGain,
       arrangeGain,
       panner,
       roomTap: null,
+      reverbTapType: null,
       volume: config.volume,
       pan: config.pan,
       tone: config.tone,
@@ -1056,6 +1109,7 @@ export class LooperAudioEngine {
     if (!ch) return;
     this.stopLayerSource(ch);
     try { ch.chorusLfo?.stop(); } catch { /* ignore */ }
+    try { ch.chorusLfoR?.stop(); } catch { /* ignore */ }
     for (const node of [
       ch.xfade,
       ch.hpf,
@@ -1066,20 +1120,34 @@ export class LooperAudioEngine {
       ch.fxOut,
       ch.drivePre,
       ch.driveShaper,
+      ch.driveDcHpf,
+      ch.driveCabConv,
       ch.driveCab,
       ch.drivePost,
+      ch.airShelf,
+      ch.deEssPeak,
       ch.comp,
       ch.compMakeup,
       ch.lofiHp,
       ch.lofiLp,
+      ch.chorusHp,
       ch.chorusDelay,
+      ch.chorusDelayR,
       ch.chorusLfo,
+      ch.chorusLfoR,
       ch.chorusDepth,
+      ch.chorusDepthR,
       ch.chorusWet,
+      ch.chorusWetR,
+      ch.chorusMerge,
+      ch.delayHp,
       ch.delayNode,
+      ch.delayNodeR,
       ch.delayTone,
+      ch.delaySat,
       ch.delayFb,
       ch.delayWet,
+      ch.delayMerge,
       ch.volumeGain,
       ch.arrangeGain,
       ch.panner,
@@ -1164,30 +1232,40 @@ export class LooperAudioEngine {
 
     const sr = this.sampleRate;
     let hasTailFx = false;
-    let hasReverb = false;
+    const activeReverbTypes = new Set<ReverbType>();
     for (const ch of this.layers.values()) {
       const trackAudible = this.soloId ? ch.id === this.soloId : !ch.muted;
       if (!trackAudible) continue;
       if (ch.fx.delay > 1 || ch.fx.reverb > 1) hasTailFx = true;
-      if (ch.fx.reverb > 1) hasReverb = true;
+      if (ch.fx.reverb > 1) activeReverbTypes.add(ch.fx.reverbType ?? (ch.tone === "voice" ? "plate" : "room"));
     }
     // Only add a ring-out tail when a track actually has delay or reverb; dry loops export seamlessly with zero dead silence.
-    const tailSamples = hasTailFx ? Math.round(sr * 1.2) : 0;
+    const tailSamples = hasTailFx ? Math.round(sr * (activeReverbTypes.has("hall") ? 2.4 : 1.4)) : 0;
     const totalSamples = this.loopSamples * totalCycles + tailSamples;
     const loopDur = this.loopSamples / sr;
 
     try {
       const off = new OfflineAudioContext(2, totalSamples, sr);
       const master = off.createGain();
-      let offlineRoomSend: GainNode | null = null;
-      if (hasReverb && typeof off.createConvolver === "function") {
-        offlineRoomSend = off.createGain();
-        offlineRoomSend.gain.value = 1;
-        const conv = off.createConvolver();
-        conv.normalize = false;
-        conv.buffer = roomIrBuffer(off);
-        offlineRoomSend.connect(conv);
-        conv.connect(master);
+      const offlineRevSends = new Map<ReverbType, GainNode>();
+      if (typeof off.createConvolver === "function") {
+        for (const rType of activeReverbTypes) {
+          const send = off.createGain();
+          send.gain.value = 1;
+          const preDelay = typeof off.createDelay === "function" ? off.createDelay(0.1) : null;
+          if (preDelay) preDelay.delayTime.value = rType === "hall" ? 0.028 : rType === "plate" ? 0.022 : 0.005;
+          const conv = off.createConvolver();
+          conv.normalize = false;
+          conv.buffer = reverbIrBuffer(off, rType);
+          if (preDelay) {
+            send.connect(preDelay);
+            preDelay.connect(conv);
+          } else {
+            send.connect(conv);
+          }
+          conv.connect(master);
+          offlineRevSends.set(rType, send);
+        }
       }
       let audibleLayers = 0;
       for (const ch of this.layers.values()) {
@@ -1227,37 +1305,68 @@ export class LooperAudioEngine {
         midPeak.connect(highFilter);
         let cur: AudioNode = highFilter;
 
-        // Drive only if > 0
+        // Drive + Speaker Cab IR only if > 0
         if (ch.fx.drive > 1) {
           const driveAmt = ch.fx.drive / 100;
+          const dType: DriveType = ch.fx.driveType ?? "od";
           const drivePre = off.createGain();
-          drivePre.gain.value = 1 + driveAmt * 2.4;
+          drivePre.gain.value = dType === "fuzz" ? 3.2 + driveAmt * 10 : dType === "crunch" ? 2.2 + driveAmt * 6.5 : 1.4 + driveAmt * 3.6;
           const shaper = off.createWaveShaper();
-          shaper.curve = makeDriveCurve(ch.fx.drive);
-          shaper.oversample = "2x";
+          shaper.curve = makeAmpDriveCurve(dType, ch.fx.drive);
+          shaper.oversample = "4x";
+          const dcHpf = off.createBiquadFilter();
+          dcHpf.type = "highpass";
+          dcHpf.frequency.value = 28;
           const cab = off.createBiquadFilter();
           cab.type = "lowpass";
-          cab.frequency.value = 15000 - driveAmt * 9800;
+          cab.frequency.value = 11500 - driveAmt * 6500;
           const drivePost = off.createGain();
-          drivePost.gain.value = 1 / (1 + driveAmt * 0.55);
+          drivePost.gain.value = 1 / (1 + driveAmt * 0.52);
           cur.connect(drivePre);
           drivePre.connect(shaper);
-          shaper.connect(cab);
+          shaper.connect(dcHpf);
+          if (ch.tone !== "voice" && typeof off.createConvolver === "function") {
+            const cabConv = off.createConvolver();
+            cabConv.normalize = false;
+            cabConv.buffer = guitarCabIrBuffer(off, dType === "crunch" || dType === "fuzz" ? "stack" : "combo");
+            dcHpf.connect(cabConv);
+            cabConv.connect(cab);
+          } else {
+            dcHpf.connect(cab);
+          }
           cab.connect(drivePost);
           cur = drivePost;
+        }
+
+        // Vocal Air & De-Ess only if > 0
+        const airVal = ch.fx.air ?? 0;
+        const deEssVal = ch.fx.deEss ?? 0;
+        if (airVal > 1 || deEssVal > 1) {
+          const air = off.createBiquadFilter();
+          air.type = "highshelf";
+          air.frequency.value = 9800;
+          air.gain.value = (airVal / 100) * 8.5;
+          const deEss = off.createBiquadFilter();
+          deEss.type = "peaking";
+          deEss.frequency.value = 6850;
+          deEss.Q.value = 2.6;
+          deEss.gain.value = -(deEssVal / 100) * 9.0;
+          cur.connect(air);
+          air.connect(deEss);
+          cur = deEss;
         }
 
         // Comp only if > 0
         if (ch.fx.comp > 1) {
           const compAmt = ch.fx.comp / 100;
           const comp = off.createDynamicsCompressor();
-          comp.threshold.value = -4 - compAmt * 22;
-          comp.ratio.value = 1.2 + compAmt * 4.2;
-          comp.knee.value = 12;
-          comp.attack.value = 0.008;
-          comp.release.value = 0.14;
+          comp.threshold.value = -6 - compAmt * 24;
+          comp.ratio.value = 1.6 + compAmt * 5.0;
+          comp.knee.value = 16;
+          comp.attack.value = 0.01;
+          comp.release.value = 0.16;
           const compMakeup = off.createGain();
-          compMakeup.gain.value = 1 + compAmt * 0.35;
+          compMakeup.gain.value = 1 + compAmt * 0.45;
           cur.connect(comp);
           comp.connect(compMakeup);
           cur = compMakeup;
@@ -1268,12 +1377,12 @@ export class LooperAudioEngine {
           const lf = ch.fx.lofi / 100;
           const hp = off.createBiquadFilter();
           hp.type = "highpass";
-          hp.frequency.value = 120 + lf * 340;
+          hp.frequency.value = 140 + lf * 360;
           hp.Q.value = 0.9;
           const lp = off.createBiquadFilter();
           lp.type = "lowpass";
-          lp.frequency.value = 9500 - lf * 6700;
-          lp.Q.value = 1.1;
+          lp.frequency.value = 10500 - lf * 7700;
+          lp.Q.value = 1.05;
           cur.connect(hp);
           hp.connect(lp);
           cur = lp;
@@ -1282,43 +1391,91 @@ export class LooperAudioEngine {
         const fxSum = off.createGain();
         cur.connect(fxSum);
 
-        // Chorus only if > 0
-        if (ch.fx.chorus > 1) {
-          const chorusAmt = ch.fx.chorus / 100;
-          const cDelay = off.createDelay(0.1);
-          cDelay.delayTime.value = 0.017;
-          const lfo = off.createOscillator();
-          lfo.frequency.value = 0.55;
-          const depth = off.createGain();
-          depth.gain.value = 0.002 + chorusAmt * 0.0035;
-          lfo.connect(depth);
-          depth.connect(cDelay.delayTime);
-          lfo.start(0);
-          const cWet = off.createGain();
-          cWet.gain.value = chorusAmt * 0.52;
-          cur.connect(cDelay);
-          cDelay.connect(cWet);
-          cWet.connect(fxSum);
+        // True Stereo Chorus / Vocal Doubler only if > 0
+        const dblVal = ch.fx.doubler ?? 0;
+        const modAmt = Math.max(ch.fx.chorus, dblVal);
+        if (modAmt > 1) {
+          const isDoubler = dblVal >= ch.fx.chorus && dblVal > 1;
+          const amt = modAmt / 100;
+          const cHp = off.createBiquadFilter();
+          cHp.type = "highpass";
+          cHp.frequency.value = isDoubler ? 240 : 160;
+          const dL = off.createDelay(0.1);
+          dL.delayTime.value = isDoubler ? 0.012 : 0.013;
+          const dR = off.createDelay(0.1);
+          dR.delayTime.value = isDoubler ? 0.021 : 0.019;
+          const lfoL = off.createOscillator();
+          lfoL.frequency.value = isDoubler ? 0.42 : 0.55;
+          const lfoR = off.createOscillator();
+          lfoR.frequency.value = isDoubler ? 0.57 : 0.63;
+          const depL = off.createGain();
+          depL.gain.value = isDoubler ? 0.001 + amt * 0.0022 : 0.0016 + amt * 0.0038;
+          const depR = off.createGain();
+          depR.gain.value = -depL.gain.value;
+          lfoL.connect(depL);
+          depL.connect(dL.delayTime);
+          lfoR.connect(depR);
+          depR.connect(dR.delayTime);
+          lfoL.start(0);
+          lfoR.start(0);
+          const wetL = off.createGain();
+          wetL.gain.value = amt * (isDoubler ? 0.56 : 0.54);
+          const wetR = off.createGain();
+          wetR.gain.value = wetL.gain.value;
+          const merge = off.createChannelMerger(2);
+          cur.connect(cHp);
+          cHp.connect(dL);
+          cHp.connect(dR);
+          dL.connect(wetL);
+          dR.connect(wetR);
+          wetL.connect(merge, 0, 0);
+          wetR.connect(merge, 0, 1);
+          merge.connect(fxSum);
         }
 
-        // Tempo-synced delay only if > 0
+        // Tempo-synced Tape / Stereo Ping-Pong Delay only if > 0
         if (ch.fx.delay > 1) {
           const delayAmt = ch.fx.delay / 100;
-          const dNode = off.createDelay(2.0);
-          dNode.delayTime.value = Math.max(0.05, Math.min(1.8, (60 / this.bpm) * delayDivisionBeats(ch.fx.delayDiv)));
+          const dSec = Math.max(0.05, Math.min(1.8, (60 / this.bpm) * delayDivisionBeats(ch.fx.delayDiv)));
+          const dHp = off.createBiquadFilter();
+          dHp.type = "highpass";
+          dHp.frequency.value = 240;
           const dTone = off.createBiquadFilter();
           dTone.type = "lowpass";
-          dTone.frequency.value = 2600;
+          dTone.frequency.value = 2850;
+          const dSat = off.createWaveShaper();
+          dSat.curve = makeTapeSatCurve();
           const dFb = off.createGain();
-          dFb.gain.value = 0.18 + delayAmt * 0.36;
+          dFb.gain.value = 0.2 + delayAmt * 0.42;
           const dWet = off.createGain();
-          dWet.gain.value = delayAmt * 0.55;
-          cur.connect(dNode);
-          dNode.connect(dTone);
-          dTone.connect(dFb);
-          dFb.connect(dNode);
-          dTone.connect(dWet);
-          dWet.connect(fxSum);
+          dWet.gain.value = delayAmt * 0.62;
+          cur.connect(dHp);
+          dHp.connect(dTone);
+          if (ch.fx.pingPong) {
+            const dL = off.createDelay(2.0);
+            const dR = off.createDelay(2.0);
+            dL.delayTime.value = dSec;
+            dR.delayTime.value = dSec;
+            const ppMerge = off.createChannelMerger(2);
+            dTone.connect(dL);
+            dL.connect(dR);
+            dR.connect(dSat);
+            dSat.connect(dFb);
+            dFb.connect(dL);
+            dL.connect(ppMerge, 0, 0);
+            dR.connect(ppMerge, 0, 1);
+            ppMerge.connect(dWet);
+            dWet.connect(fxSum);
+          } else {
+            const dNode = off.createDelay(2.0);
+            dNode.delayTime.value = dSec;
+            dTone.connect(dNode);
+            dNode.connect(dSat);
+            dSat.connect(dFb);
+            dFb.connect(dTone);
+            dSat.connect(dWet);
+            dWet.connect(fxSum);
+          }
         }
 
         const vol = off.createGain();
@@ -1349,11 +1506,13 @@ export class LooperAudioEngine {
         vol.connect(gate);
         gate.connect(panner);
         panner.connect(master);
-        if (offlineRoomSend && ch.fx.reverb > 1) {
+        const rType: ReverbType = ch.fx.reverbType ?? (ch.tone === "voice" ? "plate" : "room");
+        const offSend = offlineRevSends.get(rType);
+        if (offSend && ch.fx.reverb > 1) {
           const revTap = off.createGain();
-          revTap.gain.value = (ch.fx.reverb / 100) * 0.9;
+          revTap.gain.value = (ch.fx.reverb / 100) * 0.94;
           panner.connect(revTap);
-          revTap.connect(offlineRoomSend);
+          revTap.connect(offSend);
         }
 
         src.start(0);
@@ -1420,6 +1579,7 @@ export class LooperAudioEngine {
   private rewireFxGraph(ch: LayerChannel): void {
     try { ch.fxIn.disconnect(); } catch { /* ignore */ }
     try { ch.drivePost?.disconnect(); } catch { /* ignore */ }
+    try { ch.deEssPeak?.disconnect(); } catch { /* ignore */ }
     try { ch.compMakeup?.disconnect(); } catch { /* ignore */ }
     try { ch.lofiLp?.disconnect(); } catch { /* ignore */ }
 
@@ -1428,6 +1588,10 @@ export class LooperAudioEngine {
     if (ch.driveActive && ch.drivePre && ch.drivePost) {
       serialOut.connect(ch.drivePre);
       serialOut = ch.drivePost;
+    }
+    if (ch.vocalSculptActive && ch.airShelf && ch.deEssPeak) {
+      serialOut.connect(ch.airShelf);
+      serialOut = ch.deEssPeak;
     }
     if (ch.compActive && ch.comp && ch.compMakeup) {
       serialOut.connect(ch.comp);
@@ -1441,13 +1605,13 @@ export class LooperAudioEngine {
     // Dry path into fxOut
     serialOut.connect(ch.fxOut);
 
-    // Parallel Chorus
-    if (ch.chorusActive && ch.chorusDelay) {
-      serialOut.connect(ch.chorusDelay);
+    // Parallel Stereo Chorus / Vocal Doubler
+    if (ch.chorusActive && ch.chorusHp) {
+      serialOut.connect(ch.chorusHp);
     }
-    // Parallel Delay
-    if (ch.delayActive && ch.delayNode) {
-      serialOut.connect(ch.delayNode);
+    // Parallel Tape / Stereo Ping-Pong Delay
+    if (ch.delayActive && ch.delayHp) {
+      serialOut.connect(ch.delayHp);
     }
   }
 
@@ -1458,17 +1622,30 @@ export class LooperAudioEngine {
     const fx = ch.fx;
     let topologyChanged = false;
 
-    // 1. Lazy Drive stage (true bypass at 0 -> zero WaveShaper oversampling CPU!)
+    // 1. Lazy Drive + Speaker Cab IR stage (true bypass at 0 -> zero oversampling CPU!)
     const wantDrive = fx.drive > 1 && typeof raw.createWaveShaper === "function";
+    const dType: DriveType = fx.driveType ?? "od";
     if (wantDrive && !ch.driveShaper) {
       ch.drivePre = raw.createGain();
       ch.driveShaper = raw.createWaveShaper();
-      ch.driveShaper.oversample = "2x";
+      ch.driveShaper.oversample = "4x";
+      ch.driveDcHpf = raw.createBiquadFilter();
+      ch.driveDcHpf.type = "highpass";
+      ch.driveDcHpf.frequency.value = 28;
       ch.driveCab = raw.createBiquadFilter();
       ch.driveCab.type = "lowpass";
       ch.drivePost = raw.createGain();
       ch.drivePre.connect(ch.driveShaper);
-      ch.driveShaper.connect(ch.driveCab);
+      ch.driveShaper.connect(ch.driveDcHpf);
+      if (typeof raw.createConvolver === "function") {
+        ch.driveCabConv = raw.createConvolver();
+        ch.driveCabConv.normalize = false;
+        ch.driveCabConv.buffer = guitarCabIrBuffer(raw, "combo");
+        ch.driveDcHpf.connect(ch.driveCabConv);
+        ch.driveCabConv.connect(ch.driveCab);
+      } else {
+        ch.driveDcHpf.connect(ch.driveCab);
+      }
       ch.driveCab.connect(ch.drivePost);
     }
     if (wantDrive !== ch.driveActive) {
@@ -1477,16 +1654,51 @@ export class LooperAudioEngine {
     }
     if (ch.driveActive && ch.drivePre && ch.driveShaper && ch.driveCab && ch.drivePost) {
       const driveAmt = Math.max(0, Math.min(1, fx.drive / 100));
-      ch.drivePre.gain.setTargetAtTime(1 + driveAmt * 2.4, now, 0.015);
-      if (ch.lastDriveVal !== fx.drive) {
-        ch.lastDriveVal = fx.drive;
-        ch.driveShaper.curve = makeDriveCurve(fx.drive);
+      const preVal =
+        dType === "fuzz"
+          ? 3.2 + driveAmt * 10
+          : dType === "crunch"
+            ? 2.2 + driveAmt * 6.5
+            : dType === "warm"
+              ? 1.15 + driveAmt * 2.4
+              : 1.5 + driveAmt * 3.8;
+      ch.drivePre.gain.setTargetAtTime(preVal, now, 0.015);
+      const driveKey = `${dType}:${Math.round(fx.drive)}:${ch.tone}`;
+      if (ch.lastDriveKey !== driveKey) {
+        ch.lastDriveKey = driveKey;
+        ch.driveShaper.curve = makeAmpDriveCurve(dType, fx.drive);
+        if (ch.driveCabConv && ch.tone !== "voice") {
+          ch.driveCabConv.buffer = guitarCabIrBuffer(raw, dType === "crunch" || dType === "fuzz" ? "stack" : "combo");
+        }
       }
-      ch.driveCab.frequency.setTargetAtTime(15000 - driveAmt * 9800, now, 0.02);
-      ch.drivePost.gain.setTargetAtTime(1 / (1 + driveAmt * 0.55), now, 0.015);
+      ch.driveCab.frequency.setTargetAtTime(11500 - driveAmt * 6500, now, 0.02);
+      ch.drivePost.gain.setTargetAtTime(1 / (1 + driveAmt * 0.52), now, 0.015);
     }
 
-    // 2. Lazy Compression stage (true bypass at 0)
+    // 1.5. Lazy Vocal Air & De-Ess stage (true bypass when both are 0)
+    const airVal = fx.air ?? 0;
+    const deEssVal = fx.deEss ?? 0;
+    const wantVocalSculpt = airVal > 1 || deEssVal > 1;
+    if (wantVocalSculpt && (!ch.airShelf || !ch.deEssPeak)) {
+      ch.airShelf = raw.createBiquadFilter();
+      ch.airShelf.type = "highshelf";
+      ch.airShelf.frequency.value = 9800;
+      ch.deEssPeak = raw.createBiquadFilter();
+      ch.deEssPeak.type = "peaking";
+      ch.deEssPeak.frequency.value = 6850;
+      ch.deEssPeak.Q.value = 2.6;
+      ch.airShelf.connect(ch.deEssPeak);
+    }
+    if (wantVocalSculpt !== ch.vocalSculptActive) {
+      ch.vocalSculptActive = wantVocalSculpt;
+      topologyChanged = true;
+    }
+    if (ch.vocalSculptActive && ch.airShelf && ch.deEssPeak) {
+      ch.airShelf.gain.setTargetAtTime((airVal / 100) * 8.5, now, 0.02);
+      ch.deEssPeak.gain.setTargetAtTime(-(deEssVal / 100) * 9.0, now, 0.02);
+    }
+
+    // 2. Lazy Compression stage (smooth optical leveling, true bypass at 0)
     const wantComp = fx.comp > 1 && typeof raw.createDynamicsCompressor === "function";
     if (wantComp && !ch.comp) {
       ch.comp = raw.createDynamicsCompressor();
@@ -1499,12 +1711,12 @@ export class LooperAudioEngine {
     }
     if (ch.compActive && ch.comp && ch.compMakeup) {
       const compAmt = Math.max(0, Math.min(1, fx.comp / 100));
-      ch.comp.threshold.setTargetAtTime(-4 - compAmt * 22, now, 0.02);
-      ch.comp.ratio.setTargetAtTime(1.2 + compAmt * 4.2, now, 0.02);
-      ch.comp.knee.setTargetAtTime(12, now, 0.02);
-      ch.comp.attack.setTargetAtTime(0.008, now, 0.02);
-      ch.comp.release.setTargetAtTime(0.14, now, 0.02);
-      ch.compMakeup.gain.setTargetAtTime(1 + compAmt * 0.35, now, 0.02);
+      ch.comp.threshold.setTargetAtTime(-6 - compAmt * 24, now, 0.02);
+      ch.comp.ratio.setTargetAtTime(1.6 + compAmt * 5.0, now, 0.02);
+      ch.comp.knee.setTargetAtTime(16, now, 0.02);
+      ch.comp.attack.setTargetAtTime(0.01, now, 0.02);
+      ch.comp.release.setTargetAtTime(0.16, now, 0.02);
+      ch.compMakeup.gain.setTargetAtTime(1 + compAmt * 0.45, now, 0.02);
     }
 
     // 2.5. Lazy Radio / Lo-Fi Bandpass stage (true bypass at 0)
@@ -1515,7 +1727,7 @@ export class LooperAudioEngine {
       ch.lofiHp.Q.value = 0.9;
       ch.lofiLp = raw.createBiquadFilter();
       ch.lofiLp.type = "lowpass";
-      ch.lofiLp.Q.value = 1.1;
+      ch.lofiLp.Q.value = 1.05;
       ch.lofiHp.connect(ch.lofiLp);
     }
     if (wantLofi !== ch.lofiActive) {
@@ -1524,57 +1736,139 @@ export class LooperAudioEngine {
     }
     if (ch.lofiActive && ch.lofiHp && ch.lofiLp) {
       const lf = Math.max(0, Math.min(1, fx.lofi / 100));
-      ch.lofiHp.frequency.setTargetAtTime(120 + lf * 340, now, 0.02);
-      ch.lofiLp.frequency.setTargetAtTime(9500 - lf * 6700, now, 0.02);
+      ch.lofiHp.frequency.setTargetAtTime(140 + lf * 360, now, 0.02);
+      ch.lofiLp.frequency.setTargetAtTime(10500 - lf * 7700, now, 0.02);
     }
 
-    // 3. Lazy Chorus stage (no oscillator or delay node until chorus > 0!)
-    const wantChorus = fx.chorus > 1 && typeof raw.createDelay === "function";
-    if (wantChorus && !ch.chorusDelay) {
+    // 3. Lazy True-Stereo Dual-Voice Chorus / Vocal Doubler
+    const dblVal = fx.doubler ?? 0;
+    const modAmt = Math.max(fx.chorus, dblVal);
+    const wantChorus = modAmt > 1 && typeof raw.createDelay === "function";
+    if (wantChorus && !ch.chorusHp) {
+      ch.chorusHp = raw.createBiquadFilter();
+      ch.chorusHp.type = "highpass";
+      ch.chorusHp.frequency.value = 180;
       ch.chorusDelay = raw.createDelay(0.1);
-      ch.chorusDelay.delayTime.value = 0.017;
+      ch.chorusDelay.delayTime.value = 0.013;
+      ch.chorusDelayR = raw.createDelay(0.1);
+      ch.chorusDelayR.delayTime.value = 0.02;
       ch.chorusWet = raw.createGain();
       ch.chorusWet.gain.value = 0;
+      ch.chorusWetR = raw.createGain();
+      ch.chorusWetR.gain.value = 0;
+
+      ch.chorusHp.connect(ch.chorusDelay);
+      ch.chorusHp.connect(ch.chorusDelayR);
       ch.chorusDelay.connect(ch.chorusWet);
-      ch.chorusWet.connect(ch.fxOut);
+      ch.chorusDelayR.connect(ch.chorusWetR);
+
+      if (typeof raw.createChannelMerger === "function") {
+        ch.chorusMerge = raw.createChannelMerger(2);
+        ch.chorusWet.connect(ch.chorusMerge, 0, 0);
+        ch.chorusWetR.connect(ch.chorusMerge, 0, 1);
+        ch.chorusMerge.connect(ch.fxOut);
+      } else {
+        ch.chorusWet.connect(ch.fxOut);
+        ch.chorusWetR.connect(ch.fxOut);
+      }
+
       if (typeof raw.createOscillator === "function") {
         ch.chorusLfo = raw.createOscillator();
         ch.chorusLfo.type = "sine";
-        ch.chorusLfo.frequency.value = 0.55;
+        ch.chorusLfo.frequency.value = 0.5;
         ch.chorusDepth = raw.createGain();
-        ch.chorusDepth.gain.value = 0.003;
+        ch.chorusDepth.gain.value = 0.0025;
         ch.chorusLfo.connect(ch.chorusDepth);
         ch.chorusDepth.connect(ch.chorusDelay.delayTime);
         ch.chorusLfo.start();
+
+        ch.chorusLfoR = raw.createOscillator();
+        ch.chorusLfoR.type = "sine";
+        ch.chorusLfoR.frequency.value = 0.61;
+        ch.chorusDepthR = raw.createGain();
+        ch.chorusDepthR.gain.value = -0.0025;
+        ch.chorusLfoR.connect(ch.chorusDepthR);
+        ch.chorusDepthR.connect(ch.chorusDelayR.delayTime);
+        ch.chorusLfoR.start();
       }
     }
     if (wantChorus !== ch.chorusActive) {
       ch.chorusActive = wantChorus;
       topologyChanged = true;
-      if (!wantChorus && ch.chorusWet) ch.chorusWet.gain.setTargetAtTime(0, now, 0.015);
+      if (!wantChorus) {
+        ch.chorusWet?.gain.setTargetAtTime(0, now, 0.015);
+        ch.chorusWetR?.gain.setTargetAtTime(0, now, 0.015);
+      }
     }
-    if (ch.chorusActive && ch.chorusWet) {
-      const chorusAmt = Math.max(0, Math.min(1, fx.chorus / 100));
-      ch.chorusWet.gain.setTargetAtTime(chorusAmt * 0.52, now, 0.02);
-      ch.chorusDepth?.gain.setTargetAtTime(0.002 + chorusAmt * 0.0035, now, 0.02);
+    if (ch.chorusActive && ch.chorusWet && ch.chorusWetR && ch.chorusHp) {
+      const isDoubler = dblVal >= fx.chorus && dblVal > 1;
+      const amt = Math.max(0, Math.min(1, modAmt / 100));
+      ch.chorusHp.frequency.setTargetAtTime(isDoubler ? 240 : 160, now, 0.02);
+      const wetG = amt * (isDoubler ? 0.56 : 0.54);
+      ch.chorusWet.gain.setTargetAtTime(wetG, now, 0.02);
+      ch.chorusWetR.gain.setTargetAtTime(wetG, now, 0.02);
+      const dAmt = isDoubler ? 0.001 + amt * 0.0022 : 0.0016 + amt * 0.0038;
+      ch.chorusDepth?.gain.setTargetAtTime(dAmt, now, 0.02);
+      ch.chorusDepthR?.gain.setTargetAtTime(-dAmt, now, 0.02);
     }
 
-    // 4. Lazy Tempo-Synced Tape Delay (no DelayNode until delay > 0!)
+    // 4. Lazy Tempo-Synced Tape / Stereo Ping-Pong Delay
     const wantDelay = fx.delay > 1 && typeof raw.createDelay === "function";
-    if (wantDelay && !ch.delayNode) {
-      ch.delayNode = raw.createDelay(2.0);
+    const wantPingPong = Boolean(fx.pingPong);
+    if (wantDelay && (!ch.delayHp || ch.delayPingPong !== wantPingPong)) {
+      // Tear down old delay nodes cleanly if switching Tape <-> Ping-Pong
+      for (const n of [ch.delayHp, ch.delayNode, ch.delayNodeR, ch.delayTone, ch.delaySat, ch.delayFb, ch.delayWet, ch.delayMerge]) {
+        try { n?.disconnect(); } catch { /* ignore */ }
+      }
+      ch.delayHp = raw.createBiquadFilter();
+      ch.delayHp.type = "highpass";
+      ch.delayHp.frequency.value = 240;
       ch.delayTone = raw.createBiquadFilter();
       ch.delayTone.type = "lowpass";
-      ch.delayTone.frequency.value = 2600;
+      ch.delayTone.frequency.value = 2850;
+      ch.delaySat = typeof raw.createWaveShaper === "function" ? raw.createWaveShaper() : null;
+      if (ch.delaySat) ch.delaySat.curve = makeTapeSatCurve();
       ch.delayFb = raw.createGain();
       ch.delayFb.gain.value = 0;
       ch.delayWet = raw.createGain();
       ch.delayWet.gain.value = 0;
-      ch.delayNode.connect(ch.delayTone);
-      ch.delayTone.connect(ch.delayFb);
-      ch.delayFb.connect(ch.delayNode);
-      ch.delayTone.connect(ch.delayWet);
-      ch.delayWet.connect(ch.fxOut);
+      ch.delayHp.connect(ch.delayTone);
+
+      if (wantPingPong && typeof raw.createChannelMerger === "function") {
+        ch.delayNode = raw.createDelay(2.0);
+        ch.delayNodeR = raw.createDelay(2.0);
+        ch.delayMerge = raw.createChannelMerger(2);
+        ch.delayTone.connect(ch.delayNode);
+        ch.delayNode.connect(ch.delayNodeR);
+        if (ch.delaySat) {
+          ch.delayNodeR.connect(ch.delaySat);
+          ch.delaySat.connect(ch.delayFb);
+        } else {
+          ch.delayNodeR.connect(ch.delayFb);
+        }
+        ch.delayFb.connect(ch.delayNode);
+        ch.delayNode.connect(ch.delayMerge, 0, 0);
+        ch.delayNodeR.connect(ch.delayMerge, 0, 1);
+        ch.delayMerge.connect(ch.delayWet);
+        ch.delayWet.connect(ch.fxOut);
+      } else {
+        ch.delayNode = raw.createDelay(2.0);
+        ch.delayNodeR = null;
+        ch.delayMerge = null;
+        ch.delayTone.connect(ch.delayNode);
+        if (ch.delaySat) {
+          ch.delayNode.connect(ch.delaySat);
+          ch.delaySat.connect(ch.delayFb);
+          ch.delaySat.connect(ch.delayWet);
+        } else {
+          ch.delayNode.connect(ch.delayFb);
+          ch.delayNode.connect(ch.delayWet);
+        }
+        ch.delayFb.connect(ch.delayTone);
+        ch.delayWet.connect(ch.fxOut);
+      }
+      ch.delayPingPong = wantPingPong;
+      topologyChanged = true;
     }
     if (wantDelay !== ch.delayActive) {
       ch.delayActive = wantDelay;
@@ -1588,28 +1882,32 @@ export class LooperAudioEngine {
       const delayAmt = Math.max(0, Math.min(1, fx.delay / 100));
       const delayS = Math.max(0.05, Math.min(1.8, (60 / this.bpm) * delayDivisionBeats(fx.delayDiv)));
       ch.delayNode.delayTime.setTargetAtTime(delayS, now, 0.03);
-      ch.delayFb.gain.setTargetAtTime(0.18 + delayAmt * 0.36, now, 0.02);
-      ch.delayWet.gain.setTargetAtTime(delayAmt * 0.55, now, 0.02);
+      ch.delayNodeR?.delayTime.setTargetAtTime(delayS, now, 0.03);
+      ch.delayFb.gain.setTargetAtTime(0.2 + delayAmt * 0.42, now, 0.02);
+      ch.delayWet.gain.setTargetAtTime(delayAmt * 0.62, now, 0.02);
     }
 
     if (topologyChanged) {
       this.rewireFxGraph(ch);
     }
 
-    // 5. Lazy Studio Room Reverb Send (only attach Convolver tap when reverb > 0!)
+    // 5. Lazy Multi-Mode Stereo Reverb Send (Room / Plate / Spring / Hall)
     const revAmt = Math.max(0, Math.min(1, fx.reverb / 100));
+    const wantRevType: ReverbType = fx.reverbType ?? (ch.tone === "voice" ? "plate" : "room");
     if (revAmt > 0.01) {
-      if (!ch.roomTap) {
-        const sendDest = roomSend(raw);
+      if (!ch.roomTap || ch.reverbTapType !== wantRevType) {
+        try { ch.roomTap?.disconnect(); } catch { /* ignore */ }
+        const sendDest = looperReverbSend(raw, wantRevType);
         if (sendDest) {
           const tail: AudioNode = ch.panner ?? ch.arrangeGain;
           ch.roomTap = raw.createGain();
           ch.roomTap.gain.value = 0;
           tail.connect(ch.roomTap);
           ch.roomTap.connect(sendDest);
+          ch.reverbTapType = wantRevType;
         }
       }
-      ch.roomTap?.gain.setTargetAtTime(revAmt * 0.9, now, 0.02);
+      ch.roomTap?.gain.setTargetAtTime(revAmt * 0.94, now, 0.02);
     } else if (ch.roomTap) {
       ch.roomTap.gain.setTargetAtTime(0, now, 0.02);
     }

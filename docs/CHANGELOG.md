@@ -6,6 +6,19 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Looper control-panel overhaul, fixed live monitor & upgraded Guitar/Vocal FX studio (2026-12-20)
+
+- **Studio-grade shared DSP (`src/looper/fxDsp.ts`)**:
+  - Added deterministic multi-mode stereo convolution reverb IRs (`Room`, `Plate`, `Spring`, `Hall`), short ~21 ms synthesized guitar speaker cabinet IRs (`1×12` open-back combo and `4×12` closed-back stack), 4×-oversampled multi-stage amp saturation curves (`Warm`, `OD`, `Crunch`, `Fuzz`) with post-shaper DC blocking, analog tube mic-preamp warmth, magnetic tape saturation, and a transparent soft-knee safety limiter (1:1 linear below 0.76).
+- **Fixed low-latency headphone monitor & dedicated Vocal Effects rig (`src/looper/pedalboard.ts`, `src/looper/vocalboard.ts`, `src/looper/useLooper.ts`)**:
+  - Fixed `LiveGuitarRig` race conditions and dropouts: wired the full AudioContext routing graph synchronously before async `setSinkId`/`resume`, added user-gesture wake recovery and runtime state reporting (`off`/`standby`/`suspended`/`active`), moved headphone monitor volume/gain/mix/pan to dedicated `MonitorSettings` (`guitar-looper-monitor-v1`, decoupled from printed track levels), switched all monitor & FX knob drags to click-free `AudioParam.setTargetAtTime` updates (zero AudioNode teardown), made channel routing mono-safe on 1-channel mics with Auto channel-follow on stereo interfaces, synced output device selection with `useOutputs`, and fixed built-in mic confirmation so user-enabled monitoring stays live after mic initialization.
+  - Added dedicated `VocalBoardState` (`guitar-looper-vocalboard-v1`, 6 studio presets, live + offline print): plosive cut, envelope noise gate, 4-band tone & de-esser (Warmth, Presence, Air, De-Ess), LA-2A style optical compressor, formant-preserving Pitch/Autotune carry-over to recorded vocal takes, stereo Haas/micro-pitch Doubler, tube preamp & radio filter, Slap/tempo Ping-Pong Echo, and pre-delayed Plate/Room/Spring/Hall reverb.
+  - Upgraded guitar stompboxes (4×-oversampled Drive + real speaker cab IR, fat lowpass Auto-Wah, mono-compatible 6-stage stereo Phaser, quadrature dual-voice stereo Chorus, optical Tremolo, saturated Tape / Ping-Pong Delay, multi-mode stereo Reverb).
+- **Upgraded per-track FX engine & hardware control-panel UI (`src/looper/engine.ts`, `src/looper/presets.ts`, `src/looper/LooperRoom.tsx`, `src/looper/looper.css`)**:
+  - Upgraded `LooperAudioEngine` per-track playback and `exportMixWavWithFx` with shared multi-mode stereo reverb sends, speaker cab IR on drive, Vocal Air/De-Ess, stereo Chorus/Doubler, and Tape/Ping-Pong Delay, plus guarded AudioWorklet re-registration against HMR/remount errors.
+  - Rebuilt `LooperRoom` as a compact, dark-anodized hardware control panel (scoped under `.looper-room` so `.ss button` and global `input`/`select` rules never strip button caps or box range sliders) with illuminated fader tracks, live IN/OUT VU meters, a 4-fader Monitor console, dedicated **Guitar Effects** (4×2 grid) and **Vocal Effects** (3×2 grid) racks, and split Guitar/Vocal FX inside each recorded track.
+- **Verified:** `make check` (including expanded `src/__tests__/looper.test.tsx`), `npm run build:quiet`, and live browser inspection at desktop and mobile viewports (0 console errors). **Runtime-unverified:** physical guitar/vocal microphone audio quality and real-interface headphone latency.
+
 ## Acoustic string detection via inharmonicity & per-guitar timbre calibration (2026-12-15)
 
 - **Mono-signal acoustic string detector (`src/listen/stringDetect.ts`)**:

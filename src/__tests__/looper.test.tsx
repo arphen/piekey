@@ -37,18 +37,41 @@ import {
   snapMidiToScale,
 } from "../looper/autotune";
 import {
+  guitarCabIrBuffer,
+  makeAmpDriveCurve,
+  makeSoftLimiterCurve,
+  makeVocalWarmthCurve,
+  reverbIrBuffer,
+} from "../looper/fxDsp";
+import {
   countActivePedals,
+  defaultMonitorSettings,
   defaultPedalboardState,
   hasPedalProcessing,
+  LiveGuitarRig,
   loadMonitorMode,
+  loadMonitorSettings,
   loadPedalboardState,
   loadPrintPedals,
+  mergeMonitorPatch,
   mergePedalboardPatch,
   PEDALBOARD_PRESETS,
+  pedalTopologyKey,
   saveMonitorMode,
+  saveMonitorSettings,
   savePedalboardState,
   savePrintPedals,
 } from "../looper/pedalboard";
+import {
+  countActiveVocalModules,
+  defaultVocalBoardState,
+  hasVocalProcessing,
+  loadVocalBoardState,
+  mergeVocalBoardPatch,
+  saveVocalBoardState,
+  VOCAL_BOARD_PRESETS,
+  vocalTopologyKey,
+} from "../looper/vocalboard";
 import {
   clampLoopBars,
   defaultLayerFx,
@@ -634,5 +657,404 @@ describe("looper DSP alignment & audio conditioning", () => {
     }
     const tunedNoise = applyVocalAutotune(noise, SR, { amount: 100, key: 0, scale: "major" });
     expect(tunedNoise).toBe(noise);
+  });
+
+  it("synthesizes deterministic multi-mode stereo reverb IRs, guitar cab IRs, and transparent limiter/saturation curves", () => {
+    const fakeCtx = {
+      sampleRate: SR,
+      createBuffer(channels: number, length: number) {
+        const data = Array.from({ length: channels }, () => new Float32Array(length));
+        return {
+          numberOfChannels: channels,
+          length,
+          sampleRate: SR,
+          duration: length / SR,
+          getChannelData: (ch: number) => data[ch],
+        };
+      },
+    } as unknown as BaseAudioContext;
+
+    const room = reverbIrBuffer(fakeCtx, "room");
+    const plate = reverbIrBuffer(fakeCtx, "plate");
+    const spring = reverbIrBuffer(fakeCtx, "spring");
+    const hall = reverbIrBuffer(fakeCtx, "hall");
+
+    expect(plate.numberOfChannels).toBe(2);
+    expect(spring.numberOfChannels).toBe(2);
+    expect(hall.numberOfChannels).toBe(2);
+    expect(hall.length).toBeGreaterThan(plate.length);
+    expect(plate.length).toBeGreaterThan(room.length);
+
+    // Stereo L & R channels must be decorrelated (not identical mono copies)
+    const pL = plate.getChannelData(0);
+    const pR = plate.getChannelData(1);
+    let diff = 0;
+    for (let i = 0; i < 4000; i++) diff += Math.abs(pL[i] - pR[i]);
+    expect(diff).toBeGreaterThan(0.1);
+
+    // Speaker cabinet IRs: normalized, finite, and distinct between 1x12 combo and 4x12 stack
+    const combo = guitarCabIrBuffer(fakeCtx, "combo").getChannelData(0);
+    const stack = guitarCabIrBuffer(fakeCtx, "stack").getChannelData(0);
+    let comboE = 0;
+    let stackE = 0;
+    let cabDiff = 0;
+    for (let i = 0; i < combo.length; i++) {
+      expect(Number.isFinite(combo[i])).toBe(true);
+      comboE += combo[i] * combo[i];
+      stackE += stack[i] * stack[i];
+      cabDiff += Math.abs(combo[i] - stack[i]);
+    }
+    expect(Math.sqrt(comboE)).toBeCloseTo(0.92, 1);
+    expect(Math.sqrt(stackE)).toBeCloseTo(0.92, 1);
+    expect(cabDiff).toBeGreaterThan(0.05);
+
+    // Transparent soft limiter is 1:1 linear inside [-0.75, 0.75] and soft-clips peaks <= 0.98
+    const lim = makeSoftLimiterCurve();
+    const mid = Math.floor(lim.length / 2);
+    const qtr = Math.floor(lim.length * 0.75); // x = +0.5
+    expect(lim[mid]).toBeCloseTo(0, 5);
+    expect(lim[qtr]).toBeCloseTo(0.5, 2);
+    expect(lim[lim.length - 1]).toBeLessThanOrEqual(0.98);
+    expect(lim[lim.length - 1]).toBeGreaterThan(0.9);
+
+    // Amp drive & vocal warmth curves remain bounded and monotonic at zero
+    for (const kind of ["warm", "od", "crunch", "fuzz"] as const) {
+      const c = makeAmpDriveCurve(kind, 65);
+      expect(c[c.length - 1]).toBeLessThanOrEqual(0.981);
+      expect(c[0]).toBeGreaterThanOrEqual(-0.981);
+    }
+    const vw = makeVocalWarmthCurve(50);
+    expect(vw[vw.length - 1]).toBeLessThanOrEqual(0.981);
+  });
+
+  it("persists MonitorSettings and VocalBoardState cleanly and keeps topology keys stable during knob drags", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+
+    // Migrates legacy monitor mode if monitor-v1 isn't saved yet
+    saveMonitorMode("rec");
+    expect(loadMonitorSettings().mode).toBe("rec");
+
+    const mon = mergeMonitorPatch(defaultMonitorSettings(), {
+      mode: "live",
+      level: 1.2,
+      inputGainDb: 6,
+      pan: -0.25,
+      fxMix: 75,
+      rigTarget: "vocal",
+    });
+    saveMonitorSettings(mon);
+    expect(loadMonitorSettings()).toEqual(mon);
+
+    // Vocal board defaults, presets, active module counting & persistence
+    const vb = defaultVocalBoardState();
+    expect(countActiveVocalModules(vb)).toBe(2); // Comp + Plate reverb by default
+    expect(hasVocalProcessing(vb)).toBe(true);
+    const popPreset = VOCAL_BOARD_PRESETS.find((p) => p.id === "vocal-pop")!;
+    expect(popPreset.state.pitch.amount).toBeGreaterThan(0);
+    saveVocalBoardState(popPreset.state);
+    expect(loadVocalBoardState().pitch.amount).toBe(popPreset.state.pitch.amount);
+
+    // Dragging knobs must NEVER alter topology keys (so AudioNodes stay alive with zero pops!)
+    const gBase = defaultPedalboardState();
+    const gDrag = mergePedalboardPatch(gBase, {
+      reverb: { mix: 78 },
+      eq: { bass: 5, mid: -3, treble: 4 },
+      level: 0.4,
+    });
+    expect(pedalTopologyKey(gDrag)).toBe(pedalTopologyKey(gBase));
+    // Structural change (reverb IR type) DOES update topology key
+    expect(pedalTopologyKey(mergePedalboardPatch(gBase, { reverb: { type: "hall" } }))).not.toBe(pedalTopologyKey(gBase));
+
+    const vBase = defaultVocalBoardState();
+    const vDrag = mergeVocalBoardPatch(vBase, {
+      tone: { warmth: 3, presence: 4, air: 6, deEss: 55 },
+      comp: { amount: 72 },
+      reverb: { mix: 45, preDelayMs: 40 },
+    });
+    expect(vocalTopologyKey(vDrag)).toBe(vocalTopologyKey(vBase));
+    expect(vocalTopologyKey(mergeVocalBoardPatch(vBase, { doubler: { on: true } }))).not.toBe(vocalTopologyKey(vBase));
+  });
+
+  it("updates LiveGuitarRig monitor adjustments smoothly without rebuilding audio nodes even if resume is pending, and keeps mono mics audible on Ch 2", () => {
+    let createdContexts = 0;
+    let createdConvolvers = 0;
+    const gainNodes: { value: number; targets: number[]; disconnected: boolean }[] = [];
+    const panNodes: { value: number; targets: number[] }[] = [];
+
+    const makeParam = (init = 0) => {
+      const rec = { value: init, targets: [] as number[] };
+      return {
+        get value() { return rec.value; },
+        set value(v: number) { rec.value = v; },
+        setTargetAtTime(v: number) { rec.value = v; rec.targets.push(v); },
+        setValueAtTime(v: number) { rec.value = v; },
+        _rec: rec,
+      };
+    };
+
+    class MockAudioContext {
+      state: AudioContextState = "suspended";
+      currentTime = 1.0;
+      sampleRate = SR;
+      baseLatency = 0.006;
+      outputLatency = 0.004;
+      destination = {};
+      onstatechange: (() => void) | null = null;
+      sinkId = "";
+      constructor() {
+        createdContexts++;
+      }
+      resume() {
+        // Deliberately return a pending promise (never resolves immediately) to verify synchronous wiring!
+        return new Promise<void>(() => undefined);
+      }
+      setSinkId(id: string) {
+        this.sinkId = id;
+        return Promise.resolve();
+      }
+      close() {
+        this.state = "closed";
+        return Promise.resolve();
+      }
+      createMediaStreamSource() {
+        return { connect: vi.fn(), disconnect: vi.fn() };
+      }
+      createChannelSplitter() {
+        return { connect: vi.fn(), disconnect: vi.fn() };
+      }
+      createChannelMerger() {
+        return { connect: vi.fn(), disconnect: vi.fn() };
+      }
+      createAnalyser() {
+        return { fftSize: 256, connect: vi.fn(), disconnect: vi.fn(), getFloatTimeDomainData: vi.fn() };
+      }
+      createGain() {
+        const g = makeParam(1);
+        const entry = {
+          get value() { return g._rec.value; },
+          targets: g._rec.targets,
+          disconnected: false,
+        };
+        gainNodes.push(entry);
+        return {
+          gain: g,
+          connect: vi.fn(),
+          disconnect: () => { entry.disconnected = true; },
+        };
+      }
+      createStereoPanner() {
+        const p = makeParam(0);
+        panNodes.push(p._rec);
+        return { pan: p, connect: vi.fn(), disconnect: vi.fn() };
+      }
+      createBiquadFilter() {
+        return {
+          type: "lowpass",
+          frequency: makeParam(1000),
+          Q: makeParam(1),
+          gain: makeParam(0),
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+        };
+      }
+      createDynamicsCompressor() {
+        return {
+          threshold: makeParam(-12),
+          ratio: makeParam(4),
+          knee: makeParam(12),
+          attack: makeParam(0.01),
+          release: makeParam(0.15),
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+        };
+      }
+      createWaveShaper() {
+        return { curve: null, oversample: "none", connect: vi.fn(), disconnect: vi.fn() };
+      }
+      createDelay() {
+        return { delayTime: makeParam(0.01), connect: vi.fn(), disconnect: vi.fn() };
+      }
+      createOscillator() {
+        return { type: "sine", frequency: makeParam(1), connect: vi.fn(), start: vi.fn(), stop: vi.fn(), disconnect: vi.fn() };
+      }
+      createConvolver() {
+        createdConvolvers++;
+        return { normalize: false, buffer: null, connect: vi.fn(), disconnect: vi.fn() };
+      }
+      createBuffer(channels: number, length: number) {
+        const ch = Array.from({ length: channels }, () => new Float32Array(length));
+        return { numberOfChannels: channels, length, sampleRate: SR, duration: length / SR, getChannelData: (i: number) => ch[i] };
+      }
+    }
+
+    vi.stubGlobal("AudioContext", MockAudioContext);
+    const monoStream = {
+      getAudioTracks: () => [{ getSettings: () => ({ channelCount: 1 }) }],
+    } as unknown as MediaStream;
+
+    const rig = new LiveGuitarRig();
+    const gState = defaultPedalboardState();
+    const vState = defaultVocalBoardState();
+    const mon = mergeMonitorPatch(defaultMonitorSettings(), { mode: "live", level: 0.85, inputGainDb: 0, pan: 0, fxMix: 100 });
+
+    // Initial configure on suspended context wires graph synchronously without blocking on resume()!
+    rig.configure({
+      stream: monoStream,
+      active: true,
+      muted: false,
+      state: gState,
+      vocalState: vState,
+      monitor: mergeMonitorPatch(mon, { rigTarget: "guitar" }),
+      bpm: 100,
+      channelMode: "ch2", // mono mic with ch2 selected must STILL route ch0 = 1!
+      outputId: "",
+    });
+    expect(createdContexts).toBe(1);
+    expect(createdConvolvers).toBe(1);
+    expect(rig.getMeters().state).toBe("suspended");
+    expect(rig.getMeters().activeRig).toBe("guitar");
+    // ch0Gain is the first gain node created -> must be 1 on mono stream even when channelMode === "ch2"
+    expect(gainNodes[0].value).toBe(1);
+    expect(gainNodes[1].value).toBe(0);
+
+    // Adjust monitor level, input gain, FX mix, pan, and guitar reverb mix -> ZERO new context or convolver rebuild!
+    const convolversBefore = createdConvolvers;
+    rig.configure({
+      stream: monoStream,
+      active: true,
+      muted: false,
+      state: mergePedalboardPatch(gState, { reverb: { mix: 64 }, eq: { bass: 3 } }),
+      vocalState: vState,
+      monitor: mergeMonitorPatch(mon, { rigTarget: "guitar", level: 1.35, inputGainDb: 6, pan: -0.4, fxMix: 60 }),
+      bpm: 100,
+      channelMode: "ch2",
+      outputId: "",
+    });
+    expect(createdContexts).toBe(1);
+    expect(createdConvolvers).toBe(convolversBefore);
+    expect(panNodes[0].value).toBeCloseTo(-0.4, 3);
+
+    // Switching live chain to Vocal FX builds vocal graph cleanly and updates activeRig
+    rig.configure({
+      stream: monoStream,
+      active: true,
+      muted: false,
+      state: gState,
+      vocalState: vState,
+      monitor: mergeMonitorPatch(mon, { rigTarget: "vocal" }),
+      bpm: 100,
+      channelMode: "ch1",
+      outputId: "",
+    });
+    expect(rig.getMeters().activeRig).toBe("vocal");
+    expect(createdConvolvers).toBe(convolversBefore + 1);
+
+    // Dragging vocal knobs does NOT rebuild convolver!
+    const vocalConvCount = createdConvolvers;
+    rig.configure({
+      stream: monoStream,
+      active: true,
+      muted: false,
+      state: gState,
+      vocalState: mergeVocalBoardPatch(vState, { tone: { air: 6, deEss: 50 }, reverb: { mix: 55, preDelayMs: 42 } }),
+      monitor: mergeMonitorPatch(mon, { rigTarget: "vocal" }),
+      bpm: 100,
+      channelMode: "ch1",
+      outputId: "",
+    });
+    expect(createdConvolvers).toBe(vocalConvCount);
+
+    rig.dispose();
+    expect(rig.getMeters().state).toBe("off");
+  });
+
+  it("opens Monitor & FX studio with separate Guitar Effects and Vocal Effects sections and keeps user-enabled monitor live on built-in mic", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+
+    const baseInput: InputApi = {
+      status: "idle",
+      error: null,
+      devices: [],
+      deviceId: null,
+      paused: false,
+      setDeviceId: vi.fn(),
+      start: vi.fn(async () => undefined),
+      stop: vi.fn(),
+      autoStart: vi.fn(),
+      level: { current: 0 },
+      subscribe: () => () => undefined,
+      stream: () => null,
+    };
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root: Root = createRoot(host);
+
+    await act(async () => {
+      root.render(<LooperRoom input={baseInput} onClose={vi.fn()} initialBpm={92} />);
+    });
+
+    // Open unified Monitor & FX Studio panel
+    const fxToggleBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Monitor & FX"));
+    expect(fxToggleBtn).toBeDefined();
+    await act(async () => { fxToggleBtn!.click(); });
+
+    expect(host.querySelector(".lp-studio-fx")).not.toBeNull();
+    expect(host.querySelector('section[aria-label="Guitar Effects"]')).not.toBeNull();
+    expect(host.querySelector('section[aria-label="Vocal Effects"]')).not.toBeNull();
+    expect(host.querySelector('input[aria-label="Live monitor volume"]')).not.toBeNull();
+    expect(host.querySelector('input[aria-label="Monitor input gain"]')).not.toBeNull();
+    expect(host.querySelector('input[aria-label="Monitor FX dry wet mix"]')).not.toBeNull();
+    expect(host.querySelector('input[aria-label="Monitor stereo pan"]')).not.toBeNull();
+
+    // User clicks Monitor Live while input is still idle (unknown device) -> then built-in mic finishes opening.
+    // Regression test: monitor MUST stay "live" instead of snapping back to "off"!
+    const liveMonBtn = [...host.querySelectorAll<HTMLButtonElement>(".lp-mon-console button")].find((b) => b.textContent?.trim() === "Live");
+    expect(liveMonBtn).toBeDefined();
+    await act(async () => { liveMonBtn!.click(); });
+
+    await act(async () => {
+      root.render(
+        <LooperRoom
+          input={{
+            ...baseInput,
+            status: "listening",
+            devices: [{ id: "mac-mic", label: "MacBook Pro Microphone" }],
+            deviceId: "mac-mic",
+          }}
+          onClose={vi.fn()}
+          initialBpm={92}
+        />,
+      );
+    });
+
+    const liveAfterOpen = [...host.querySelectorAll('.lp-mon-console button')].find((b) => b.textContent?.trim() === "Live");
+    expect(liveAfterOpen?.getAttribute("aria-pressed")).toBe("true");
+
+    // Verify section filter pills & vocal preset switching
+    const vocalOnlyBtn = [...host.querySelectorAll<HTMLButtonElement>(".lp-fx-section-bar button")].find((b) => b.textContent?.includes("Vocal Effects"));
+    expect(vocalOnlyBtn).toBeDefined();
+    await act(async () => { vocalOnlyBtn!.click(); });
+    expect(host.querySelector('section[aria-label="Guitar Effects"]')).toBeNull();
+    expect(host.querySelector('section[aria-label="Vocal Effects"]')).not.toBeNull();
+
+    const etherealBtn = [...host.querySelectorAll<HTMLButtonElement>('section[aria-label="Vocal Effects"] button')].find((b) => b.textContent?.trim() === "Ethereal Hall");
+    expect(etherealBtn).toBeDefined();
+    await act(async () => { etherealBtn!.click(); });
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Vocal reverb mix"]')?.value).toBe("58");
+
+    await act(async () => { root.unmount(); });
+    host.remove();
   });
 });
