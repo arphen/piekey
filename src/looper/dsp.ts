@@ -153,6 +153,64 @@ export function cleanGuitarTake(input: Float32Array, sampleRate: number, opts: C
 }
 
 /**
+ * Unity-gain, studio-transparent take cleaner matching LiveGuitarRig's exact pre-FX level:
+ * - Removes DC offset and sub-55 Hz rumble only.
+ * - Applies the exact live monitor `inputGainDb` trim so offline Guitar/Vocal FX printing
+ *   hits amp drive, compressor and limiter at the EXACT same level heard in live headphones.
+ * - Zero auto-boost: never inflates quiet playing by +11 dB into unwanted distortion.
+ * - Safety-only linear attenuation if peaks exceed -0.7 dBFS (0.92).
+ */
+export function cleanRawLoopTake(
+  input: Float32Array,
+  sampleRate: number,
+  inputGainDb = 0,
+): Float32Array {
+  const out = new Float32Array(input);
+  if (out.length === 0) return out;
+
+  dcBlock(out);
+  biquad(out, "highpass", 55, 0.707, sampleRate);
+
+  const clampedDb = Math.max(-18, Math.min(24, Number.isFinite(inputGainDb) ? inputGainDb : 0));
+  const inputGain = Math.pow(10, clampedDb / 20);
+  if (Math.abs(inputGain - 1) > 0.002) {
+    for (let i = 0; i < out.length; i++) out[i] *= inputGain;
+  }
+
+  let maxPeak = 0;
+  for (let i = 0; i < out.length; i++) {
+    const a = Math.abs(out[i]);
+    if (a > maxPeak) maxPeak = a;
+  }
+  // Safety attenuation only — never auto-boost into amp/bus saturation.
+  if (maxPeak > 0.92) {
+    const trim = 0.92 / maxPeak;
+    for (let i = 0; i < out.length; i++) out[i] *= trim;
+  }
+  return out;
+}
+
+/** Pure linear dry/wet blend matching LiveGuitarRig's monitor `fxMix` (0..100%) + safety peak trim. */
+export function blendDryWet(dry: Float32Array, wet: Float32Array, wetPercent: number, ceiling = 0.92): Float32Array {
+  const len = Math.min(dry.length, wet.length);
+  const w = Math.max(0, Math.min(1, wetPercent / 100));
+  const d = 1 - w;
+  const out = new Float32Array(len);
+  let peak = 0;
+  for (let i = 0; i < len; i++) {
+    const s = dry[i] * d + wet[i] * w;
+    out[i] = s;
+    const a = Math.abs(s);
+    if (a > peak) peak = a;
+  }
+  if (peak > ceiling && peak > 1e-6) {
+    const trim = ceiling / peak;
+    for (let i = 0; i < len; i++) out[i] *= trim;
+  }
+  return out;
+}
+
+/**
  * Transparent, studio-clean take conditioner for live loop playback:
  * - Removes DC offset and sub-55 Hz rumble only
  * - Preserves 100% of natural guitar/voice dynamics & sustain tails (no noise-gate pumping, no tanh clipping)
@@ -501,7 +559,7 @@ export function alignFreeLoop(
   captured: Float32Array,
   sampleRate: number,
   stopSample: number,
-  opts: { beatsPerBar?: number; preferredBpm?: number } = {},
+  opts: { beatsPerBar?: number; preferredBpm?: number; unityGain?: boolean; inputGainDb?: number } = {},
 ): FreeLoopAlignment {
   const beatsPerBar = opts.beatsPerBar ?? 4;
   const clampedStop = Math.max(Math.round(sampleRate * 0.4), Math.min(captured.length, Math.round(stopSample)));
@@ -573,7 +631,9 @@ export function alignFreeLoop(
     tailMs: snappedToRepeat ? 24 : 260,
     seamMs: 12,
   });
-  const cleaned = conditionLoopTake(wrapped, sampleRate);
+  const cleaned = opts.unityGain
+    ? cleanRawLoopTake(wrapped, sampleRate, opts.inputGainDb ?? 0)
+    : conditionLoopTake(wrapped, sampleRate);
   const loopTransients = detectLoopTransients(cleaned, sampleRate);
   const { bpm, bars } = estimateLoopBpm(loopSamples / sampleRate, beatsPerBar, loopTransients, opts.preferredBpm);
 

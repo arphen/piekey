@@ -153,14 +153,14 @@ export const PEDALBOARD_PRESETS: readonly PedalboardPreset[] = [
   {
     id: "clean-studio",
     label: "Clean Studio",
-    description: "Sparkly studio clean with gentle sustain, 1×12 warmth & silky studio plate",
+    description: "Pure sparkly studio clean with gentle sustain & silky studio plate",
     state: {
       ...defaultPedalboardState(),
       enabled: true,
-      comp: { on: true, amount: 30 },
-      drive: { on: true, type: "warm", gain: 22, tone: 68, cab: "combo" },
-      reverb: { on: true, mix: 26, type: "plate" },
-      eq: { bass: 1, mid: 0, treble: 1.5 },
+      comp: { on: true, amount: 42 },
+      drive: { on: false, type: "warm", gain: 22, tone: 68, cab: "combo" },
+      reverb: { on: true, mix: 36, type: "plate" },
+      eq: { bass: 1, mid: 0, treble: 2 },
     },
   },
   {
@@ -218,15 +218,15 @@ export const PEDALBOARD_PRESETS: readonly PedalboardPreset[] = [
   {
     id: "psych-phaser",
     label: "Phaser Swirl",
-    description: "Warm tube drive into a 6-stage stereo phaser & dotted-eighth ping-pong echo",
+    description: "Deep 4-stage resonant stereo phaser & dotted-eighth ping-pong echo",
     state: {
       ...defaultPedalboardState(),
       enabled: true,
-      drive: { on: true, type: "od", gain: 38, tone: 56, cab: "combo" },
-      phaser: { on: true, rate: 30, depth: 76 },
-      delay: { on: true, mix: 38, feedback: 46, div: "1/8.", mode: "pingpong" },
-      reverb: { on: true, mix: 38, type: "plate" },
-      eq: { bass: 0.5, mid: 1, treble: 1 },
+      drive: { on: false, type: "od", gain: 32, tone: 56, cab: "combo" },
+      phaser: { on: true, rate: 34, depth: 78 },
+      delay: { on: true, mix: 42, feedback: 48, div: "1/8.", mode: "pingpong" },
+      reverb: { on: true, mix: 42, type: "plate" },
+      eq: { bass: 0.5, mid: 1, treble: 1.5 },
     },
   },
   {
@@ -488,6 +488,7 @@ function buildPedalboardGraph(
   let eqHi: BiquadFilterNode | null = null;
   let phaserLfo: OscillatorNode | null = null;
   let phaserMods: { gain: GainNode; baseFreq: number }[] = [];
+  let phaserFb: GainNode | null = null;
   let phaserWetL: GainNode | null = null;
   let phaserWetR: GainNode | null = null;
   let tremLfo: OscillatorNode | null = null;
@@ -504,27 +505,28 @@ function buildPedalboardGraph(
   let delayFb: GainNode | null = null;
   let delayWet: GainNode | null = null;
   let revWet: GainNode | null = null;
+  let dryBusGain: GainNode | null = null;
 
   if (initialState.enabled) {
-    // 1. Optical / Sustainer Compressor
+    // 1. Optical / Sustainer Compressor (calibrated for real DI guitar levels)
     if (initialState.comp.on && typeof ctx.createDynamicsCompressor === "function") {
       compNode = track(ctx.createDynamicsCompressor());
-      compNode.knee.value = 14;
-      compNode.attack.value = 0.008;
-      compNode.release.value = 0.15;
+      compNode.knee.value = 18;
+      compNode.attack.value = 0.006;
+      compNode.release.value = 0.14;
       compMakeup = track(ctx.createGain());
       cur.connect(compNode);
       compNode.connect(compMakeup);
       cur = compMakeup;
     }
 
-    // 2. Fat Auto-Wah (resonant lowpass + body blend — retains low-end punch unlike thin bandpass!)
+    // 2. Quacky Mu-Tron Envelope Auto-Wah (resonant bandpass formant + punchy dry body!)
     if (initialState.wah.on) {
       wahDry = track(ctx.createGain());
       wahWet = track(ctx.createGain());
       wahFilter = track(ctx.createBiquadFilter());
-      wahFilter.type = "lowpass";
-      wahFilter.frequency.value = 380;
+      wahFilter.type = "bandpass";
+      wahFilter.frequency.value = 420;
       const sum = track(ctx.createGain());
       cur.connect(wahDry);
       wahDry.connect(sum);
@@ -534,21 +536,21 @@ function buildPedalboardGraph(
       cur = sum;
     }
 
-    // 3. Multi-Stage Tube Drive / Crunch / Fuzz + Real Speaker Cabinet IR
+    // 3. Unity-Gain Tube Drive / Crunch / Fuzz + Real Speaker Cabinet IR
     if (initialState.drive.on && typeof ctx.createWaveShaper === "function") {
       const preMid = track(ctx.createBiquadFilter());
       preMid.type = "peaking";
       preMid.frequency.value =
-        initialState.drive.type === "fuzz" ? 500 : initialState.drive.type === "warm" ? 950 : 740;
-      preMid.Q.value = 0.88;
+        initialState.drive.type === "fuzz" ? 500 : initialState.drive.type === "warm" ? 950 : 760;
+      preMid.Q.value = 0.9;
       preMid.gain.value =
         initialState.drive.type === "od"
-          ? 4.6
+          ? 2.8
           : initialState.drive.type === "crunch"
-            ? 3.2
+            ? 2.2
             : initialState.drive.type === "fuzz"
-              ? 1.8
-              : 1.4;
+              ? 1.2
+              : 0.8;
 
       drivePre = track(ctx.createGain());
       driveShaper = track(ctx.createWaveShaper());
@@ -616,20 +618,25 @@ function buildPedalboardGraph(
       cur = tremGain;
     }
 
-    // 6. Stereo FX Stage (6-Stage Stereo Phaser + True Stereo Chorus + Tape/Ping-Pong Delay + Stereo Reverb)
+    // 6. Stereo FX Stage (4-Stage Resonant Phaser + Lush Stereo Chorus + Tape/Ping-Pong Delay + Stereo Reverb)
     const stereoMerger = typeof ctx.createChannelMerger === "function" ? track(ctx.createChannelMerger(2)) : null;
     const sumL = track(ctx.createGain());
     const sumR = track(ctx.createGain());
     const fxOut = track(ctx.createGain());
+    dryBusGain = track(ctx.createGain());
+    dryBusGain.gain.value = 1;
 
-    // 6a. 6-Stage Stereo Allpass Phaser (L/R opposite phase wet gives dramatic swirling width!)
+    // 6a. Unison 4-Stage Resonant Allpass Phaser (classic MXR Phase 90 / Small Stone deep jet notches!)
     if (initialState.phaser.on && typeof ctx.createOscillator === "function") {
-      const freqs = [280, 520, 960, 1650, 2600, 3900];
-      const stages = freqs.map((freq) => {
+      const phaserIn = track(ctx.createGain());
+      cur.connect(phaserIn);
+
+      const baseFreq = 920;
+      const stages = [0, 1, 2, 3].map(() => {
         const ap = track(ctx.createBiquadFilter());
         ap.type = "allpass";
-        ap.frequency.value = freq;
-        ap.Q.value = 2.4;
+        ap.frequency.value = baseFreq;
+        ap.Q.value = 0.95;
         return ap;
       });
       phaserLfo = track(ctx.createOscillator());
@@ -637,24 +644,34 @@ function buildPedalboardGraph(
       oscs.push(phaserLfo);
       phaserMods = [];
       for (let i = 0; i < stages.length; i++) {
-        if (i === 0) cur.connect(stages[0]);
+        if (i === 0) phaserIn.connect(stages[0]);
         else stages[i - 1].connect(stages[i]);
         const mod = track(ctx.createGain());
         phaserLfo.connect(mod);
         mod.connect(stages[i].frequency);
-        phaserMods.push({ gain: mod, baseFreq: freqs[i] });
+        phaserMods.push({ gain: mod, baseFreq });
       }
       phaserLfo.start(startAt);
 
+      // Regenerative feedback via 1.5 ms DelayNode creates deep, unmistakable sweeping comb notches!
+      if (typeof ctx.createDelay === "function") {
+        const fbDelay = track(ctx.createDelay(0.02));
+        fbDelay.delayTime.value = 0.0015;
+        phaserFb = track(ctx.createGain());
+        stages[stages.length - 1].connect(fbDelay);
+        fbDelay.connect(phaserFb);
+        phaserFb.connect(phaserIn);
+      }
+
       const dryG = track(ctx.createGain());
-      dryG.gain.value = 0.68;
+      dryG.gain.value = 0.56;
       phaserWetL = track(ctx.createGain());
       phaserWetR = track(ctx.createGain());
       const phaserOffsetR = typeof ctx.createDelay === "function" ? track(ctx.createDelay(0.05)) : null;
-      if (phaserOffsetR) phaserOffsetR.delayTime.value = 0.0045;
+      if (phaserOffsetR) phaserOffsetR.delayTime.value = 0.0038;
+
       cur.connect(dryG);
-      dryG.connect(sumL);
-      dryG.connect(sumR);
+      dryG.connect(dryBusGain);
       stages[stages.length - 1].connect(phaserWetL);
       phaserWetL.connect(sumL);
       if (phaserOffsetR) {
@@ -664,20 +681,23 @@ function buildPedalboardGraph(
         stages[stages.length - 1].connect(phaserWetR);
       }
       phaserWetR.connect(sumR);
+      dryBusGain.connect(sumL);
+      dryBusGain.connect(sumR);
     } else {
-      cur.connect(sumL);
-      cur.connect(sumR);
+      cur.connect(dryBusGain);
+      dryBusGain.connect(sumL);
+      dryBusGain.connect(sumR);
     }
 
-    // 6b. True Stereo Quadrature Dual-Voice Chorus (160 Hz wet HPF keeps low strings punchy!)
+    // 6b. Lush Stereo Dual-Voice Chorus (wide CE-2 / JC-120 shimmer)
     if (initialState.chorus.on && typeof ctx.createDelay === "function") {
       const cHp = track(ctx.createBiquadFilter());
       cHp.type = "highpass";
-      cHp.frequency.value = 160;
+      cHp.frequency.value = 120;
       const dL = track(ctx.createDelay(0.1));
-      dL.delayTime.value = 0.012;
+      dL.delayTime.value = 0.015;
       const dR = track(ctx.createDelay(0.1));
-      dR.delayTime.value = 0.019;
+      dR.delayTime.value = 0.023;
 
       if (typeof ctx.createOscillator === "function") {
         chorusLfoL = track(ctx.createOscillator());
@@ -686,7 +706,6 @@ function buildPedalboardGraph(
         chorusLfoR.type = "sine";
         chorusModL = track(ctx.createGain());
         chorusModR = track(ctx.createGain());
-        // Opposite phase on R via negative gain gives lush wide stereo shimmer!
         chorusLfoL.connect(chorusModL);
         chorusModL.connect(dL.delayTime);
         chorusLfoR.connect(chorusModR);
@@ -707,14 +726,14 @@ function buildPedalboardGraph(
       chorusWetR.connect(sumR);
     }
 
-    // 6c. Tempo-Synced Tape Echo (with wow/flutter + magnetic tape saturation) OR Stereo Ping-Pong
+    // 6c. Crisp Tempo-Synced Tape Echo OR Stereo Ping-Pong Delay
     if (initialState.delay.on && typeof ctx.createDelay === "function") {
       const dHp = track(ctx.createBiquadFilter());
       dHp.type = "highpass";
-      dHp.frequency.value = 210;
+      dHp.frequency.value = 190;
       const dLp = track(ctx.createBiquadFilter());
       dLp.type = "lowpass";
-      dLp.frequency.value = 2750;
+      dLp.frequency.value = 4400;
       const tapeSat = typeof ctx.createWaveShaper === "function" ? track(ctx.createWaveShaper()) : null;
       if (tapeSat) tapeSat.curve = makeTapeSatCurve();
       delayFb = track(ctx.createGain());
@@ -742,13 +761,12 @@ function buildPedalboardGraph(
         delayWet.connect(fxOut);
       } else {
         delayL = track(ctx.createDelay(2.2));
-        // Subtle organic analog tape wow modulation
         if (typeof ctx.createOscillator === "function") {
           const wow = track(ctx.createOscillator());
           wow.type = "sine";
           wow.frequency.value = 0.65;
           const wowAmt = track(ctx.createGain());
-          wowAmt.gain.value = 0.0011;
+          wowAmt.gain.value = 0.0014;
           wow.connect(wowAmt);
           wowAmt.connect(delayL.delayTime);
           wow.start(startAt);
@@ -813,43 +831,36 @@ function buildPedalboardGraph(
     const now = ctx.currentTime;
     if (compNode && compMakeup) {
       const amt = state.comp.amount / 100;
-      smoothParam(compNode.threshold, -8 - amt * 26, now, 0.02);
-      smoothParam(compNode.ratio, 1.8 + amt * 6.2, now, 0.02);
-      smoothParam(compMakeup.gain, 1 + amt * 0.65, now, 0.02);
+      smoothParam(compNode.threshold, -14 - amt * 26, now, 0.02);
+      smoothParam(compNode.ratio, 2.0 + amt * 6.0, now, 0.02);
+      smoothParam(compMakeup.gain, 1 + amt * 0.45, now, 0.02);
     }
     if (wahFilter && wahDry && wahWet) {
       const depth = state.wah.depth / 100;
-      smoothParam(wahDry.gain, 0.42 - depth * 0.24, now);
-      smoothParam(wahWet.gain, 0.65 + depth * 0.48, now);
-      smoothParam(wahFilter.Q, 2.8 + depth * 5.2, now);
+      smoothParam(wahDry.gain, 0.24 - depth * 0.14, now);
+      smoothParam(wahWet.gain, 1.55 + depth * 1.1, now);
+      smoothParam(wahFilter.Q, 2.6 + depth * 4.8, now);
     }
     if (drivePre && driveShaper && driveToneLp && drivePost) {
       const gAmt = state.drive.gain / 100;
       const tAmt = state.drive.tone / 100;
-      const preVal =
-        state.drive.type === "warm"
-          ? 1.2 + gAmt * 2.8
-          : state.drive.type === "od"
-            ? 1.8 + gAmt * 5.4
-            : state.drive.type === "crunch"
-              ? 2.8 + gAmt * 8.6
-              : 4.5 + gAmt * 14.5;
-      smoothParam(drivePre.gain, preVal, now);
+      // Calibrated unity-loudness curve handles saturation directly — ZERO +25 dB clipping explosion!
+      smoothParam(drivePre.gain, 1.0 + gAmt * 0.35, now);
       const roundedGain = Math.round(state.drive.gain);
       if (lastDriveGain !== roundedGain) {
         lastDriveGain = roundedGain;
         driveShaper.curve = makeAmpDriveCurve(state.drive.type, roundedGain);
       }
-      const lpHz = state.drive.cab === "direct" ? 2200 + tAmt * 6500 : 2800 + tAmt * 5600;
+      const lpHz = state.drive.cab === "direct" ? 2400 + tAmt * 6600 : 2800 + tAmt * 5600;
       smoothParam(driveToneLp.frequency, lpHz, now, 0.02);
       const postVal =
         state.drive.type === "warm"
-          ? 0.88 / (1 + gAmt * 0.24)
+          ? 0.94 / (1 + gAmt * 0.18)
           : state.drive.type === "od"
-            ? 0.74 / (1 + gAmt * 0.34)
+            ? 0.88 / (1 + gAmt * 0.26)
             : state.drive.type === "crunch"
-              ? 0.62 / (1 + gAmt * 0.32)
-              : 0.56 / (1 + gAmt * 0.3);
+              ? 0.84 / (1 + gAmt * 0.28)
+              : 0.8 / (1 + gAmt * 0.3);
       smoothParam(drivePost.gain, postVal, now);
     }
     if (eqLow) smoothParam(eqLow.gain, state.eq.bass, now);
@@ -857,39 +868,39 @@ function buildPedalboardGraph(
     if (eqHi) smoothParam(eqHi.gain, state.eq.treble, now);
     if (phaserLfo && phaserWetL && phaserWetR) {
       const depth = state.phaser.depth / 100;
-      const rateHz = 0.16 + (state.phaser.rate / 100) * 3.8;
+      const rateHz = 0.18 + (state.phaser.rate / 100) * 4.4;
       smoothParam(phaserLfo.frequency, rateHz, now, 0.02);
       for (const m of phaserMods) {
-        smoothParam(m.gain.gain, m.baseFreq * (0.42 + depth * 0.44), now, 0.02);
+        smoothParam(m.gain.gain, 240 + depth * 560, now, 0.02);
       }
-      const wetVal = 0.36 + depth * 0.56;
+      if (phaserFb) smoothParam(phaserFb.gain, 0.22 + depth * 0.44, now, 0.02);
+      const wetVal = 0.52 + depth * 0.4;
       smoothParam(phaserWetL.gain, wetVal, now);
-      // Mono-compatible stereo swirl via 4.5 ms offset on R (never cancels in mono print!)
-      smoothParam(phaserWetR.gain, wetVal * 0.94, now);
+      smoothParam(phaserWetR.gain, wetVal * 0.96, now);
     }
     if (tremLfo && tremGain && tremDepth) {
-      const depth = (state.tremolo.depth / 100) * 0.42;
-      const rateHz = 1.3 + (state.tremolo.rate / 100) * 8.4;
+      const depth = (state.tremolo.depth / 100) * 0.49;
+      const rateHz = 1.2 + (state.tremolo.rate / 100) * 9.2;
       smoothParam(tremLfo.frequency, rateHz, now, 0.02);
       smoothParam(tremGain.gain, 1 - depth, now, 0.02);
       smoothParam(tremDepth.gain, depth, now, 0.02);
     }
     if (chorusWetL && chorusWetR) {
       const depth = state.chorus.depth / 100;
-      const rateHz = 0.24 + (state.chorus.rate / 100) * 2.2;
+      const rateHz = 0.3 + (state.chorus.rate / 100) * 2.8;
       if (chorusLfoL) smoothParam(chorusLfoL.frequency, rateHz, now, 0.02);
-      if (chorusLfoR) smoothParam(chorusLfoR.frequency, rateHz * 1.12, now, 0.02);
-      const modAmt = 0.0014 + depth * 0.0044;
+      if (chorusLfoR) smoothParam(chorusLfoR.frequency, rateHz * 1.14, now, 0.02);
+      const modAmt = 0.0024 + depth * 0.0058;
       if (chorusModL) smoothParam(chorusModL.gain, modAmt, now, 0.02);
       if (chorusModR) smoothParam(chorusModR.gain, -modAmt, now, 0.02);
-      const wet = 0.24 + depth * 0.56;
+      const wet = 0.46 + depth * 0.56;
       smoothParam(chorusWetL.gain, wet, now);
       smoothParam(chorusWetR.gain, wet, now);
     }
     if (delayL && delayFb && delayWet) {
       const dSec = clamp((60 / Math.max(40, bpm)) * delayDivisionBeats(state.delay.div), 0.05, 1.8);
-      const fb = (state.delay.feedback / 100) * 0.78;
-      const mix = (state.delay.mix / 100) * 0.74;
+      const fb = (state.delay.feedback / 100) * 0.8;
+      const mix = (state.delay.mix / 100) * 1.12;
       smoothParam(delayL.delayTime, dSec, now, 0.03);
       if (delayR) smoothParam(delayR.delayTime, dSec, now, 0.03);
       smoothParam(delayFb.gain, fb, now, 0.02);
@@ -897,7 +908,13 @@ function buildPedalboardGraph(
     }
     if (revWet) {
       const mix = state.reverb.mix / 100;
-      smoothParam(revWet.gain, mix * 0.98, now, 0.02);
+      smoothParam(revWet.gain, mix * 2.35, now, 0.02);
+    }
+    if (dryBusGain) {
+      const revDip = state.reverb.on ? Math.max(0, state.reverb.mix / 100 - 0.35) * 0.85 : 0;
+      const chorusDip = state.chorus.on ? 0.16 : 0;
+      const delayDip = state.delay.on ? Math.max(0, state.delay.mix / 100 - 0.55) * 0.55 : 0;
+      smoothParam(dryBusGain.gain, clamp(1 - revDip - chorusDip - delayDip, 0.25, 1), now, 0.02);
     }
   };
 
@@ -1416,14 +1433,15 @@ export class LiveGuitarRig {
       this.meters.state = this.computeRuntimeState();
       this.meters.activeRig = this.resolveActiveRig();
 
-      // 4. Guitar Auto-Wah envelope follower (only when Guitar Wah is ON)
+      // 4. Guitar Auto-Wah envelope follower (only when Guitar Wah is ON — hybrid peak/RMS so DI guitars quack cleanly!)
       if (this.guitarGraph?.wahFilter && this.guitarState.enabled && this.guitarState.wah.on) {
-        const sens = 2.8 + (this.guitarState.wah.sensitivity / 100) * 16.5;
-        const target = Math.min(1, preRms * sens);
-        this.wahEnv = target > this.wahEnv ? this.wahEnv * 0.4 + target * 0.6 : this.wahEnv * 0.85 + target * 0.15;
+        const sens = 4.5 + (this.guitarState.wah.sensitivity / 100) * 24;
+        const level = Math.max(prePeak, preRms * 2.4);
+        const target = Math.min(1, level * sens);
+        this.wahEnv = target > this.wahEnv ? this.wahEnv * 0.3 + target * 0.7 : this.wahEnv * 0.84 + target * 0.16;
         const depth = this.guitarState.wah.depth / 100;
-        const freq = 290 + this.wahEnv * (950 + depth * 2550);
-        smoothParam(this.guitarGraph.wahFilter.frequency, freq, this.ctx.currentTime, 0.012);
+        const freq = 260 + this.wahEnv * (1100 + depth * 2200);
+        smoothParam(this.guitarGraph.wahFilter.frequency, freq, this.ctx.currentTime, 0.01);
       }
 
       // 5. Vocal Noise Gate envelope follower (only when Vocal Gate is ON)
@@ -1544,19 +1562,22 @@ export async function renderPedalboardOffline(
     // Pre-schedule Auto-Wah envelope ramps every 12 ms so offline print matches live pick dynamics
     if (graph.wahFilter && state.wah.on) {
       const hop = Math.max(64, Math.round(sampleRate * 0.012));
-      const sens = 2.8 + (state.wah.sensitivity / 100) * 16.5;
+      const sens = 4.5 + (state.wah.sensitivity / 100) * 24;
       const depth = state.wah.depth / 100;
       let env = 0;
       for (let pos = 0; pos < totalLen; pos += hop) {
         let sq = 0;
+        let pk = 0;
         for (let k = 0; k < hop; k++) {
           const x = samples[(pos + k) % samples.length];
           sq += x * x;
+          const ax = Math.abs(x);
+          if (ax > pk) pk = ax;
         }
         const rms = Math.sqrt(sq / hop);
-        const target = Math.min(1, rms * sens);
-        env = target > env ? env * 0.4 + target * 0.6 : env * 0.85 + target * 0.15;
-        const freq = 290 + env * (950 + depth * 2550);
+        const target = Math.min(1, Math.max(pk, rms * 2.4) * sens);
+        env = target > env ? env * 0.3 + target * 0.7 : env * 0.84 + target * 0.16;
+        const freq = 260 + env * (1100 + depth * 2200);
         graph.wahFilter.frequency.setValueAtTime(freq, pos / sampleRate);
       }
     }

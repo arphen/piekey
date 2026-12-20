@@ -6,6 +6,21 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Looper 3-bay hardware console, independent drums, multi-part Song Sections, lossless base blocks & unity FX gain staging (2026-12-20)
+
+- **Unity-matched loop gain staging & calibrated FX DSP (`src/looper/dsp.ts`, `src/looper/fxDsp.ts`, `src/looper/pedalboard.ts`, `src/looper/vocalboard.ts`, `src/looper/engine.ts`, `src/looper/presets.ts`, `src/looper/useLooper.ts`)**:
+  - Eliminated saved-loop distortion (+17 dB accidental gain stack): replaced the pre-FX `3.5×` `conditionLoopTake` boost with unity-gain `cleanRawLoopTake` matching live monitor `inputGainDb` + linear `blendDryWet` respecting `fxMix`, and trimmed `LooperAudioEngine.masterGain` to `-6 dB` (`0.50`) with smooth multi-track headroom scaling so 1 layer matches `LiveGuitarRig` 1:1 without hitting Tone's `+6 dB` makeup / brickwall limiter.
+  - Fixed the Overdrive double-multiplication gain explosion (+20 to +49 dB clipping): recalibrated `makeAmpDriveCurve` and `makeVocalWarmthCurve` to realistic zero-centered guitar/mic saturation headroom (`0.25–0.38`) at unity loudness, and removed accidental overdrive from clean presets (`Clean Studio`, `Phaser Swirl`, `Studio Clean`, `Surf Spring`, `Lush Stereo`, `Tape Echo`, `Dreamy Hall`).
+  - Made every non-drive Guitar & Vocal FX stage immediately audible and expressive: rebuilt Phaser as a 4-stage unison resonant allpass chain with regenerative feedback (`1.5 ms` feedback delay), upgraded Auto-Wah to a quacky resonant bandpass Mu-Tron filter with hybrid peak/RMS envelope tracking, boosted Reverb wet return (`2.35×`) with dynamic dry-bus dipping at high mix, deepened stereo Chorus & optical Tremolo (`0.49` depth), brightened Delay (`4.4 kHz` LPF, `1.12×` wet), and lowered Compressor thresholds (`-14..-40 dB`) for real DI guitar levels.
+- **Independent Drum Groove Jam Mode (`src/looper/engine.ts`, `src/looper/presets.ts`, `src/looper/useLooper.ts`)**:
+  - Added `startGrooveJam`, live `updateJamTempo`, `nextBarBoundary`, `attachToRunningGroove`, and persisted `grooveGain` (`guitar-looper-groove-gain`) so players can start drums (`D`), noodle freely with live BPM/style/volume controls before recording, and punch directly onto Beat 1 seamlessly without restarting the beat.
+- **Multi-Section Song Parts & lossless base-block retention (`src/looper/parts.ts`, `src/looper/engine.ts`, `src/looper/useLooper.ts`)**:
+  - Added `SongPart` sections (`Part A Verse`, `Part B Chorus`, `Part C Bridge`...) with independent chords, layers, and bar lengths, sample-accurate Beat 1 live part switching (`swapToPartAtBoundary`, preserving drum phase), one-click `+ New Part` (`N`) live transition straight into recording the next section on Beat 1, automatic `Chain A→B` sequential song playback with per-part repeats & drums toggle, and chained multi-part stereo WAV export (`exportPartsWavWithFx` / `exportPartsWavPcm`).
+  - Added lossless base-block retention (`nativeBars`, `nativeRawBuffer`, `tileNativeBlock`, `requiredPartBars`): every track preserves its original recorded bar block even when tiled across `×2`/`×4` expansions, so undoing or deleting an accidental long overdub automatically restores the loop back to its original bar length with zero beat jump, and manual `×2 Bars` can be cleanly undone (`U`) or reverted (`Restore Xb`).
+- **3-bay hardware studio console UI (`src/looper/LooperRoom.tsx`, `src/looper/looper.css`)**:
+  - Rebuilt the looper face as a cohesive 3-bay console (`DRUMS` | `TRANSPORT` | `SONG PARTS`) under a compact top utility strip with inline `MON` (`Off | Live | Rec`) + quick volume slider, moving the collapsible `Monitor & FX` studio directly below the 3-bay console.
+- **Verified:** `make check` (20/20 looper tests + full repository suite), `npm run build:quiet`, and live browser inspection at desktop (`1280×900`) and mobile (`390×844`) with 0 console errors. **Runtime-unverified:** physical guitar/vocal microphone audio quality and real-interface headphone playback.
+
 ## Looper control-panel overhaul, fixed live monitor & upgraded Guitar/Vocal FX studio (2026-12-20)
 
 - **Studio-grade shared DSP (`src/looper/fxDsp.ts`)**:

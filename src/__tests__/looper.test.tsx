@@ -6,8 +6,10 @@ import type { InputApi } from "../listen/useInput";
 import { LooperRoom } from "../looper/LooperRoom";
 import {
   alignFreeLoop,
+  blendDryWet,
   circularShift,
   cleanGuitarTake,
+  cleanRawLoopTake,
   computeWaveformPeaks,
   conditionLoopTake,
   detectLoopTransients,
@@ -18,6 +20,17 @@ import {
   tightenLoopGroove,
   wrapLoopBuffer,
 } from "../looper/dsp";
+import { LooperAudioEngine } from "../looper/engine";
+import {
+  clampPartRepeats,
+  defaultPartName,
+  formatChainLabel,
+  nextChainTarget,
+  partLetter,
+  requiredPartBars,
+  tileNativeBlock,
+  totalChainBars,
+} from "../looper/parts";
 import {
   addLayerToArrangement,
   buildAutoArrangement,
@@ -717,14 +730,21 @@ describe("looper DSP alignment & audio conditioning", () => {
     expect(lim[lim.length - 1]).toBeLessThanOrEqual(0.98);
     expect(lim[lim.length - 1]).toBeGreaterThan(0.9);
 
-    // Amp drive & vocal warmth curves remain bounded and monotonic at zero
+    // Amp drive & vocal warmth curves remain bounded, zero-centered, and unity-loudness (never +20 dB clipping!)
     for (const kind of ["warm", "od", "crunch", "fuzz"] as const) {
       const c = makeAmpDriveCurve(kind, 65);
-      expect(c[c.length - 1]).toBeLessThanOrEqual(0.981);
-      expect(c[0]).toBeGreaterThanOrEqual(-0.981);
+      const center = Math.floor(c.length / 2);
+      expect(Math.abs(c[center])).toBeLessThan(0.01); // zero-centered (no DC offset)
+      expect(c[c.length - 1]).toBeLessThanOrEqual(0.45); // calibrated realistic headroom ceiling (no +25 dB jump!)
+      expect(c[0]).toBeGreaterThanOrEqual(-0.45);
     }
     const vw = makeVocalWarmthCurve(50);
-    expect(vw[vw.length - 1]).toBeLessThanOrEqual(0.981);
+    expect(vw[vw.length - 1]).toBeLessThanOrEqual(0.45);
+    // Clean presets must NOT have Overdrive enabled by default!
+    const cleanStudio = PEDALBOARD_PRESETS.find((p) => p.id === "clean-studio")!;
+    const phaserSwirl = PEDALBOARD_PRESETS.find((p) => p.id === "psych-phaser")!;
+    expect(cleanStudio.state.drive.on).toBe(false);
+    expect(phaserSwirl.state.drive.on).toBe(false);
   });
 
   it("persists MonitorSettings and VocalBoardState cleanly and keeps topology keys stable during knob drags", () => {
@@ -1053,6 +1073,173 @@ describe("looper DSP alignment & audio conditioning", () => {
     expect(etherealBtn).toBeDefined();
     await act(async () => { etherealBtn!.click(); });
     expect(host.querySelector<HTMLInputElement>('input[aria-label="Vocal reverb mix"]')?.value).toBe("58");
+
+    await act(async () => { root.unmount(); });
+    host.remove();
+  });
+
+  it("preserves unity gain without distorting quiet takes in cleanRawLoopTake & blendDryWet", () => {
+    // Quiet guitar take (~0.18 peak + DC offset): cleanRawLoopTake must NOT boost it 3.5x into distortion!
+    const raw = new Float32Array(SR);
+    for (let i = 0; i < raw.length; i++) {
+      raw[i] = 0.04 + 0.18 * Math.sin(2 * Math.PI * 220 * (i / SR));
+    }
+    const unity = cleanRawLoopTake(raw, SR, 0);
+    let peak = 0;
+    let mean = 0;
+    for (let i = Math.round(SR * 0.2); i < unity.length; i++) {
+      peak = Math.max(peak, Math.abs(unity[i]));
+      mean += unity[i];
+    }
+    mean /= unity.length - Math.round(SR * 0.2);
+    expect(Math.abs(mean)).toBeLessThan(0.005);
+    expect(peak).toBeGreaterThan(0.16);
+    expect(peak).toBeLessThan(0.21); // exact ~0.18 peak preserved (not inflated to 0.78!)
+
+    // Applies exact +6 dB inputGainDb when user boosts monitor gain, and attenuates safely if > 0.92
+    const boosted = cleanRawLoopTake(raw, SR, 6);
+    let boostPeak = 0;
+    for (let i = Math.round(SR * 0.2); i < boosted.length; i++) boostPeak = Math.max(boostPeak, Math.abs(boosted[i]));
+    expect(boostPeak).toBeCloseTo(peak * 2, 1);
+
+    const hot = new Float32Array([0.5, -1.6, 0.9, 1.2]);
+    const trimmed = cleanRawLoopTake(hot, SR, 0);
+    expect(Math.max(...trimmed.map(Math.abs))).toBeLessThanOrEqual(0.921);
+
+    // Linear dry/wet blend matches live monitor fxMix cleanly
+    const dry = new Float32Array([0.2, -0.2, 0.4]);
+    const wet = new Float32Array([0.6, -0.6, 0.8]);
+    const half = blendDryWet(dry, wet, 50);
+    expect(half[0]).toBeCloseTo(0.4, 4);
+    expect(half[2]).toBeCloseTo(0.6, 4);
+  });
+
+  it("chains multi-section Song Parts of different bar lengths and exports a combined stereo WAV", () => {
+    expect(partLetter(0)).toBe("A");
+    expect(partLetter(1)).toBe("B");
+    expect(defaultPartName(0)).toBe("Verse");
+    expect(defaultPartName(1)).toBe("Chorus");
+    expect(clampPartRepeats(0)).toBe(1);
+    expect(clampPartRepeats(99)).toBe(8);
+
+    const parts = [
+      { id: "p1", label: "A", bars: 4, repeats: 2, hasAudio: true },
+      { id: "p2", label: "B", bars: 8, repeats: 1, hasAudio: true },
+      { id: "p3", label: "C", bars: 4, repeats: 1, hasAudio: false }, // empty part must be skipped cleanly!
+    ];
+    expect(totalChainBars(parts)).toBe(16); // 4*2 + 8*1
+    expect(formatChainLabel(parts)).toBe("Chain A→B");
+
+    // A rep 0 -> A rep 1 -> B rep 0 -> wraps cleanly back to A rep 0
+    expect(nextChainTarget(parts, "p1", 0)).toEqual({ partId: "p1", repeatIndex: 1, wrapped: false });
+    expect(nextChainTarget(parts, "p1", 1)).toEqual({ partId: "p2", repeatIndex: 0, wrapped: false });
+    expect(nextChainTarget(parts, "p2", 0)).toEqual({ partId: "p1", repeatIndex: 0, wrapped: true });
+
+    // Multi-part PCM WAV export concatenates Part A (2000 samples x 2) + Part B (4000 samples x 1) = 8000 frames!
+    const engine = new LooperAudioEngine();
+    const aBuf = new Float32Array(2000).fill(0.25);
+    const bBuf = new Float32Array(4000).fill(-0.3);
+    const wav = engine.exportPartsWavPcm([
+      {
+        loopSamples: 2000,
+        repeats: 2,
+        layers: [{ id: "l1", samples: aBuf, volume: 0.9, pan: 0, tone: "clean", muted: false }],
+      },
+      {
+        loopSamples: 4000,
+        repeats: 1,
+        layers: [{ id: "l2", samples: bBuf, volume: 0.9, pan: 0, tone: "clean", muted: false }],
+      },
+    ]);
+    expect(wav).not.toBeNull();
+    expect(wav!.byteLength).toBe(44 + 8000 * 4);
+    expect(String.fromCharCode(wav![0], wav![1], wav![2], wav![3])).toBe("RIFF");
+    engine.dispose();
+
+    // Base-block retention: tiling a 4-bar native block to 16 bars repeats it cleanly x4 without mutating the base block,
+    // and removing the 16-bar accidental overdub reduces requiredPartBars right back to 4 bars!
+    const base4b = new Float32Array([0.1, 0.2, -0.15, 0.3]);
+    const tiled16b = tileNativeBlock(base4b, 4, 16);
+    expect(tiled16b.length).toBe(16);
+    expect(tiled16b[0]).toBeCloseTo(0.1, 5);
+    expect(tiled16b[4]).toBeCloseTo(0.1, 5);
+    expect(tiled16b[15]).toBeCloseTo(0.3, 5);
+    expect(tileNativeBlock(base4b, 4, 4)).toBe(base4b); // exact lossless original reference restored!
+    expect(requiredPartBars([{ nativeBars: 4 }, { nativeBars: 16 }], 16)).toBe(16);
+    expect(requiredPartBars([{ nativeBars: 4 }], 16)).toBe(4);
+    expect(requiredPartBars([{ nativeBars: 4 }, { nativeBars: 8 }], 16)).toBe(8);
+  });
+
+  it("renders the 3-bay hardware console with independent Drums bay, inline Monitor strip, and Song Parts workflow", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+
+    const input: InputApi = {
+      status: "listening",
+      error: null,
+      devices: [{ id: "scarlett", label: "Scarlett 2i2 USB" }],
+      deviceId: "scarlett",
+      paused: false,
+      setDeviceId: vi.fn(),
+      start: vi.fn(async () => undefined),
+      stop: vi.fn(),
+      autoStart: vi.fn(),
+      level: { current: 0 },
+      subscribe: () => () => undefined,
+      stream: () => null,
+    };
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root: Root = createRoot(host);
+
+    await act(async () => {
+      root.render(<LooperRoom input={input} onClose={vi.fn()} initialBpm={100} />);
+    });
+
+    // All three console bays exist
+    expect(host.querySelector('section[aria-label="Drums and groove"]')).not.toBeNull();
+    expect(host.querySelector('section[aria-label="Loop transport"]')).not.toBeNull();
+    expect(host.querySelector('section[aria-label="Song parts"]')).not.toBeNull();
+
+    // Independent drums bay controls
+    expect(host.querySelector('button[aria-label="Start Drums"]')).not.toBeNull();
+    expect(host.querySelector('input[aria-label="Drum groove volume"]')).not.toBeNull();
+
+    // Inline top-bar monitor switch reveals quick monitor volume slider when turned Live
+    expect(host.querySelector('input[aria-label="Quick monitor volume"]')).toBeNull();
+    const quickLiveBtn = [...host.querySelectorAll<HTMLButtonElement>('.lp-quick-mon button')].find((b) => b.textContent?.trim() === "Live");
+    expect(quickLiveBtn).toBeDefined();
+    await act(async () => { quickLiveBtn!.click(); });
+    expect(host.querySelector('input[aria-label="Quick monitor volume"]')).not.toBeNull();
+
+    // Song Parts bay starts with Part A ("Verse"), allows adding Part B ("Chorus"), updating repeats, and deleting Part B
+    expect(host.querySelector('button[aria-label="Part A Verse"]')).not.toBeNull();
+    const newPartBtn = host.querySelector<HTMLButtonElement>(".lp-new-part-btn");
+    expect(newPartBtn).not.toBeNull();
+    await act(async () => { newPartBtn!.click(); });
+
+    const partBBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Part B Chorus"]');
+    expect(partBBtn).not.toBeNull();
+    expect(partBBtn!.getAttribute("aria-pressed")).toBe("true");
+
+    // Increment Part B repeats in Chain mode
+    const moreRepsB = host.querySelector<HTMLButtonElement>('button[aria-label="More repeats for Part B"]');
+    expect(moreRepsB).not.toBeNull();
+    await act(async () => { moreRepsB!.click(); });
+    expect(host.textContent).toContain("×2");
+
+    // Delete Part B returns cleanly to Part A
+    const delB = host.querySelector<HTMLButtonElement>('button[aria-label="Delete Part B"]');
+    expect(delB).not.toBeNull();
+    await act(async () => { delB!.click(); });
+    expect(host.querySelector('button[aria-label="Part B Chorus"]')).toBeNull();
+    expect(host.querySelector('button[aria-label="Part A Verse"]')?.getAttribute("aria-pressed")).toBe("true");
 
     await act(async () => { root.unmount(); });
     host.remove();

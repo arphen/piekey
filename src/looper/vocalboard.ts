@@ -349,6 +349,7 @@ export function buildVocalBoardGraph(
   let delayWet: GainNode | null = null;
   let revPreDelay: DelayNode | null = null;
   let revWet: GainNode | null = null;
+  let dryVocalGain: GainNode | null = null;
 
   if (initialState.enabled) {
     // 1. Optional smooth Noise Gate (driven by live envelope follower or offline envelope schedule)
@@ -428,10 +429,13 @@ export function buildVocalBoardGraph(
     const sumL = track(ctx.createGain());
     const sumR = track(ctx.createGain());
     const fxOut = track(ctx.createGain());
+    dryVocalGain = track(ctx.createGain());
+    dryVocalGain.gain.value = 1;
 
     // Center dry vocal feeds both L and R equally
-    cur.connect(sumL);
-    cur.connect(sumR);
+    cur.connect(dryVocalGain);
+    dryVocalGain.connect(sumL);
+    dryVocalGain.connect(sumR);
 
     // 5a. True Stereo Haas + Micro-Pitch Vocal Doubler (HPF 240 Hz keeps center body rock-solid!)
     if (initialState.doubler.on && typeof ctx.createDelay === "function") {
@@ -479,7 +483,7 @@ export function buildVocalBoardGraph(
       dHp.frequency.value = 320;
       const dLp = track(ctx.createBiquadFilter());
       dLp.type = "lowpass";
-      dLp.frequency.value = 3300;
+      dLp.frequency.value = 4600;
       delayFb = track(ctx.createGain());
       delayWet = track(ctx.createGain());
 
@@ -573,37 +577,38 @@ export function buildVocalBoardGraph(
     }
     if (compNode && compMakeup) {
       const amt = state.comp.amount / 100;
-      smoothParam(compNode.threshold, -8 - amt * 24, now, 0.02);
-      smoothParam(compNode.ratio, 1.8 + amt * 5.2, now, 0.02);
-      smoothParam(compMakeup.gain, 1 + amt * 0.58, now, 0.02);
+      smoothParam(compNode.threshold, -14 - amt * 24, now, 0.02);
+      smoothParam(compNode.ratio, 2.0 + amt * 5.5, now, 0.02);
+      smoothParam(compMakeup.gain, 1 + amt * 0.42, now, 0.02);
     }
     if (drivePre && driveShaper && drivePost) {
       const drv = state.warmthFx.drive;
       const amt = drv / 100;
-      smoothParam(drivePre.gain, 1 + amt * 2.2, now);
+      // Unity-gain tube warmth curve handles saturation directly — zero gain jump!
+      smoothParam(drivePre.gain, 1.0 + amt * 0.25, now);
       if (lastDriveCurve !== Math.round(drv)) {
         lastDriveCurve = Math.round(drv);
         driveShaper.curve = makeVocalWarmthCurve(drv);
       }
-      smoothParam(drivePost.gain, 1 / (1 + amt * 0.42), now);
+      smoothParam(drivePost.gain, 0.96 / (1 + amt * 0.16), now);
     }
     if (radioHp && radioLp) {
       const rf = state.warmthFx.radio / 100;
-      smoothParam(radioHp.frequency, rf < 0.02 ? 25 : 160 + rf * 380, now, 0.02);
-      smoothParam(radioLp.frequency, rf < 0.02 ? 19500 : 12000 - rf * 9200, now, 0.02);
+      smoothParam(radioHp.frequency, rf < 0.02 ? 25 : 220 + rf * 440, now, 0.02);
+      smoothParam(radioLp.frequency, rf < 0.02 ? 19500 : 9500 - rf * 7200, now, 0.02);
     }
     if (dblWetL && dblWetR) {
-      const mix = (state.doubler.mix / 100) * 0.58;
+      const mix = (state.doubler.mix / 100) * 0.88;
       const width = state.doubler.width / 100;
       smoothParam(dblWetL.gain, mix, now);
       smoothParam(dblWetR.gain, mix, now);
-      if (dblModL) smoothParam(dblModL.gain, 0.0008 + width * 0.0028, now);
-      if (dblModR) smoothParam(dblModR.gain, 0.001 + width * 0.0032, now);
+      if (dblModL) smoothParam(dblModL.gain, 0.0014 + width * 0.0038, now);
+      if (dblModR) smoothParam(dblModR.gain, 0.0016 + width * 0.0042, now);
     }
     if (delayL && delayFb && delayWet) {
       const dSec = vocalDelaySeconds(state.delay.div, bpm);
-      const fb = (state.delay.feedback / 100) * (state.delay.div === "slap" ? 0.35 : 0.72);
-      const wet = (state.delay.mix / 100) * 0.68;
+      const fb = (state.delay.feedback / 100) * (state.delay.div === "slap" ? 0.35 : 0.76);
+      const wet = (state.delay.mix / 100) * 1.05;
       smoothParam(delayL.delayTime, dSec, now, 0.03);
       if (delayR) smoothParam(delayR.delayTime, dSec, now, 0.03);
       smoothParam(delayFb.gain, fb, now, 0.02);
@@ -611,10 +616,15 @@ export function buildVocalBoardGraph(
     }
     if (revWet) {
       const mix = state.reverb.mix / 100;
-      smoothParam(revWet.gain, mix * 0.92, now, 0.02);
+      smoothParam(revWet.gain, mix * 2.25, now, 0.02);
     }
     if (revPreDelay) {
       smoothParam(revPreDelay.delayTime, clamp(state.reverb.preDelayMs, 0, 80) / 1000, now, 0.02);
+    }
+    if (dryVocalGain) {
+      const revDip = state.reverb.on ? Math.max(0, state.reverb.mix / 100 - 0.35) * 0.78 : 0;
+      const delayDip = state.delay.on ? Math.max(0, state.delay.mix / 100 - 0.55) * 0.45 : 0;
+      smoothParam(dryVocalGain.gain, clamp(1 - revDip - delayDip, 0.3, 1), now, 0.02);
     }
   };
 

@@ -87,12 +87,12 @@ export interface FxPreset {
 
 export const FX_PRESETS: readonly FxPreset[] = [
   { id: "dry", label: "Dry", fx: { drive: 0, driveType: "od", chorus: 0, doubler: 0, delay: 0, delayDiv: "1/8.", pingPong: false, reverb: 0, reverbType: "room", comp: 0, air: 0, deEss: 0, lofi: 0 } },
-  { id: "studio", label: "Studio Clean", fx: { drive: 14, driveType: "warm", chorus: 0, doubler: 0, delay: 0, delayDiv: "1/8.", pingPong: false, reverb: 24, reverbType: "plate", comp: 32, air: 0, deEss: 0, lofi: 0 } },
-  { id: "crunch", label: "Rock Crunch", fx: { drive: 62, driveType: "crunch", chorus: 0, doubler: 0, delay: 14, delayDiv: "1/8", pingPong: false, reverb: 20, reverbType: "room", comp: 45, air: 0, deEss: 0, lofi: 0 } },
-  { id: "surf", label: "Surf Spring", fx: { drive: 12, driveType: "warm", chorus: 18, doubler: 0, delay: 0, delayDiv: "1/8", pingPong: false, reverb: 56, reverbType: "spring", comp: 28, air: 0, deEss: 0, lofi: 0 } },
-  { id: "chorus", label: "Lush Stereo", fx: { drive: 10, driveType: "warm", chorus: 62, doubler: 0, delay: 22, delayDiv: "1/8.", pingPong: true, reverb: 38, reverbType: "plate", comp: 28, air: 0, deEss: 0, lofi: 0 } },
-  { id: "echo", label: "Tape Echo", fx: { drive: 20, driveType: "od", chorus: 14, doubler: 0, delay: 48, delayDiv: "1/8.", pingPong: false, reverb: 32, reverbType: "room", comp: 32, air: 0, deEss: 0, lofi: 0 } },
-  { id: "dreamy", label: "Dreamy Hall", fx: { drive: 8, driveType: "warm", chorus: 52, doubler: 0, delay: 44, delayDiv: "1/4", pingPong: true, reverb: 72, reverbType: "hall", comp: 35, air: 0, deEss: 0, lofi: 0 } },
+  { id: "studio", label: "Studio Clean", fx: { drive: 0, driveType: "warm", chorus: 0, doubler: 0, delay: 0, delayDiv: "1/8.", pingPong: false, reverb: 34, reverbType: "plate", comp: 42, air: 0, deEss: 0, lofi: 0 } },
+  { id: "crunch", label: "Rock Crunch", fx: { drive: 54, driveType: "crunch", chorus: 0, doubler: 0, delay: 18, delayDiv: "1/8", pingPong: false, reverb: 24, reverbType: "room", comp: 36, air: 0, deEss: 0, lofi: 0 } },
+  { id: "surf", label: "Surf Spring", fx: { drive: 0, driveType: "warm", chorus: 24, doubler: 0, delay: 0, delayDiv: "1/8", pingPong: false, reverb: 62, reverbType: "spring", comp: 34, air: 0, deEss: 0, lofi: 0 } },
+  { id: "chorus", label: "Lush Stereo", fx: { drive: 0, driveType: "warm", chorus: 72, doubler: 0, delay: 28, delayDiv: "1/8.", pingPong: true, reverb: 42, reverbType: "plate", comp: 32, air: 0, deEss: 0, lofi: 0 } },
+  { id: "echo", label: "Tape Echo", fx: { drive: 0, driveType: "od", chorus: 18, doubler: 0, delay: 56, delayDiv: "1/8.", pingPong: false, reverb: 36, reverbType: "room", comp: 34, air: 0, deEss: 0, lofi: 0 } },
+  { id: "dreamy", label: "Dreamy Hall", fx: { drive: 0, driveType: "warm", chorus: 62, doubler: 0, delay: 48, delayDiv: "1/4", pingPong: true, reverb: 76, reverbType: "hall", comp: 38, air: 0, deEss: 0, lofi: 0 } },
 ];
 
 export const VOCAL_FX_PRESETS: readonly FxPreset[] = [
@@ -279,6 +279,7 @@ const TIGHTEN_KEY = "guitar-looper-tighten";
 const SWITCH_ENABLED_KEY = "guitar-looper-switch-trigger";
 const SWITCH_SENS_KEY = "guitar-looper-switch-sensitivity";
 const INPUT_CHANNEL_KEY = "guitar-looper-input-channel";
+const GROOVE_GAIN_KEY = "guitar-looper-groove-gain";
 
 interface StoredLooperRoundTrip {
   ms: number;
@@ -407,6 +408,25 @@ export function loadInputChannelMode(): InputChannelMode {
 export function saveInputChannelMode(mode: InputChannelMode): void {
   try {
     localStorage.setItem(INPUT_CHANNEL_KEY, mode);
+  } catch {
+    // preference only
+  }
+}
+
+export function loadGrooveGain(): number {
+  try {
+    const raw = localStorage.getItem(GROOVE_GAIN_KEY);
+    if (raw === null) return 0.65;
+    const n = Number(raw);
+    return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0.65;
+  } catch {
+    return 0.65;
+  }
+}
+
+export function saveGrooveGain(gain: number): void {
+  try {
+    localStorage.setItem(GROOVE_GAIN_KEY, String(Math.max(0, Math.min(1, gain))));
   } catch {
     // preference only
   }

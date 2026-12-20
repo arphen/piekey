@@ -336,7 +336,15 @@ export function guitarCabIrBuffer(ctx: BaseAudioContext, cab: "combo" | "stack")
 
 const ampDriveCurveCache = new Map<string, Float32Array<ArrayBuffer>>();
 
-/** High-resolution (2049-point) analog amp saturation curves with touch-sensitive dynamics. */
+/**
+ * High-resolution (2049-point) unity-loudness analog amp saturation curves.
+ *
+ * Calibrated for real DI guitar/mic signal levels (~0.05–0.28 peak):
+ * - Saturation knee sits at realistic guitar headroom (~0.24–0.36), NOT full-scale 1.0,
+ *   so turning Drive ON adds rich tube harmonics & sustain WITHOUT a +20 dB loudness explosion
+ *   or harsh full-scale clipping!
+ * - Always zero-centered (`curve(0) === 0`) so asymmetric tube warmth never injects DC offset.
+ */
 export function makeAmpDriveCurve(type: DriveType, gainPct: number): Float32Array<ArrayBuffer> {
   const g = Math.max(0, Math.min(100, Math.round(gainPct)));
   const key = `${type}:${g}`;
@@ -348,45 +356,49 @@ export function makeAmpDriveCurve(type: DriveType, gainPct: number): Float32Arra
   const amt = g / 100;
 
   if (type === "warm") {
-    // Edge-of-breakup Class-A triode warmth (rich 2nd-harmonic shimmer, super dynamic)
-    const k = 1.15 + amt * 4.2;
-    const asym = 0.06 + amt * 0.1;
-    const norm = Math.tanh(k + asym) - Math.tanh(asym);
+    // Edge-of-breakup Class-A triode warmth (silky 2nd harmonics, unity loudness)
+    const drive = 1.05 + amt * 2.4;
+    const ceiling = 0.38;
+    const asym = 0.05 + amt * 0.08;
+    const zeroOff = Math.tanh(asym);
     for (let i = 0; i < n; i++) {
       const x = (i * 2) / (n - 1) - 1;
-      const triode = Math.tanh(k * x + asym) - Math.tanh(asym);
-      curve[i] = clamp((triode / Math.max(0.25, norm)) * 0.98, -0.98, 0.98);
+      const y = ceiling * (Math.tanh((drive * x) / ceiling + asym) - zeroOff);
+      curve[i] = clamp(y, -0.96, 0.96);
     }
   } else if (type === "od") {
-    // Smooth asymmetric diode tube overdrive (Tube Screamer / Bluesbreaker feel)
-    const k = 1.9 + amt * 10.5;
-    const asym = 0.1 + amt * 0.16;
-    const norm = Math.tanh(k + asym) - Math.tanh(asym);
+    // Touch-sensitive asymmetric diode tube overdrive (Tube Screamer / Bluesbreaker)
+    const drive = 1.35 + amt * 6.4;
+    const ceiling = 0.28;
+    const asym = 0.09 + amt * 0.12;
+    const zeroOff = Math.tanh(asym);
     for (let i = 0; i < n; i++) {
       const x = (i * 2) / (n - 1) - 1;
-      const soft = Math.tanh(k * x + asym) - Math.tanh(asym);
-      curve[i] = clamp(soft / Math.max(0.25, norm), -0.97, 0.97);
+      const y = ceiling * (Math.tanh((drive * x) / ceiling + asym) - zeroOff);
+      curve[i] = clamp(y, -0.96, 0.96);
     }
   } else if (type === "crunch") {
-    // Punchy British rock crunch with cascaded preamp/power-tube knee
-    const k = 3.5 + amt * 19.0;
-    const asym = 0.15;
-    const norm = Math.tanh(k + asym) - Math.tanh(asym);
+    // Punchy cascaded British rock crunch with tight power-tube compression
+    const drive = 2.0 + amt * 10.5;
+    const ceiling = 0.27;
+    const asym = 0.12;
+    const zeroOff = Math.tanh(asym);
     for (let i = 0; i < n; i++) {
       const x = (i * 2) / (n - 1) - 1;
-      const stage1 = (Math.tanh(k * x + asym) - Math.tanh(asym)) / Math.max(0.25, norm);
-      const stage2 = Math.tanh(stage1 * (1.35 + amt * 0.85)) / Math.tanh(1.35 + amt * 0.85);
-      curve[i] = clamp(stage2 * 0.97, -0.97, 0.97);
+      const s1 = Math.tanh((drive * x) / ceiling + asym) - zeroOff;
+      const s2 = Math.tanh(s1 * (1.25 + amt * 0.65)) / Math.tanh(1.25 + amt * 0.65);
+      curve[i] = clamp(ceiling * s2, -0.96, 0.96);
     }
   } else {
-    // Thick, velvety vintage Fuzz with singing sustain & subtle octave-harmonic fold
-    const k = 9 + amt * 38;
+    // Thick, singing vintage Fuzz with velvety octave-harmonic sustain (never ear-splitting!)
+    const drive = 3.8 + amt * 21.0;
+    const ceiling = 0.25;
     for (let i = 0; i < n; i++) {
       const x = (i * 2) / (n - 1) - 1;
-      const soft = Math.tanh(k * x);
-      const asym = x >= 0 ? soft : soft * 0.9 - 0.08 * soft * soft;
-      const velvet = Math.tanh(asym * 1.45) / Math.tanh(1.45);
-      curve[i] = clamp(velvet * 0.96, -0.96, 0.96);
+      const s1 = Math.tanh((drive * x) / ceiling);
+      const asym = x >= 0 ? s1 : s1 * 0.88 - 0.08 * s1 * s1;
+      const s2 = Math.tanh(asym * 1.35) / Math.tanh(1.35);
+      curve[i] = clamp(ceiling * s2, -0.96, 0.96);
     }
   }
 
@@ -396,7 +408,7 @@ export function makeAmpDriveCurve(type: DriveType, gainPct: number): Float32Arra
 
 const vocalWarmthCache = new Map<number, Float32Array<ArrayBuffer>>();
 
-/** Smooth analog Neve/tube mic preamp saturation for vocals (never fizzy or buzzy). */
+/** Smooth unity-gain analog Neve/tube mic preamp saturation for vocals (never clips or jumps louder). */
 export function makeVocalWarmthCurve(amountPct: number): Float32Array<ArrayBuffer> {
   const key = Math.max(0, Math.min(100, Math.round(amountPct)));
   const cached = vocalWarmthCache.get(key);
@@ -408,13 +420,14 @@ export function makeVocalWarmthCurve(amountPct: number): Float32Array<ArrayBuffe
   if (amt < 0.01) {
     for (let i = 0; i < n; i++) curve[i] = (i * 2) / (n - 1) - 1;
   } else {
-    const k = 1.1 + amt * 4.8;
-    const bias = 0.05 + amt * 0.09;
-    const norm = Math.tanh(k + bias) - Math.tanh(bias);
+    const drive = 1.05 + amt * 3.0;
+    const ceiling = 0.34;
+    const bias = 0.04 + amt * 0.08;
+    const zeroOff = Math.tanh(bias);
     for (let i = 0; i < n; i++) {
       const x = (i * 2) / (n - 1) - 1;
-      const y = (Math.tanh(k * x + bias) - Math.tanh(bias)) / Math.max(0.25, norm);
-      curve[i] = clamp(y * 0.98, -0.98, 0.98);
+      const y = ceiling * (Math.tanh((drive * x) / ceiling + bias) - zeroOff);
+      curve[i] = clamp(y, -0.96, 0.96);
     }
   }
   vocalWarmthCache.set(key, curve);
