@@ -360,13 +360,20 @@ describe("looper DSP alignment & audio conditioning", () => {
     });
 
     expect(host.querySelector(".looper-room")).not.toBeNull();
-    expect(host.textContent).toContain("Record loop");
-    expect(host.textContent).toContain("Auto-Align");
+    expect(host.textContent).toContain("Rec");
+    expect(host.textContent).toContain("Drums");
 
-    // Defaults to Dynamic (open-ended switch recording), then allows picking any custom bar count
-    const dynamicBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Dynamic");
+    // Defaults to Dyn (open-ended switch recording) on the top bar
+    const dynamicBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Dyn");
     expect(dynamicBtn).toBeDefined();
     expect(dynamicBtn!.getAttribute("aria-pressed")).toBe("true");
+
+    // Open Setup & I/O drawer (holds infrequent calibration, custom bars, input channel & pickup switch)
+    const setupBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Setup, I/O and sync calibration"]');
+    expect(setupBtn).not.toBeNull();
+    await act(async () => { setupBtn!.click(); });
+    expect(host.querySelector(".lp-sync-panel")).not.toBeNull();
+    expect(host.textContent).toContain("Auto-Align");
 
     const moreBarsBtn = host.querySelector<HTMLButtonElement>('button[aria-label="More bars"]');
     expect(moreBarsBtn).not.toBeNull();
@@ -377,7 +384,7 @@ describe("looper DSP alignment & audio conditioning", () => {
     const switchBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Switch"));
     expect(switchBtn).toBeDefined();
     expect(switchBtn!.getAttribute("aria-pressed")).toBe("false");
-    expect(switchBtn!.textContent).toContain("mic off");
+    expect(switchBtn!.textContent).toContain("(off)");
 
     // Re-render with Scarlett 2i2 USB active -> pickup switch auto-enables!
     await act(async () => {
@@ -386,17 +393,12 @@ describe("looper DSP alignment & audio conditioning", () => {
     const switchBtnOnInterface = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Switch"));
     expect(switchBtnOnInterface?.getAttribute("aria-pressed")).toBe("true");
 
-    const micChBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Ch 2 · Mic");
+    const micChBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Ch 2");
     expect(micChBtn).toBeDefined();
     await act(async () => { micChBtn!.click(); });
     expect(micChBtn!.getAttribute("aria-pressed")).toBe("true");
 
-    // Open Sync calibration panel and close with Escape (should close panel first, not room)
-    const syncBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Sync ·"));
-    expect(syncBtn).toBeDefined();
-    await act(async () => { syncBtn!.click(); });
-    expect(host.querySelector(".lp-sync-panel")).not.toBeNull();
-
+    // Escape closes Setup drawer first, not the room
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
@@ -1052,14 +1054,15 @@ describe("looper DSP alignment & audio conditioning", () => {
       root.render(<LooperRoom input={baseInput} onClose={vi.fn()} initialBpm={92} />);
     });
 
-    // Open unified Monitor & FX Studio panel
-    const fxToggleBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Monitor & FX"));
-    expect(fxToggleBtn).toBeDefined();
-    await act(async () => { fxToggleBtn!.click(); });
-
+    // Guitar Effects rack is open immediately on entry (Guitar-only by default — Vocal stays tucked behind Vocal tab!)
     expect(host.querySelector(".lp-studio-fx")).not.toBeNull();
     expect(host.querySelector('section[aria-label="Guitar Effects"]')).not.toBeNull();
-    expect(host.querySelector('section[aria-label="Vocal Effects"]')).not.toBeNull();
+    expect(host.querySelector('section[aria-label="Vocal Effects"]')).toBeNull();
+
+    // Opening Setup reveals fine Monitor adjustments (Vol, Gain, Mix, Pan)
+    const setupBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Setup, I/O and sync calibration"]');
+    expect(setupBtn).not.toBeNull();
+    await act(async () => { setupBtn!.click(); });
     expect(host.querySelector('input[aria-label="Live monitor volume"]')).not.toBeNull();
     expect(host.querySelector('input[aria-label="Monitor input gain"]')).not.toBeNull();
     expect(host.querySelector('input[aria-label="Monitor FX dry wet mix"]')).not.toBeNull();
@@ -1089,8 +1092,8 @@ describe("looper DSP alignment & audio conditioning", () => {
     const liveAfterOpen = [...host.querySelectorAll('.lp-mon-console button')].find((b) => b.textContent?.trim() === "Live");
     expect(liveAfterOpen?.getAttribute("aria-pressed")).toBe("true");
 
-    // Verify section filter pills & vocal preset switching
-    const vocalOnlyBtn = [...host.querySelectorAll<HTMLButtonElement>(".lp-fx-section-bar button")].find((b) => b.textContent?.includes("Vocal Effects"));
+    // Switching to Vocal tab hides Guitar Effects, shows Vocal Effects, and applies presets cleanly
+    const vocalOnlyBtn = [...host.querySelectorAll<HTMLButtonElement>(".lp-fx-rig-tabs button")].find((b) => b.textContent?.includes("Vocal"));
     expect(vocalOnlyBtn).toBeDefined();
     await act(async () => { vocalOnlyBtn!.click(); });
     expect(host.querySelector('section[aria-label="Guitar Effects"]')).toBeNull();
@@ -1229,20 +1232,21 @@ describe("looper DSP alignment & audio conditioning", () => {
       root.render(<LooperRoom input={input} onClose={vi.fn()} initialBpm={100} />);
     });
 
-    // All three console bays exist
-    expect(host.querySelector('section[aria-label="Drums and groove"]')).not.toBeNull();
+    // Top-rail Drums, left I/O rail, right Looper turret, and Song Parts all mount cleanly
+    expect(host.querySelector('[aria-label="Drums and groove"]')).not.toBeNull();
+    expect(host.querySelector('aside[aria-label="Quick headphone monitor"]')).not.toBeNull();
     expect(host.querySelector('section[aria-label="Loop transport"]')).not.toBeNull();
     expect(host.querySelector('section[aria-label="Song parts"]')).not.toBeNull();
 
-    // Independent drums bay controls
+    // Independent drums controls right on top rail
     expect(host.querySelector('button[aria-label="Start Drums"]')).not.toBeNull();
     expect(host.querySelector('input[aria-label="Drum groove volume"]')).not.toBeNull();
 
-    // Inline top-bar monitor switch reveals quick monitor volume slider when turned Live
+    // Left I/O rail Monitor toggle reveals quick monitor volume slider when turned Live
     expect(host.querySelector('input[aria-label="Quick monitor volume"]')).toBeNull();
-    const quickLiveBtn = [...host.querySelectorAll<HTMLButtonElement>('.lp-quick-mon button')].find((b) => b.textContent?.trim() === "Live");
-    expect(quickLiveBtn).toBeDefined();
-    await act(async () => { quickLiveBtn!.click(); });
+    const monToggle = host.querySelector<HTMLButtonElement>('button[aria-label="Enable Live Monitor"]');
+    expect(monToggle).not.toBeNull();
+    await act(async () => { monToggle!.click(); });
     expect(host.querySelector('input[aria-label="Quick monitor volume"]')).not.toBeNull();
 
     // Song Parts bay starts with Part A ("Verse"), allows adding Part B ("Chorus"), updating repeats, and deleting Part B

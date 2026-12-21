@@ -6,6 +6,14 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Compact single-screen Guitar-first Looper hardware deck (2026-12-21)
+
+- **Single-screen Sternenherz-inspired hardware layout (`src/looper/LooperRoom.tsx`, `src/looper/looper.css`)**:
+  - Consolidated the top strip into one compact row holding `⚙` Setup, 1-click **`▶ Drums` (`D`)** + style + volume, BPM/Tap/meter, **`Dyn 1 2 4 8 12 16`** bar-length pads, **`Library` (`L`)**, and **`WAV`**.
+  - Added a slim left vertical I/O rail (`MON` 1-click Live toggle + volume slider, **`GTR`**, **`VOC`**, and `FX` collapse toggle) and docked the iconic circular phase dial, Beat LEDs, compact footswitches (`■`, `Rec Space`, `↶`, `×`), and **`PARTS`** launcher in a dedicated right turret.
+  - Opened **Guitar Effects ONLY** by default right in the center workbench (1-row presets + compact 4×2 stompbox grid + 1-line `EQ` + 1-click `Hear FX` when monitor is off), keeping Vocal Effects one click away (`VOC` / `Vocal` tab) and tucking infrequent I/O, pickup-switch, fine monitor gain/mix/pan, and sync calibration controls neatly into the `⚙` Setup drawer.
+- **Verified:** `make check` (`60/60` suites, `696/696` tests), `npm run build:quiet`, and live browser inspection at desktop (`1280×900`, entire deck fits above the fold at ~630 px height) and mobile (`390×844`, clean 1-column stack) with 0 console errors. **Runtime-unverified:** physical guitar/mic live audio playback.
+
 ## Local Loop Library with auto-save, auto-resume & hardware management drawer (2026-12-21)
 
 - **Hybrid local-first Loop Library storage (`src/looper/library.ts`)**:
