@@ -38,6 +38,26 @@ import {
 } from "./dsp";
 import { LooperAudioEngine, type ExportPartSection, type LayerPlaybackConfig, type TransportPhase } from "./engine";
 import {
+  defaultLoopSessionName,
+  deleteLoopSession,
+  duplicateLoopSession,
+  listLoopSessions,
+  loadActiveLoopSessionId,
+  loadLoopLibraryIndex,
+  loadLoopSession,
+  newLoopSessionId,
+  resampleLoopBuffer,
+  saveActiveLoopSessionId,
+  saveLoopSession,
+  sortLoopSummaries,
+  updateLoopSessionMeta,
+  type LoadedLoopSession,
+  type LoopSessionSummary,
+  type StoredLoopLayer,
+  type StoredLoopPart,
+  type StoredLoopSession,
+} from "./library";
+import {
   clampPartRepeats,
   defaultPartName,
   MAX_SONG_PARTS,
@@ -151,12 +171,25 @@ export interface LooperLayer {
 }
 
 interface InternalLayer extends LooperLayer {
+  sampleRate: number;
   nativeRawBuffer: Float32Array; // lossless original base block at `nativeBars`
   rawBuffer: Float32Array; // tiled playback block matching part.bars
   processedBuffer: Float32Array;
   transientSamples: number[];
   printGen?: number;
 }
+
+function nextSerialFromIds(ids: readonly string[], prefix: string, minValue: number): number {
+  let max = minValue - 1;
+  for (const id of ids) {
+    if (!id.startsWith(prefix)) continue;
+    const n = Number.parseInt(id.slice(prefix.length), 10);
+    if (Number.isFinite(n) && n > max) max = n;
+  }
+  return max + 1;
+}
+
+export type SessionSaveState = "idle" | "saving" | "saved" | "error";
 
 interface InternalPart {
   id: string;
@@ -269,6 +302,12 @@ export interface LooperApi {
   error: string;
   beat: BeatSignal;
   calibration: CalibrationStatus | null;
+  // Local Loop Library state & management
+  librarySessions: LoopSessionSummary[];
+  activeSessionId: string | null;
+  sessionName: string;
+  sessionStarred: boolean;
+  sessionSaveState: SessionSaveState;
   getPhase(): TransportPhase;
   getTakeProgress(): TakeProgress | null;
   getInputLevel(): number;
@@ -330,6 +369,16 @@ export interface LooperApi {
   exportWav(): void;
   startCalibration(): void;
   cancelCalibration(): void;
+  // Loop Library management actions
+  renameCurrentSession(name: string): void;
+  saveCurrentSessionNow(): void;
+  saveSessionCopy(): void;
+  newSession(): void;
+  loadSavedSession(sessionId: string): void;
+  renameSavedSession(sessionId: string, name: string): void;
+  toggleStarSavedSession(sessionId: string): void;
+  duplicateSavedSession(sessionId: string): void;
+  deleteSavedSession(sessionId: string): void;
 }
 
 interface RecordingJob {
@@ -446,6 +495,24 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   const [beat, setBeat] = useState<BeatSignal>(IDLE_BEAT);
   const [calibration, setCalibration] = useState<CalibrationStatus | null>(null);
   const [calibRevision, setCalibRevision] = useState(0);
+
+  // Local Loop Library state (index loads synchronously from localStorage; audio hydrates from IndexedDB).
+  const [librarySessions, setLibrarySessions] = useState<LoopSessionSummary[]>(() => loadLoopLibraryIndex());
+  const [activeSessionId, setActiveSessionIdState] = useState<string | null>(null);
+  const [sessionName, setSessionNameState] = useState<string>("");
+  const [sessionStarred, setSessionStarredState] = useState<boolean>(false);
+  const [sessionSaveState, setSessionSaveState] = useState<SessionSaveState>("idle");
+
+  const activeSessionIdRef = useRef<string | null>(null);
+  const sessionCreatedAtRef = useRef<number>(Date.now());
+  const sessionNameRef = useRef<string>("");
+  const sessionStarredRef = useRef<boolean>(false);
+  const dirtyAudioIdsRef = useRef<Set<string>>(new Set());
+  const saveTimerRef = useRef<number | null>(null);
+  const sessionLoadGenRef = useRef<number>(0);
+  const hydratingRef = useRef<boolean>(false);
+  const engineLayersSyncedRef = useRef<boolean>(true);
+  const persistSessionFnRef = useRef<() => Promise<void>>(async () => undefined);
 
   const partsRef = useRef<InternalPart[]>([
     { id: "part-1", label: "A", name: "Verse", bars: 4, repeats: 1, groove: true, barHistory: [], layers: [] },
@@ -569,6 +636,314 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     }
   }, []);
 
+  const clearPendingSaveTimer = useCallback(() => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+  }, []);
+
+  /** Persist the active multi-part loop session to localStorage index + IndexedDB audio store. */
+  const persistActiveSession = useCallback(
+    async (opts?: { forceNewId?: boolean; overrideName?: string }) => {
+      if (hydratingRef.current || !hasAnyRecordedLayers()) return;
+      const now = Date.now();
+      const s = settingsRef.current;
+      let id = opts?.forceNewId ? newLoopSessionId() : activeSessionIdRef.current;
+      let createdAt = opts?.forceNewId ? now : sessionCreatedAtRef.current;
+      let starred = opts?.forceNewId ? false : sessionStarredRef.current;
+      if (!id) {
+        id = newLoopSessionId();
+        createdAt = now;
+        starred = false;
+      }
+      const rawName = opts?.overrideName ?? sessionNameRef.current;
+      const name = rawName.trim().slice(0, 48) || defaultLoopSessionName(s.bpm, now);
+
+      activeSessionIdRef.current = id;
+      sessionCreatedAtRef.current = createdAt;
+      sessionNameRef.current = name;
+      sessionStarredRef.current = starred;
+      setActiveSessionIdState(id);
+      setSessionNameState(name);
+      setSessionStarredState(starred);
+      saveActiveLoopSessionId(id);
+
+      const audioMap = new Map<string, { sampleRate: number; samples: Float32Array }>();
+      const storedParts: StoredLoopPart[] = partsRef.current.map((p) => ({
+        id: p.id,
+        label: p.label,
+        name: p.name,
+        bars: p.bars,
+        repeats: p.repeats,
+        groove: p.groove,
+        barHistory: [...p.barHistory],
+        layers: p.layers.map<StoredLoopLayer>((l) => {
+          audioMap.set(l.id, { sampleRate: l.sampleRate, samples: l.nativeRawBuffer });
+          return {
+            id: l.id,
+            name: l.name,
+            tone: l.tone,
+            fx: { ...l.fx },
+            autotune: { ...l.autotune },
+            volume: l.volume,
+            pan: l.pan,
+            muted: l.muted,
+            pocketShiftMs: l.pocketShiftMs,
+            autoPocketMs: l.autoPocketMs,
+            tighten: l.tighten,
+            peaks: l.peaks,
+            tailWrapped: l.tailWrapped,
+            nativeBars: l.nativeBars,
+            sampleRate: l.sampleRate,
+            nativeSampleCount: l.nativeRawBuffer.length,
+          };
+        }),
+      }));
+
+      const snapshot: StoredLoopSession = {
+        version: 1,
+        id,
+        name,
+        createdAt,
+        updatedAt: now,
+        starred,
+        bpm: s.bpm,
+        beatsPerBar: s.beatsPerBar,
+        barChoice: s.barChoice,
+        groove: s.groove,
+        grooveMuted: s.grooveMuted,
+        grooveGain: s.grooveGain,
+        activePartId: activePartIdRef.current,
+        partPlayMode: partPlayModeRef.current,
+        parts: storedParts,
+        byteSize: 0,
+      };
+
+      const dirtySnapshot = opts?.forceNewId ? undefined : new Set(dirtyAudioIdsRef.current);
+      dirtyAudioIdsRef.current.clear();
+
+      setSessionSaveState("saving");
+      const ok = await saveLoopSession(snapshot, audioMap, dirtySnapshot);
+      if (!ok && dirtySnapshot) {
+        for (const lid of dirtySnapshot) dirtyAudioIdsRef.current.add(lid);
+      }
+      setLibrarySessions(loadLoopLibraryIndex());
+      if (activeSessionIdRef.current === id) {
+        setSessionSaveState(ok ? "saved" : "error");
+      }
+    },
+    [hasAnyRecordedLayers],
+  );
+  persistSessionFnRef.current = () => persistActiveSession();
+
+  const scheduleAutoSave = useCallback(
+    (immediate = false) => {
+      if (hydratingRef.current || !hasAnyRecordedLayers()) return;
+      clearPendingSaveTimer();
+      setSessionSaveState("saving");
+      if (immediate) {
+        void persistActiveSession();
+        return;
+      }
+      saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null;
+        void persistActiveSession();
+      }, 450);
+    },
+    [clearPendingSaveTimer, hasAnyRecordedLayers, persistActiveSession],
+  );
+
+  /** Hydrate a saved LoopSession from IndexedDB into the live looper workspace (always lands cleanly in stopped/empty state). */
+  const applyLoadedSession = useCallback(
+    (loaded: LoadedLoopSession, isAutoResume: boolean) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      hydratingRef.current = true;
+      clearPendingSaveTimer();
+      clearPoll();
+      clearTailTimers();
+      jobRef.current = null;
+      engine.stopTransport();
+      engine.endCaptureRetention();
+      engine.setCountOutBoundary(null);
+      drumsPlayingRef.current = false;
+      setDrumsPlaying(false);
+      setPendingCut(null);
+      setBeat(IDLE_BEAT);
+
+      const { session, audioByLayerId } = loaded;
+      const targetSr = engine.sampleRate;
+      const clampedBpm = clampToolBpm(session.bpm);
+      const clampedMeter = Math.max(2, Math.min(7, Math.round(session.beatsPerBar)));
+
+      const restoredParts: InternalPart[] = [];
+      const allLayerIds: string[] = [];
+      const allPartIds: string[] = [];
+
+      for (let pi = 0; pi < session.parts.length; pi++) {
+        const sp = session.parts[pi];
+        allPartIds.push(sp.id);
+        const clampedBars = clampLoopBars(sp.bars);
+        const partTotalBeats = clampedBars * clampedMeter;
+        const restoredLayers: InternalLayer[] = [];
+
+        for (let li = 0; li < sp.layers.length; li++) {
+          const sl = sp.layers[li];
+          const audio = audioByLayerId.get(sl.id);
+          if (!audio || audio.samples.length === 0) continue;
+          allLayerIds.push(sl.id);
+
+          const nativeRaw = resampleLoopBuffer(audio.samples, audio.sampleRate, targetSr);
+          const nativeBars = clampLoopBars(sl.nativeBars || clampedBars);
+          const rawBuffer = tileNativeBlock(nativeRaw, nativeBars, clampedBars);
+
+          let processedBuffer: Float32Array = rawBuffer;
+          let markers: TightenMarker[] = [];
+          let alignedCount = 0;
+          let medianErrorBeforeMs: number | null = null;
+          let medianErrorAfterMs: number | null = null;
+          let transientSamples: number[] = [];
+
+          if (sl.tighten > 0 || sl.pocketShiftMs !== 0) {
+            const ref = li === 0 ? undefined : restoredLayers[0]?.transientSamples.length >= 2 ? restoredLayers[0].transientSamples : undefined;
+            const res = tightenLoopGroove(rawBuffer, targetSr, partTotalBeats, {
+              pocketShiftMs: sl.pocketShiftMs,
+              tighten: sl.tighten / 100,
+              subdivision: 2,
+              referenceTransients: ref,
+            });
+            processedBuffer = res.buffer;
+            markers = res.markers;
+            alignedCount = res.alignedCount;
+            medianErrorBeforeMs = res.medianErrorBeforeMs;
+            medianErrorAfterMs = res.medianErrorAfterMs;
+            transientSamples = detectLoopTransients(processedBuffer, targetSr).map((t) => t.sample);
+          }
+          if (sl.autotune.amount > 0) {
+            processedBuffer = applyVocalAutotune(processedBuffer, targetSr, sl.autotune);
+          }
+
+          restoredLayers.push({
+            id: sl.id,
+            name: sl.name,
+            tone: sl.tone,
+            fx: { ...sl.fx },
+            autotune: { ...sl.autotune },
+            volume: sl.volume,
+            pan: sl.pan,
+            muted: sl.muted,
+            pocketShiftMs: sl.pocketShiftMs,
+            autoPocketMs: sl.autoPocketMs,
+            tighten: sl.tighten,
+            peaks: sl.peaks.length > 0 ? sl.peaks : computeWaveformPeaks(processedBuffer, 140),
+            markers,
+            alignedCount,
+            medianErrorBeforeMs,
+            medianErrorAfterMs,
+            tailWrapped: sl.tailWrapped,
+            nativeBars,
+            sampleRate: targetSr,
+            nativeRawBuffer: nativeRaw,
+            rawBuffer,
+            processedBuffer,
+            transientSamples,
+          });
+        }
+
+        restoredParts.push({
+          id: sp.id,
+          label: partLetter(pi),
+          name: sp.name || defaultPartName(pi),
+          bars: clampedBars,
+          repeats: clampPartRepeats(sp.repeats),
+          groove: sp.groove,
+          barHistory: Array.isArray(sp.barHistory) ? [...sp.barHistory] : [],
+          layers: restoredLayers,
+        });
+      }
+
+      if (restoredParts.length === 0) {
+        restoredParts.push({
+          id: "part-1",
+          label: "A",
+          name: "Verse",
+          bars: 4,
+          repeats: 1,
+          groove: true,
+          barHistory: [],
+          layers: [],
+        });
+      }
+
+      partSerial.current = nextSerialFromIds(allPartIds, "part-", restoredParts.length + 1);
+      layerSerial.current = nextSerialFromIds(allLayerIds, "layer-", allLayerIds.length + 1);
+
+      partsRef.current = restoredParts;
+      const activePart = restoredParts.find((p) => p.id === session.activePartId) ?? restoredParts[0];
+      activePartIdRef.current = activePart.id;
+      setActivePartIdState(activePart.id);
+      queuedPartIdRef.current = null;
+      queuedRecordNewRef.current = false;
+      setQueuedPartIdState(null);
+      setQueuedRecordNewState(false);
+      partPlayModeRef.current = session.partPlayMode;
+      setPartPlayModeState(session.partPlayMode);
+      chainRepeatIndexRef.current = 0;
+      setChainRepeatIndex(0);
+      scheduledSwapTimeRef.current = -1;
+
+      setBpmState(clampedBpm);
+      setBeatsPerBarState(clampedMeter);
+      setBarChoiceState(session.barChoice);
+      setActiveBars(activePart.bars);
+      setGrooveState(session.groove);
+      setGrooveMuted(session.grooveMuted);
+      setGrooveGainState(session.grooveGain);
+      setSoloId(null);
+      setBlocks([]);
+      setArrangementModeState(false);
+      setSoloBlockId(null);
+
+      activeSessionIdRef.current = session.id;
+      sessionCreatedAtRef.current = session.createdAt;
+      sessionNameRef.current = session.name;
+      sessionStarredRef.current = session.starred;
+      dirtyAudioIdsRef.current.clear();
+      setActiveSessionIdState(session.id);
+      setSessionNameState(session.name);
+      setSessionStarredState(session.starred);
+      setSessionSaveState("saved");
+      saveActiveLoopSessionId(session.id);
+
+      const first = activePart.layers[0];
+      if (first) {
+        engine.loadPartLayers(activePart.layers.map(toPlaybackConfig), {
+          bpm: clampedBpm,
+          beatsPerBar: clampedMeter,
+          totalBeats: activePart.bars * clampedMeter,
+          loopSamples: first.rawBuffer.length,
+          grooveAllowed: session.partPlayMode === "chain" ? activePart.groove : true,
+        });
+        // Mark false so pressing Play/Export after a cold page load always re-syncs once AudioContext is initialized!
+        engineLayersSyncedRef.current = false;
+      } else {
+        engine.clearLayers();
+        engineLayersSyncedRef.current = true;
+      }
+
+      syncPublicLayers();
+      setPhase(activePart.layers.length > 0 ? "stopped" : "empty");
+      const recParts = restoredParts.filter((p) => p.layers.length > 0).length;
+      const totalTracks = restoredParts.reduce((sum, p) => sum + p.layers.length, 0);
+      setStatusNote(
+        `${isAutoResume ? "Resumed" : "Loaded"} "${session.name}" (${clampedBpm} BPM · ${recParts} ${recParts === 1 ? "part" : "parts"} · ${totalTracks} ${totalTracks === 1 ? "track" : "tracks"}).`,
+      );
+      hydratingRef.current = false;
+    },
+    [clearPendingSaveTimer, clearPoll, clearTailTimers, syncPublicLayers],
+  );
+
   // Keep engine groove settings synced.
   useEffect(() => {
     engineRef.current?.setGroove(groove, grooveMuted, grooveGain);
@@ -636,12 +1011,46 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         });
       }
     } else if (!active) {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+        void persistSessionFnRef.current();
+      }
       engine.stopTransport();
       engine.setMonitor(false);
       drumsPlayingRef.current = false;
       setDrumsPlaying(false);
     }
   }, [active, inputReady, input]);
+
+  // Refresh saved Loop Library & auto-resume the last active session on mount (non-destructive if user already started recording).
+  const autoResumeAttemptedRef = useRef(false);
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    void listLoopSessions().then((list) => {
+      if (!cancelled) setLibrarySessions(list);
+    });
+    if (!autoResumeAttemptedRef.current) {
+      autoResumeAttemptedRef.current = true;
+      const lastId = loadActiveLoopSessionId();
+      if (lastId && phaseRef.current === "empty" && !hasAnyRecordedLayers()) {
+        const gen = ++sessionLoadGenRef.current;
+        void loadLoopSession(lastId).then((loaded) => {
+          if (cancelled || sessionLoadGenRef.current !== gen) return;
+          if (phaseRef.current !== "empty" || hasAnyRecordedLayers()) return;
+          if (!loaded) {
+            saveActiveLoopSessionId(null);
+            return;
+          }
+          applyLoadedSession(loaded, true);
+        });
+      }
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [active, applyLoadedSession, hasAnyRecordedLayers]);
 
   // Subscribe to live monitor AudioContext state changes (active / standby / suspended / off).
   useEffect(() => {
@@ -691,9 +1100,14 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     monitorOutputId,
   ]);
 
-  // Full cleanup on unmount.
+  // Full cleanup on unmount (flushing any pending auto-save immediately).
   useEffect(() => {
     return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+        void persistSessionFnRef.current();
+      }
       clearPoll();
       clearTailTimers();
       calibCleanup.current?.();
@@ -912,6 +1326,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         medianErrorAfterMs: null,
         tailWrapped: alreadyPastTail,
         nativeBars: job.bars,
+        sampleRate: sr,
         nativeRawBuffer: rawImmediate,
         rawBuffer: rawImmediate,
         processedBuffer: rawImmediate,
@@ -923,6 +1338,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       // Recording at the current expanded bar length commits any prior manual x2 step.
       targetPart.barHistory = [];
       internalLayers.current = targetPart.layers;
+      engineLayersSyncedRef.current = true;
+      dirtyAudioIdsRef.current.add(id);
       setBlocks((prev) => addLayerToArrangement(prev, id));
 
       if (isLayerOne && job.reanchorOnFinish) {
@@ -939,6 +1356,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
 
       processAndPushLayer(layer, job.totalBeats, isLayerOne);
       syncPublicLayers();
+      scheduleAutoSave();
 
       const applyPrintedPedals = (targetLayer: InternalLayer, dryRaw: Float32Array) => {
         const s = settingsRef.current;
@@ -959,7 +1377,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
             live.processedBuffer = live.rawBuffer;
             live.peaks = computeWaveformPeaks(live.rawBuffer, 140);
           }
+          dirtyAudioIdsRef.current.add(id);
           syncPublicLayers();
+          scheduleAutoSave();
         };
         if (isVoiceCapture) {
           if (!hasVocalProcessing(s.vocalboard)) return;
@@ -1015,13 +1435,15 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
             live.processedBuffer = live.rawBuffer;
             live.peaks = computeWaveformPeaks(live.rawBuffer, 140);
           }
+          dirtyAudioIdsRef.current.add(id);
           syncPublicLayers();
+          scheduleAutoSave();
           applyPrintedPedals(live, rawWithTail);
         }, waitMs);
         tailTimers.current.add(timerId);
       }
     },
-    [getActivePart, processAndPushLayer, referenceTransients, syncPublicLayers],
+    [getActivePart, processAndPushLayer, referenceTransients, scheduleAutoSave, syncPublicLayers],
   );
 
   /** Finalize an unquantized On-Strum Free Layer 1 (no tempo grid) with automatic BPM/seam detection. */
@@ -1087,6 +1509,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         medianErrorAfterMs: null,
         tailWrapped: true,
         nativeBars: aligned.estimatedBars,
+        sampleRate: sr,
         nativeRawBuffer: aligned.buffer,
         rawBuffer: aligned.buffer,
         processedBuffer: aligned.buffer,
@@ -1096,6 +1519,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       targetPart.layers = [layer];
       targetPart.barHistory = [];
       internalLayers.current = targetPart.layers;
+      engineLayersSyncedRef.current = true;
+      dirtyAudioIdsRef.current.add(id);
       setBlocks((prev) => addLayerToArrangement(prev, id));
       engine.reanchorLoop({
         bpm: aligned.estimatedBpm,
@@ -1106,6 +1531,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       });
       processAndPushLayer(layer, totalB, true);
       syncPublicLayers();
+      scheduleAutoSave();
 
       if (snap.printPedals && snap.monitorSettings.fxMix > 1) {
         const fxMixPct = snap.monitorSettings.fxMix;
@@ -1125,7 +1551,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
               live.processedBuffer = live.rawBuffer;
               live.peaks = computeWaveformPeaks(live.rawBuffer, 140);
             }
+            dirtyAudioIdsRef.current.add(id);
             syncPublicLayers();
+            scheduleAutoSave();
           });
         }
       }
@@ -1135,7 +1563,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       setPhase("playing");
       setStatusNote(`${targetPart.label} · ${aligned.estimatedBars}b at ~${aligned.estimatedBpm} bpm.`);
     },
-    [getActivePart, processAndPushLayer, syncPublicLayers],
+    [getActivePart, processAndPushLayer, scheduleAutoSave, syncPublicLayers],
   );
 
   /** Start polling the AudioContext sample frame for bar-accurate recording / overdub transitions. */
@@ -1179,6 +1607,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   /** Begin recording Layer 1. Dynamic ("free") stays open-ended until the player flips to cut! */
   const beginFirstLayer = useCallback(
     async (immediateFromStrumFrame?: number, triggeredBySwitch = false) => {
+      sessionLoadGenRef.current++;
       const ok = await prepareForRecording();
       if (!ok) return;
       const engine = engineRef.current;
@@ -1552,6 +1981,21 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       void engine.init().then(() => {
         const s = settingsRef.current;
         const active = getActivePart();
+        const activeFirst = active.layers[0];
+        if (!activeFirst) {
+          setPhase("empty");
+          return;
+        }
+        if (!engineLayersSyncedRef.current) {
+          engine.loadPartLayers(active.layers.map(toPlaybackConfig), {
+            bpm: s.bpm,
+            beatsPerBar: s.beatsPerBar,
+            totalBeats: active.bars * s.beatsPerBar,
+            loopSamples: activeFirst.rawBuffer.length,
+            grooveAllowed: partPlayModeRef.current === "chain" ? active.groove : true,
+          });
+          engineLayersSyncedRef.current = true;
+        }
         chainRepeatIndexRef.current = 0;
         setChainRepeatIndex(0);
         scheduledSwapTimeRef.current = -1;
@@ -1559,7 +2003,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
           bpm: s.bpm,
           beatsPerBar: s.beatsPerBar,
           totalBeats: active.bars * s.beatsPerBar,
-          loopSamples: first.rawBuffer.length,
+          loopSamples: activeFirst.rawBuffer.length,
           countInBeats: 0,
         });
         engine.setPartGrooveAllowed(partPlayModeRef.current === "chain" ? active.groove : true);
@@ -1875,8 +2319,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       if (!drumsPlayingRef.current) {
         setPhase(target.layers.length > 0 ? "stopped" : "empty");
       }
+      if (hasAnyRecordedLayers()) scheduleAutoSave();
     },
-    [prepareForRecording, syncPublicLayers],
+    [hasAnyRecordedLayers, prepareForRecording, scheduleAutoSave, syncPublicLayers],
   );
 
   /** Create a new Song Part (e.g. Part B Chorus) — if playing, queues Beat 1 transition straight into recording it! */
@@ -1927,7 +2372,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       setPhase("empty");
     }
     setStatusNote(`${newPart.label} · ${newPart.name} ready — press Space to record.`);
-  }, [prepareForRecording, syncPublicLayers]);
+    if (hasAnyRecordedLayers()) scheduleAutoSave();
+  }, [hasAnyRecordedLayers, prepareForRecording, scheduleAutoSave, syncPublicLayers]);
 
   const updatePart = useCallback(
     (partId: string, patch: { name?: string; repeats?: number; groove?: boolean }) => {
@@ -1942,8 +2388,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         }
       }
       syncPublicLayers();
+      if (hasAnyRecordedLayers()) scheduleAutoSave();
     },
-    [syncPublicLayers],
+    [hasAnyRecordedLayers, scheduleAutoSave, syncPublicLayers],
   );
 
   const removePart = useCallback(
@@ -1986,22 +2433,27 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         setPhase(fallback.layers.length > 0 ? "stopped" : "empty");
       }
       syncPublicLayers();
+      if (hasAnyRecordedLayers()) scheduleAutoSave();
     },
-    [syncPublicLayers],
+    [hasAnyRecordedLayers, scheduleAutoSave, syncPublicLayers],
   );
 
-  const setPartPlayMode = useCallback((mode: PartPlayMode) => {
-    partPlayModeRef.current = mode;
-    setPartPlayModeState(mode);
-    chainRepeatIndexRef.current = 0;
-    setChainRepeatIndex(0);
-    if (mode === "loop-part") {
-      engineRef.current?.setPartGrooveAllowed(true);
-    } else {
-      const cur = partsRef.current.find((p) => p.id === activePartIdRef.current);
-      if (cur) engineRef.current?.setPartGrooveAllowed(cur.groove);
-    }
-  }, []);
+  const setPartPlayMode = useCallback(
+    (mode: PartPlayMode) => {
+      partPlayModeRef.current = mode;
+      setPartPlayModeState(mode);
+      chainRepeatIndexRef.current = 0;
+      setChainRepeatIndex(0);
+      if (mode === "loop-part") {
+        engineRef.current?.setPartGrooveAllowed(true);
+      } else {
+        const cur = partsRef.current.find((p) => p.id === activePartIdRef.current);
+        if (cur) engineRef.current?.setPartGrooveAllowed(cur.groove);
+      }
+      if (hasAnyRecordedLayers()) scheduleAutoSave();
+    },
+    [hasAnyRecordedLayers, scheduleAutoSave],
+  );
 
   /**
    * Re-tile all tracks in `part` cleanly from their retained lossless `nativeRawBuffer` blocks
@@ -2052,8 +2504,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     if (nextBars > MAX_LOOP_BARS) return;
     active.barHistory = [...active.barHistory, active.bars];
     rescalePartToBars(active, nextBars);
+    scheduleAutoSave();
     setStatusNote(`Extended to ${nextBars} bars (base blocks retained — Undo or Restore to revert).`);
-  }, [getActivePart, rescalePartToBars]);
+  }, [getActivePart, rescalePartToBars, scheduleAutoSave]);
 
   /** Restore an expanded loop cleanly back to its previous or base recorded bar duration. */
   const shrinkLoopLength = useCallback(() => {
@@ -2065,8 +2518,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     active.barHistory = active.barHistory.slice(0, -1);
     const targetBars = Math.max(minNeeded, popped < active.bars ? popped : minNeeded);
     rescalePartToBars(active, targetBars);
+    scheduleAutoSave();
     setStatusNote(`Restored loop to ${targetBars} ${targetBars === 1 ? "bar" : "bars"}.`);
-  }, [getActivePart, rescalePartToBars]);
+  }, [getActivePart, rescalePartToBars, scheduleAutoSave]);
 
   const undoLayer = useCallback(() => {
     const engine = engineRef.current;
@@ -2107,6 +2561,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       setBeat(IDLE_BEAT);
       setPhase("empty");
       syncPublicLayers();
+      if (hasAnyRecordedLayers()) scheduleAutoSave();
       setStatusNote(`Cleared last track in ${active.label}.`);
       return;
     }
@@ -2115,47 +2570,70 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     const minNeeded = requiredPartBars(active.layers, active.bars);
     if (active.bars > minNeeded && active.barHistory.length === 0) {
       rescalePartToBars(active, minNeeded);
+      scheduleAutoSave();
       setStatusNote(`Removed ${last.name} · restored loop to ${minNeeded} ${minNeeded === 1 ? "bar" : "bars"}.`);
       return;
     }
 
     syncPublicLayers();
+    scheduleAutoSave();
     setStatusNote(`Removed ${last.name}.`);
-  }, [clearPoll, clearTailTimers, getActivePart, rescalePartToBars, shrinkLoopLength, soloId, syncPublicLayers]);
+  }, [clearPoll, clearTailTimers, getActivePart, hasAnyRecordedLayers, rescalePartToBars, scheduleAutoSave, shrinkLoopLength, soloId, syncPublicLayers]);
+
+  /** Reset workspace to a clean empty Part A without deleting any saved loops from the Library. */
+  const resetWorkspace = useCallback(
+    (note: string) => {
+      sessionLoadGenRef.current++;
+      clearPendingSaveTimer();
+      clearPoll();
+      clearTailTimers();
+      jobRef.current = null;
+      partSerial.current = 2;
+      partsRef.current = [
+        { id: "part-1", label: "A", name: "Verse", bars: 4, repeats: 1, groove: true, barHistory: [], layers: [] },
+      ];
+      activePartIdRef.current = "part-1";
+      setActivePartIdState("part-1");
+      queuedPartIdRef.current = null;
+      queuedRecordNewRef.current = false;
+      setQueuedPartIdState(null);
+      setQueuedRecordNewState(false);
+      partPlayModeRef.current = "loop-part";
+      setPartPlayModeState("loop-part");
+      chainRepeatIndexRef.current = 0;
+      setChainRepeatIndex(0);
+      internalLayers.current = [];
+      engineLayersSyncedRef.current = true;
+      engineRef.current?.stopTransport();
+      engineRef.current?.clearLayers();
+      drumsPlayingRef.current = false;
+      setDrumsPlaying(false);
+      setSoloId(null);
+      setPendingCut(null);
+      setBlocks([]);
+      setArrangementModeState(false);
+      setSoloBlockId(null);
+      setBeat(IDLE_BEAT);
+      activeSessionIdRef.current = null;
+      sessionNameRef.current = "";
+      sessionStarredRef.current = false;
+      dirtyAudioIdsRef.current.clear();
+      setActiveSessionIdState(null);
+      setSessionNameState("");
+      setSessionStarredState(false);
+      setSessionSaveState("idle");
+      saveActiveLoopSessionId(null);
+      syncPublicLayers();
+      setPhase("empty");
+      setStatusNote(note);
+    },
+    [clearPendingSaveTimer, clearPoll, clearTailTimers, syncPublicLayers],
+  );
 
   const clearAll = useCallback(() => {
-    clearPoll();
-    clearTailTimers();
-    jobRef.current = null;
-    partSerial.current = 2;
-    partsRef.current = [
-      { id: "part-1", label: "A", name: "Verse", bars: 4, repeats: 1, groove: true, barHistory: [], layers: [] },
-    ];
-    activePartIdRef.current = "part-1";
-    setActivePartIdState("part-1");
-    queuedPartIdRef.current = null;
-    queuedRecordNewRef.current = false;
-    setQueuedPartIdState(null);
-    setQueuedRecordNewState(false);
-    partPlayModeRef.current = "loop-part";
-    setPartPlayModeState("loop-part");
-    chainRepeatIndexRef.current = 0;
-    setChainRepeatIndex(0);
-    internalLayers.current = [];
-    engineRef.current?.stopTransport();
-    engineRef.current?.clearLayers();
-    drumsPlayingRef.current = false;
-    setDrumsPlaying(false);
-    setSoloId(null);
-    setPendingCut(null);
-    setBlocks([]);
-    setArrangementModeState(false);
-    setSoloBlockId(null);
-    setBeat(IDLE_BEAT);
-    syncPublicLayers();
-    setPhase("empty");
-    setStatusNote("Cleared all parts.");
-  }, [clearPoll, clearTailTimers, syncPublicLayers]);
+    const hadSaved = activeSessionIdRef.current !== null;
+    resetWorkspace(hadSaved ? "Cleared workspace (saved loops kept in Library)." : "Cleared all parts.");
+  }, [resetWorkspace]);
 
   const updateLayer = useCallback(
     (id: string, patch: LooperLayerPatch) => {
@@ -2238,8 +2716,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         });
       }
       syncPublicLayers();
+      scheduleAutoSave();
     },
-    [processAndPushLayer, syncPublicLayers],
+    [processAndPushLayer, scheduleAutoSave, syncPublicLayers],
   );
 
   const autoAlignLayer = useCallback(
@@ -2256,13 +2735,14 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       // Keep Auto-Pocket 100% bit-exact lossless (circular shift only) — never silently force WSOLA tightening!
       processAndPushLayer(layer, totalB, idx === 0);
       syncPublicLayers();
+      scheduleAutoSave();
       setStatusNote(
         layer.tighten > 0
           ? `${layer.name} aligned (pocket ${pocket.shiftMs >= 0 ? "+" : ""}${pocket.shiftMs} ms, tighten ${layer.tighten}%).`
           : `${layer.name} pocket aligned (${pocket.shiftMs >= 0 ? "+" : ""}${pocket.shiftMs} ms · lossless raw audio).`,
       );
     },
-    [processAndPushLayer, referenceTransients, syncPublicLayers],
+    [processAndPushLayer, referenceTransients, scheduleAutoSave, syncPublicLayers],
   );
 
   const toggleSolo = useCallback((id: string) => {
@@ -2296,6 +2776,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         setBeat(IDLE_BEAT);
         setPhase("empty");
         syncPublicLayers();
+        if (hasAnyRecordedLayers()) scheduleAutoSave();
         setStatusNote(`All tracks removed from ${active.label}.`);
         return;
       }
@@ -2303,12 +2784,14 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       const minNeeded = requiredPartBars(active.layers, active.bars);
       if (active.bars > minNeeded && active.barHistory.length === 0) {
         rescalePartToBars(active, minNeeded);
+        scheduleAutoSave();
         setStatusNote(`Track removed · restored loop to ${minNeeded} ${minNeeded === 1 ? "bar" : "bars"}.`);
         return;
       }
       syncPublicLayers();
+      scheduleAutoSave();
     },
-    [getActivePart, rescalePartToBars, soloId, syncPublicLayers],
+    [getActivePart, hasAnyRecordedLayers, rescalePartToBars, scheduleAutoSave, soloId, syncPublicLayers],
   );
 
   // Song Block Arrangement actions
@@ -2399,7 +2882,23 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     }
     const activeBlocks = s.arrangementMode && s.blocks.length > 0 ? s.blocks : undefined;
     setStatusNote(activeBlocks ? "Rendering arranged song WAV with FX…" : "Rendering stereo WAV with FX…");
-    void engine.exportMixWavWithFx(2, activeBlocks).then((bytes) => {
+    void (async () => {
+      if (!engineLayersSyncedRef.current) {
+        await engine.init();
+        const active = getActivePart();
+        const first = active.layers[0];
+        if (first) {
+          engine.loadPartLayers(active.layers.map(toPlaybackConfig), {
+            bpm: s.bpm,
+            beatsPerBar: s.beatsPerBar,
+            totalBeats: active.bars * s.beatsPerBar,
+            loopSamples: first.rawBuffer.length,
+            grooveAllowed: partPlayModeRef.current === "chain" ? active.groove : true,
+          });
+          engineLayersSyncedRef.current = true;
+        }
+      }
+      const bytes = await engine.exportMixWavWithFx(2, activeBlocks);
       if (!bytes) return;
       const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "audio/wav" });
       const url = URL.createObjectURL(blob);
@@ -2415,8 +2914,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
           ? `Exported full ${s.blocks.length}-block song WAV with per-track FX.`
           : "Exported 2-cycle stereo WAV mix with FX.",
       );
-    });
-  }, []);
+    })();
+  }, [getActivePart]);
 
   /** Built-in 10-click Sync Check: measures round-trip hardware lag using Piekey's proven `fitLatency`. */
   const cancelCalibration = useCallback(() => {
@@ -2557,23 +3056,31 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     }
   }, [getActivePart, syncPublicLayers]);
 
-  const setGroove = useCallback((next: GrooveStyle) => {
-    setGrooveState(next);
-    if (next !== "off") {
-      setGrooveMuted(false);
-    } else if (drumsPlayingRef.current && phaseRef.current === "empty") {
-      engineRef.current?.stopTransport();
-      drumsPlayingRef.current = false;
-      setDrumsPlaying(false);
-      setBeat(IDLE_BEAT);
-    }
-  }, []);
+  const setGroove = useCallback(
+    (next: GrooveStyle) => {
+      setGrooveState(next);
+      if (next !== "off") {
+        setGrooveMuted(false);
+      } else if (drumsPlayingRef.current && phaseRef.current === "empty") {
+        engineRef.current?.stopTransport();
+        drumsPlayingRef.current = false;
+        setDrumsPlaying(false);
+        setBeat(IDLE_BEAT);
+      }
+      if (hasAnyRecordedLayers()) scheduleAutoSave();
+    },
+    [hasAnyRecordedLayers, scheduleAutoSave],
+  );
 
-  const setGrooveGain = useCallback((next: number) => {
-    const clamped = Math.max(0, Math.min(1, next));
-    setGrooveGainState(clamped);
-    saveGrooveGain(clamped);
-  }, []);
+  const setGrooveGain = useCallback(
+    (next: number) => {
+      const clamped = Math.max(0, Math.min(1, next));
+      setGrooveGainState(clamped);
+      saveGrooveGain(clamped);
+      if (hasAnyRecordedLayers()) scheduleAutoSave();
+    },
+    [hasAnyRecordedLayers, scheduleAutoSave],
+  );
 
   /** Independent drum groove toggle: starts/stops free Drum Jam when empty, or mutes/unmutes drums over a loop! */
   const toggleDrums = useCallback(() => {
@@ -2615,9 +3122,13 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     } else {
       setGrooveMuted((m) => !m);
     }
-  }, []);
+    if (hasAnyRecordedLayers()) scheduleAutoSave();
+  }, [hasAnyRecordedLayers, scheduleAutoSave]);
 
-  const toggleGrooveMute = useCallback(() => setGrooveMuted((m) => !m), []);
+  const toggleGrooveMute = useCallback(() => {
+    setGrooveMuted((m) => !m);
+    if (hasAnyRecordedLayers()) scheduleAutoSave();
+  }, [hasAnyRecordedLayers, scheduleAutoSave]);
   const toggleAutoFadeClick = useCallback(() => setAutoFadeClick((v) => !v), []);
   const toggleAutoAlign = useCallback(() => setAutoAlign((v) => !v), []);
 
@@ -2809,6 +3320,131 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     return loadLooperRoundTripMs() !== null;
   }, [calibRevision]);
 
+  // ---------- Loop Library management actions ----------
+
+  const renameCurrentSession = useCallback(
+    (name: string) => {
+      const clipped = name.slice(0, 48);
+      sessionNameRef.current = clipped;
+      setSessionNameState(clipped);
+      if (hasAnyRecordedLayers()) {
+        scheduleAutoSave();
+      } else if (activeSessionIdRef.current) {
+        const sid = activeSessionIdRef.current;
+        void updateLoopSessionMeta(sid, { name: clipped }).then(() => {
+          setLibrarySessions(loadLoopLibraryIndex());
+        });
+      }
+    },
+    [hasAnyRecordedLayers, scheduleAutoSave],
+  );
+
+  const saveCurrentSessionNow = useCallback(() => {
+    if (!hasAnyRecordedLayers()) return;
+    scheduleAutoSave(true);
+  }, [hasAnyRecordedLayers, scheduleAutoSave]);
+
+  const saveSessionCopy = useCallback(() => {
+    if (!hasAnyRecordedLayers()) return;
+    const base = (sessionNameRef.current || defaultLoopSessionName(settingsRef.current.bpm))
+      .replace(/\s*\(copy(?:\s+\d+)?\)$/i, "")
+      .trim();
+    const copyName = `${base || "Loop"} (copy)`.slice(0, 48);
+    clearPendingSaveTimer();
+    void persistActiveSession({ forceNewId: true, overrideName: copyName }).then(() => {
+      setStatusNote(`Saved copy "${copyName}" to Library.`);
+    });
+  }, [clearPendingSaveTimer, hasAnyRecordedLayers, persistActiveSession]);
+
+  const newSession = useCallback(() => {
+    if (saveTimerRef.current !== null && hasAnyRecordedLayers()) {
+      clearPendingSaveTimer();
+      void persistActiveSession();
+    }
+    resetWorkspace("New loop ready — press Space to record.");
+  }, [clearPendingSaveTimer, hasAnyRecordedLayers, persistActiveSession, resetWorkspace]);
+
+  const loadSavedSession = useCallback(
+    (sessionId: string) => {
+      if (phaseRef.current === "calibrating" || phaseRef.current === "recording" || phaseRef.current === "overdubbing") {
+        return;
+      }
+      const gen = ++sessionLoadGenRef.current;
+      void (async () => {
+        if (saveTimerRef.current !== null && hasAnyRecordedLayers()) {
+          clearPendingSaveTimer();
+          await persistActiveSession();
+        }
+        const loaded = await loadLoopSession(sessionId);
+        if (sessionLoadGenRef.current !== gen) return;
+        if (!loaded) {
+          setError("Saved loop audio could not be found in browser storage.");
+          setLibrarySessions(await listLoopSessions());
+          return;
+        }
+        setError("");
+        applyLoadedSession(loaded, false);
+        setLibrarySessions(loadLoopLibraryIndex());
+      })();
+    },
+    [applyLoadedSession, clearPendingSaveTimer, hasAnyRecordedLayers, persistActiveSession],
+  );
+
+  const renameSavedSession = useCallback((sessionId: string, name: string) => {
+    const clean = name.trim().slice(0, 48) || "Untitled Loop";
+    if (activeSessionIdRef.current === sessionId) {
+      sessionNameRef.current = clean;
+      setSessionNameState(clean);
+    }
+    setLibrarySessions((prev) =>
+      sortLoopSummaries(prev.map((s) => (s.id === sessionId ? { ...s, name: clean, updatedAt: Date.now() } : s))),
+    );
+    void updateLoopSessionMeta(sessionId, { name: clean }).then(() => {
+      setLibrarySessions(loadLoopLibraryIndex());
+    });
+  }, []);
+
+  const toggleStarSavedSession = useCallback((sessionId: string) => {
+    const current = loadLoopLibraryIndex().find((s) => s.id === sessionId);
+    const nextStarred = !(current?.starred ?? (activeSessionIdRef.current === sessionId ? sessionStarredRef.current : false));
+    if (activeSessionIdRef.current === sessionId) {
+      sessionStarredRef.current = nextStarred;
+      setSessionStarredState(nextStarred);
+    }
+    setLibrarySessions((prev) =>
+      sortLoopSummaries(prev.map((s) => (s.id === sessionId ? { ...s, starred: nextStarred } : s))),
+    );
+    void updateLoopSessionMeta(sessionId, { starred: nextStarred }).then(() => {
+      setLibrarySessions(loadLoopLibraryIndex());
+    });
+  }, []);
+
+  const duplicateSavedSession = useCallback((sessionId: string) => {
+    void duplicateLoopSession(sessionId).then((copy) => {
+      setLibrarySessions(loadLoopLibraryIndex());
+      if (copy) setStatusNote(`Duplicated "${copy.name}".`);
+    });
+  }, []);
+
+  const deleteSavedSession = useCallback(
+    (sessionId: string) => {
+      if (activeSessionIdRef.current === sessionId) {
+        clearPendingSaveTimer();
+        activeSessionIdRef.current = null;
+        sessionStarredRef.current = false;
+        setActiveSessionIdState(null);
+        setSessionStarredState(false);
+        setSessionSaveState("idle");
+      }
+      setLibrarySessions((prev) => prev.filter((s) => s.id !== sessionId));
+      void deleteLoopSession(sessionId).then(() => {
+        setLibrarySessions(loadLoopLibraryIndex());
+        setStatusNote("Deleted saved loop from Library.");
+      });
+    },
+    [clearPendingSaveTimer],
+  );
+
   return {
     phase,
     bpm,
@@ -2862,6 +3498,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     error,
     beat,
     calibration,
+    librarySessions,
+    activeSessionId,
+    sessionName,
+    sessionStarred,
+    sessionSaveState,
     getPhase,
     getTakeProgress,
     getInputLevel,
@@ -2921,5 +3562,14 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     exportWav,
     startCalibration,
     cancelCalibration,
+    renameCurrentSession,
+    saveCurrentSessionNow,
+    saveSessionCopy,
+    newSession,
+    loadSavedSession,
+    renameSavedSession,
+    toggleStarSavedSession,
+    duplicateSavedSession,
+    deleteSavedSession,
   };
 }

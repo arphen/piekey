@@ -6,6 +6,17 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Local Loop Library with auto-save, auto-resume & hardware management drawer (2026-12-21)
+
+- **Hybrid local-first Loop Library storage (`src/looper/library.ts`)**:
+  - Added durable local loop persistence matching Piekey's storage split: lightweight `LoopSessionSummary[]` index (`guitar-looper-library-index-v1`) and active session pointer (`guitar-looper-active-session-v1`) live in `localStorage` for instant 0 ms library listing without risking `localStorage`'s ~5 MB quota, while full multi-part sessions and compact 16-bit PCM lossless native base blocks (`nativeRawBuffer` at `nativeBars`) live in IndexedDB (`guitar-looper-v1`, object stores `sessions` + `audio`) with automatic orphaned-track cleanup, sample-rate resampling (`resampleLoopBuffer`), metadata-only star/rename updates (never touching PCM audio), and graceful in-memory fallback.
+- **Seamless auto-save, cold auto-resume & non-destructive session workflow (`src/looper/useLooper.ts`)**:
+  - Auto-resumes the last active saved loop on mount directly into `"stopped"` state (zero autoplay blast; restores BPM, meter, groove style/gain, all Song Parts, Chain mode, tracks, per-track FX/autotune/pocket, and lossless `nativeBars` for `Restore Xb` / `Undo`), lazily syncing audio buffers into `LooperAudioEngine` on first Play or WAV export and guarding against clobbering fresh recordings if the player starts immediately.
+  - Auto-saves active sessions (~450 ms debounce with dirty-layer PCM tracking so mix/FX/part edits skip audio re-encoding, plus synchronous flush on close/unmount); `Clear` and `+ New Loop` cleanly detach into a fresh workspace without destroying saved loops in the Library.
+- **Hardware Loop Library drawer UI (`src/looper/LooperRoom.tsx`, `src/looper/looper.css`)**:
+  - Added the `Library · N` button (with live save-status LED dot) to the top studio rail (shortcut `L`, closes on `Escape`), clickable active-session name chip above tracks, and the dark-anodized `LOOP LIBRARY` drawer with editable active title, live save badge (`Saved`/`Saving…`), search, `All | ★` filter, `+ New Loop`, `Save Copy`, and 2-column saved loop cards supporting star/pin (`★`), 1-click `Load`, inline `Rename`, `Copy`, and inline-confirmed `Delete? Yes / No`.
+- **Verified:** `make check` (including new `fake-indexeddb` cold-restart persistence and mounted `LooperRoom` auto-resume/management tests in `src/__tests__/looper.test.tsx`), `npm run build:quiet`, and live browser inspection of the Looper console & Loop Library drawer with 0 console errors. **Runtime-unverified:** recording live microphone/interface audio into real browser IndexedDB across a browser restart.
+
 ## Looper 3-bay hardware console, independent drums, multi-part Song Sections, lossless base blocks & unity FX gain staging (2026-12-20)
 
 - **Unity-matched loop gain staging & calibrated FX DSP (`src/looper/dsp.ts`, `src/looper/fxDsp.ts`, `src/looper/pedalboard.ts`, `src/looper/vocalboard.ts`, `src/looper/engine.ts`, `src/looper/presets.ts`, `src/looper/useLooper.ts`)**:

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { IDBFactory } from "fake-indexeddb";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -21,6 +22,26 @@ import {
   wrapLoopBuffer,
 } from "../looper/dsp";
 import { LooperAudioEngine } from "../looper/engine";
+import {
+  decodeLoopPcm16,
+  deleteLoopSession,
+  duplicateLoopSession,
+  encodeLoopPcm16,
+  formatLoopAge,
+  formatLoopBytes,
+  listLoopSessions,
+  loadActiveLoopSessionId,
+  loadLoopLibraryIndex,
+  loadLoopSession,
+  resampleLoopBuffer,
+  resetLooperLibraryCacheForTests,
+  saveActiveLoopSessionId,
+  saveLoopSession,
+  sortLoopSummaries,
+  summarizeLoopSession,
+  updateLoopSessionMeta,
+  type StoredLoopSession,
+} from "../looper/library";
 import {
   clampPartRepeats,
   defaultPartName,
@@ -46,6 +67,7 @@ import {
 } from "../looper/arrangement";
 import {
   applyVocalAutotune,
+  defaultAutotuneSettings,
   detectVocalPitchFrame,
   snapMidiToScale,
 } from "../looper/autotune";
@@ -133,6 +155,11 @@ function addPluck(buf: Float32Array, atSample: number, freqHz = 220, amp = 0.55,
 }
 
 describe("looper DSP alignment & audio conditioning", () => {
+  afterEach(() => {
+    resetLooperLibraryCacheForTests();
+    vi.unstubAllGlobals();
+  });
+
   it("detects guitar plucks accurately within a few milliseconds", () => {
     const buf = new Float32Array(SR * 2);
     const hits = [0.1, 0.6, 1.1, 1.6];
@@ -1240,6 +1267,394 @@ describe("looper DSP alignment & audio conditioning", () => {
     await act(async () => { delB!.click(); });
     expect(host.querySelector('button[aria-label="Part B Chorus"]')).toBeNull();
     expect(host.querySelector('button[aria-label="Part A Verse"]')?.getAttribute("aria-pressed")).toBe("true");
+
+    await act(async () => { root.unmount(); });
+    host.remove();
+  });
+
+  it("persists multi-part loop sessions with lossless base-block PCM16 encoding, star sorting, duplicate, rename, and delete", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+
+    // PCM16 round-trip fidelity + sample-rate linear resampling (44.1 kHz -> 48 kHz)
+    const src = new Float32Array(256);
+    for (let i = 0; i < src.length; i++) src[i] = Math.sin((2 * Math.PI * i) / 32) * 0.7;
+    const decoded = decodeLoopPcm16(encodeLoopPcm16(src));
+    expect(decoded.length).toBe(src.length);
+    for (let i = 0; i < src.length; i++) {
+      expect(Math.abs(decoded[i] - src[i])).toBeLessThan(1e-4);
+    }
+    const resampled = resampleLoopBuffer(src, 44100, 48000);
+    expect(resampled.length).toBe(Math.round((src.length * 48000) / 44100));
+    expect(resampleLoopBuffer(src, 48000, 48000)).toBe(src);
+
+    // Formatting helpers
+    expect(formatLoopBytes(0)).toBe("0 KB");
+    expect(formatLoopBytes(512_000)).toBe("500 KB");
+    expect(formatLoopBytes(2_621_440)).toBe("2.5 MB");
+    expect(formatLoopAge(10_000, 20_000)).toBe("Just now");
+    expect(formatLoopAge(0, 5 * 60_000)).toBe("5m ago");
+    expect(formatLoopAge(0, 3 * 3600_000)).toBe("3h ago");
+
+    const mkSession = (id: string, name: string, bpm: number, updatedAt: number, starred = false): StoredLoopSession => ({
+      version: 1,
+      id,
+      name,
+      createdAt: updatedAt,
+      updatedAt,
+      starred,
+      bpm,
+      beatsPerBar: 4,
+      barChoice: "free",
+      groove: "drums",
+      grooveMuted: false,
+      grooveGain: 0.65,
+      activePartId: "part-1",
+      partPlayMode: "chain",
+      byteSize: 0,
+      parts: [
+        {
+          id: "part-1",
+          label: "A",
+          name: "Verse",
+          bars: 8,
+          repeats: 2,
+          groove: true,
+          barHistory: [4],
+          layers: [
+            {
+              id: "layer-1",
+              name: "Rhythm",
+              tone: "clean",
+              fx: defaultLayerFx("clean"),
+              autotune: defaultAutotuneSettings(),
+              volume: 0.9,
+              pan: 0,
+              muted: false,
+              pocketShiftMs: 0,
+              autoPocketMs: 0,
+              tighten: 0,
+              peaks: [],
+              tailWrapped: true,
+              nativeBars: 4,
+              sampleRate: SR,
+              nativeSampleCount: src.length,
+            },
+          ],
+        },
+      ],
+    });
+
+    const s1 = mkSession("loop-a", "F-G Groove", 104, 1000, false);
+    const s2 = mkSession("loop-b", "Blues Shuffle", 88, 2000, false);
+    await saveLoopSession(s1, new Map([["layer-1", { sampleRate: SR, samples: src }]]));
+    await saveLoopSession(s2, new Map([["layer-1", { sampleRate: SR, samples: src }]]));
+    saveActiveLoopSessionId("loop-a");
+
+    // Default sort is newest first
+    expect(loadLoopLibraryIndex().map((x) => x.id)).toEqual(["loop-b", "loop-a"]);
+    expect(loadActiveLoopSessionId()).toBe("loop-a");
+
+    // Starring loop-a pins it to the top of the library
+    await updateLoopSessionMeta("loop-a", { starred: true, name: "F-G Groove (Live)" });
+    const sorted = sortLoopSummaries(loadLoopLibraryIndex());
+    expect(sorted[0].id).toBe("loop-a");
+    expect(sorted[0].name).toBe("F-G Groove (Live)");
+    expect(sorted[0].starred).toBe(true);
+    expect(summarizeLoopSession(s1).partNames).toEqual(["A Verse"]);
+
+    // Simulate cold browser restart: wipe RAM cache and verify full session + PCM16 audio hydrate straight from IndexedDB!
+    resetLooperLibraryCacheForTests();
+    const listedAfterRestart = await listLoopSessions();
+    expect(listedAfterRestart[0].id).toBe("loop-a");
+    expect(listedAfterRestart[0].starred).toBe(true);
+    const loaded = await loadLoopSession("loop-a");
+    expect(loaded).not.toBeNull();
+    expect(loaded!.session.parts[0].layers[0].nativeBars).toBe(4);
+    const restoredSamples = loaded!.audioByLayerId.get("layer-1")!.samples;
+    expect(restoredSamples.length).toBe(src.length);
+    for (let i = 0; i < src.length; i += 16) {
+      expect(Math.abs(restoredSamples[i] - src[i])).toBeLessThan(1e-4);
+    }
+
+    // Duplicate clones into a third saved entry (and survives another cold cache wipe from IndexedDB)
+    const dup = await duplicateLoopSession("loop-a");
+    expect(dup).not.toBeNull();
+    expect(dup!.name).toBe("F-G Groove (Live) (copy)");
+    expect(loadLoopLibraryIndex().length).toBe(3);
+    resetLooperLibraryCacheForTests();
+    const loadedDup = await loadLoopSession(dup!.id);
+    expect(loadedDup?.audioByLayerId.get("layer-1")?.samples.length).toBe(src.length);
+
+    // Deleting the active session removes it from IndexedDB + localStorage index and clears the active pointer
+    await deleteLoopSession("loop-a");
+    resetLooperLibraryCacheForTests();
+    expect((await listLoopSessions()).some((x) => x.id === "loop-a")).toBe(false);
+    expect(await loadLoopSession("loop-a")).toBeNull();
+    expect(loadActiveLoopSessionId()).toBeNull();
+  });
+
+  it("auto-resumes the last saved multi-part loop session on mount and manages saved loops from the Library drawer", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+
+    const sampleBuf = new Float32Array(2048);
+    for (let i = 0; i < sampleBuf.length; i++) sampleBuf[i] = Math.sin((2 * Math.PI * i) / 48) * 0.4;
+
+    const fgSession: StoredLoopSession = {
+      version: 1,
+      id: "loop-fg",
+      name: "F-G Groove",
+      createdAt: 1_000,
+      updatedAt: 2_000,
+      starred: false,
+      bpm: 104,
+      beatsPerBar: 4,
+      barChoice: "free",
+      groove: "drums",
+      grooveMuted: false,
+      grooveGain: 0.65,
+      activePartId: "part-1",
+      partPlayMode: "chain",
+      byteSize: 0,
+      parts: [
+        {
+          id: "part-1",
+          label: "A",
+          name: "Verse",
+          bars: 8,
+          repeats: 2,
+          groove: true,
+          barHistory: [4],
+          layers: [
+            {
+              id: "layer-1",
+              name: "Rhythm",
+              tone: "clean",
+              fx: defaultLayerFx("clean"),
+              autotune: defaultAutotuneSettings(),
+              volume: 0.9,
+              pan: 0,
+              muted: false,
+              pocketShiftMs: 0,
+              autoPocketMs: 0,
+              tighten: 0,
+              peaks: computeWaveformPeaks(sampleBuf, 40),
+              tailWrapped: true,
+              nativeBars: 4,
+              sampleRate: SR,
+              nativeSampleCount: sampleBuf.length,
+            },
+          ],
+        },
+        {
+          id: "part-2",
+          label: "B",
+          name: "Chorus",
+          bars: 4,
+          repeats: 1,
+          groove: true,
+          barHistory: [],
+          layers: [
+            {
+              id: "layer-2",
+              name: "Chorus Lead",
+              tone: "lead",
+              fx: defaultLayerFx("lead"),
+              autotune: defaultAutotuneSettings(),
+              volume: 0.85,
+              pan: 0.2,
+              muted: false,
+              pocketShiftMs: 0,
+              autoPocketMs: 0,
+              tighten: 0,
+              peaks: computeWaveformPeaks(sampleBuf, 40),
+              tailWrapped: true,
+              nativeBars: 4,
+              sampleRate: SR,
+              nativeSampleCount: sampleBuf.length,
+            },
+          ],
+        },
+      ],
+    };
+
+    const bluesSession: StoredLoopSession = {
+      version: 1,
+      id: "loop-blues",
+      name: "Blues Shuffle",
+      createdAt: 1_500,
+      updatedAt: 1_500,
+      starred: false,
+      bpm: 88,
+      beatsPerBar: 4,
+      barChoice: 4,
+      groove: "swing",
+      grooveMuted: false,
+      grooveGain: 0.7,
+      activePartId: "part-1",
+      partPlayMode: "loop-part",
+      byteSize: 0,
+      parts: [
+        {
+          id: "part-1",
+          label: "A",
+          name: "12-Bar",
+          bars: 4,
+          repeats: 1,
+          groove: true,
+          barHistory: [],
+          layers: [
+            {
+              id: "layer-1",
+              name: "Shuffle",
+              tone: "warm",
+              fx: defaultLayerFx("warm"),
+              autotune: defaultAutotuneSettings(),
+              volume: 0.9,
+              pan: 0,
+              muted: false,
+              pocketShiftMs: 0,
+              autoPocketMs: 0,
+              tighten: 0,
+              peaks: computeWaveformPeaks(sampleBuf, 40),
+              tailWrapped: true,
+              nativeBars: 4,
+              sampleRate: SR,
+              nativeSampleCount: sampleBuf.length,
+            },
+          ],
+        },
+      ],
+    };
+
+    await saveLoopSession(
+      fgSession,
+      new Map([
+        ["layer-1", { sampleRate: SR, samples: sampleBuf }],
+        ["layer-2", { sampleRate: SR, samples: sampleBuf }],
+      ]),
+    );
+    await saveLoopSession(bluesSession, new Map([["layer-1", { sampleRate: SR, samples: sampleBuf }]]));
+    saveActiveLoopSessionId("loop-fg");
+    // Clear in-memory cache so LooperRoom truly hydrates from IndexedDB on cold mount!
+    resetLooperLibraryCacheForTests();
+
+    const onClose = vi.fn();
+    const input: InputApi = {
+      status: "listening",
+      error: null,
+      devices: [{ id: "scarlett", label: "Scarlett 2i2 USB" }],
+      deviceId: "scarlett",
+      paused: false,
+      setDeviceId: vi.fn(),
+      start: vi.fn(async () => undefined),
+      stop: vi.fn(),
+      autoStart: vi.fn(),
+      level: { current: 0 },
+      subscribe: () => () => undefined,
+      stream: () => null,
+    };
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root: Root = createRoot(host);
+
+    const waitUntil = async (pred: () => boolean, timeoutMs = 800) => {
+      const start = Date.now();
+      while (!pred() && Date.now() - start < timeoutMs) {
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 10));
+        });
+      }
+    };
+
+    await act(async () => {
+      root.render(<LooperRoom input={input} onClose={onClose} initialBpm={92} />);
+    });
+    // Allow async IndexedDB cold auto-resume to complete
+    await waitUntil(() => host.querySelector<HTMLInputElement>('input[aria-label="Tempo in BPM"]')?.value === "104");
+
+    // Auto-resumed F-G Groove: BPM = 104, Part A + Part B restored, lossless "Restore 4b" preserved!
+    const bpmInput = host.querySelector<HTMLInputElement>('input[aria-label="Tempo in BPM"]');
+    expect(bpmInput?.value).toBe("104");
+    expect(host.querySelector('button[aria-label="Part A Verse"]')).not.toBeNull();
+    expect(host.querySelector('button[aria-label="Part B Chorus"]')).not.toBeNull();
+    expect(host.textContent).toContain("F-G Groove");
+    expect(host.textContent).toContain("Restore 4b");
+
+    // Open Loop Library drawer
+    const libBtn = host.querySelector<HTMLButtonElement>(".lp-library-pill");
+    expect(libBtn?.textContent).toContain("Library · 2");
+    await act(async () => { libBtn!.click(); });
+
+    const drawer = host.querySelector('section[aria-label="Loop library"]');
+    expect(drawer).not.toBeNull();
+    expect(drawer!.querySelectorAll(".lp-lib-card").length).toBe(2);
+
+    // Star "Blues Shuffle" -> optimistic instant UI update + persists to IndexedDB, filters cleanly by starred
+    const starBlues = drawer!.querySelector<HTMLButtonElement>('button[aria-label="Star Blues Shuffle"]');
+    expect(starBlues).not.toBeNull();
+    await act(async () => { starBlues!.click(); });
+    const starredFilter = [...drawer!.querySelectorAll<HTMLButtonElement>(".lp-seg-btn")].find((b) => b.textContent?.includes("★"));
+    await act(async () => { starredFilter!.click(); });
+    expect(drawer!.querySelectorAll(".lp-lib-card").length).toBe(1);
+    expect(drawer!.textContent).toContain("Blues Shuffle");
+
+    // Switch back to All and load "Blues Shuffle" -> hydrates from IndexedDB and switches live workspace to 88 BPM!
+    const allFilter = [...drawer!.querySelectorAll<HTMLButtonElement>(".lp-seg-btn")].find((b) => b.textContent?.trim() === "All");
+    await act(async () => { allFilter!.click(); });
+    const loadBlues = drawer!.querySelector<HTMLButtonElement>('button[aria-label="Load Blues Shuffle"]');
+    await act(async () => { loadBlues!.click(); });
+    await waitUntil(() => host.querySelector<HTMLInputElement>('input[aria-label="Tempo in BPM"]')?.value === "88");
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Tempo in BPM"]')?.value).toBe("88");
+    expect(loadActiveLoopSessionId()).toBe("loop-blues");
+
+    // Duplicate "Blues Shuffle" -> creates 3rd library entry in IndexedDB
+    const dupBlues = drawer!.querySelector<HTMLButtonElement>('button[aria-label="Duplicate Blues Shuffle"]');
+    await act(async () => { dupBlues!.click(); });
+    await waitUntil(() => drawer!.querySelectorAll(".lp-lib-card").length === 3);
+    expect(drawer!.querySelectorAll(".lp-lib-card").length).toBe(3);
+
+    // Clicking "New Loop" starts fresh empty workspace WITHOUT deleting saved loops!
+    const newLoopBtn = drawer!.querySelector<HTMLButtonElement>(".lp-lib-new-btn");
+    await act(async () => { newLoopBtn!.click(); });
+    expect(loadActiveLoopSessionId()).toBeNull();
+    expect(drawer!.querySelectorAll(".lp-lib-card").length).toBe(3);
+
+    // Deleting a loop requires inline confirmation ("Delete? Yes / No")
+    const delFg = drawer!.querySelector<HTMLButtonElement>('button[aria-label="Delete F-G Groove"]');
+    await act(async () => { delFg!.click(); });
+    const confirmGroup = drawer!.querySelector('[aria-label="Confirm delete F-G Groove"]');
+    expect(confirmGroup).not.toBeNull();
+    const confirmYes = [...confirmGroup!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Yes");
+    await act(async () => { confirmYes!.click(); });
+    await waitUntil(() => drawer!.querySelectorAll(".lp-lib-card").length === 2);
+    expect(drawer!.querySelectorAll(".lp-lib-card").length).toBe(2);
+
+    // Escape closes the Loop Library drawer without closing the Looper room
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(host.querySelector('section[aria-label="Loop library"]')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Pressing 'L' toggles the Loop Library drawer back open
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "l", bubbles: true }));
+    });
+    expect(host.querySelector('section[aria-label="Loop library"]')).not.toBeNull();
 
     await act(async () => { root.unmount(); });
     host.remove();

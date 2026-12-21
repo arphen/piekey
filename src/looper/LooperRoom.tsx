@@ -12,6 +12,7 @@ import { useRoomRender } from "../pool/mode";
 import { clampToolBpm, MAX_TOOL_BPM, MIN_TOOL_BPM, tapTempo } from "../tools/timing";
 import { AUTOTUNE_KEYS, AUTOTUNE_SCALES, type AutotuneScale } from "./autotune";
 import { CAB_TYPES, REVERB_TYPES, type CabType, type DriveType, type ReverbType } from "./fxDsp";
+import { formatLoopAge, formatLoopBytes, type LoopSessionSummary } from "./library";
 import { formatChainLabel, MAX_SONG_PARTS, totalChainBars, type PartPlayMode, type SongPartSummary } from "./parts";
 import {
   countActivePedals,
@@ -44,7 +45,7 @@ import {
   type LayerFx,
 } from "./presets";
 import type { SwitchSensitivity } from "./switchDetector";
-import { useLooper, type LooperLayer, type LooperLayerPatch } from "./useLooper";
+import { useLooper, type LooperLayer, type LooperLayerPatch, type SessionSaveState } from "./useLooper";
 import {
   countActiveVocalModules,
   VOCAL_BOARD_PRESETS,
@@ -1877,6 +1878,377 @@ const EffectsStudioPanel = memo(function EffectsStudioPanel({
   );
 });
 
+/** Hardware Loop Library Drawer — browse, auto-resume, rename, star, duplicate, and manage saved loops. */
+const LoopLibraryPanel = memo(function LoopLibraryPanel({
+  sessions,
+  activeSessionId,
+  sessionName,
+  sessionStarred,
+  sessionSaveState,
+  hasAnyLayers,
+  busyRecording,
+  bpm,
+  beatsPerBar,
+  partCount,
+  layerCount,
+  onRenameCurrent,
+  onSaveNow,
+  onSaveCopy,
+  onNewSession,
+  onLoadSession,
+  onRenameSession,
+  onToggleStar,
+  onDuplicateSession,
+  onDeleteSession,
+  onClose,
+}: {
+  sessions: LoopSessionSummary[];
+  activeSessionId: string | null;
+  sessionName: string;
+  sessionStarred: boolean;
+  sessionSaveState: SessionSaveState;
+  hasAnyLayers: boolean;
+  busyRecording: boolean;
+  bpm: number;
+  beatsPerBar: number;
+  partCount: number;
+  layerCount: number;
+  onRenameCurrent(name: string): void;
+  onSaveNow(): void;
+  onSaveCopy(): void;
+  onNewSession(): void;
+  onLoadSession(sessionId: string): void;
+  onRenameSession(sessionId: string, name: string): void;
+  onToggleStar(sessionId: string): void;
+  onDuplicateSession(sessionId: string): void;
+  onDeleteSession(sessionId: string): void;
+  onClose(): void;
+}) {
+  const [query, setQuery] = useState("");
+  const [starredOnly, setStarredOnly] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const totalBytes = useMemo(() => sessions.reduce((sum, s) => sum + s.byteSize, 0), [sessions]);
+  const starredCount = useMemo(() => sessions.filter((s) => s.starred).length, [sessions]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return sessions.filter((s) => {
+      if (starredOnly && !s.starred) return false;
+      if (!q) return true;
+      if (s.name.toLowerCase().includes(q)) return true;
+      if (`${s.bpm}`.includes(q)) return true;
+      if (s.partNames.some((pn) => pn.toLowerCase().includes(q))) return true;
+      return false;
+    });
+  }, [sessions, query, starredOnly]);
+
+  const beginEdit = (item: LoopSessionSummary) => {
+    setConfirmDeleteId(null);
+    setEditingId(item.id);
+    setEditDraft(item.name);
+  };
+
+  const commitEdit = () => {
+    if (!editingId) return;
+    onRenameSession(editingId, editDraft);
+    setEditingId(null);
+  };
+
+  const saveBadgeLabel =
+    sessionSaveState === "saving"
+      ? "Saving…"
+      : sessionSaveState === "saved"
+        ? "Saved"
+        : sessionSaveState === "error"
+          ? "Storage full"
+          : "Unsaved";
+
+  return (
+    <section className="lp-library-panel" data-pool="calm" aria-label="Loop library">
+      <div className="lp-lib-head">
+        <div className="lp-lib-head-left">
+          <span className={`lp-bay-led ${sessions.length > 0 ? "is-lit" : ""}`} aria-hidden="true" />
+          <span className="lp-bay-title">LOOP LIBRARY</span>
+          <span className="lp-mon-status-chip">
+            {sessions.length} {sessions.length === 1 ? "loop" : "loops"}
+            {totalBytes > 0 ? ` · ${formatLoopBytes(totalBytes)}` : ""}
+          </span>
+        </div>
+
+        <div className="lp-lib-head-tools">
+          <div className="lp-lib-search-wrap">
+            <Glyph name="search" size={12} />
+            <input
+              type="search"
+              className="lp-lib-search"
+              aria-label="Search saved loops"
+              placeholder="Search…"
+              value={query}
+              onChange={(e) => setQuery(e.currentTarget.value)}
+            />
+          </div>
+
+          <div className="lp-seg-group" role="group" aria-label="Filter saved loops">
+            <button
+              type="button"
+              className={`lp-seg-btn ${!starredOnly ? "is-on" : ""}`}
+              aria-pressed={!starredOnly}
+              onClick={() => setStarredOnly(false)}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              className={`lp-seg-btn ${starredOnly ? "is-guitar-on" : ""}`}
+              aria-pressed={starredOnly}
+              title="Show starred loops only"
+              onClick={() => setStarredOnly(true)}
+            >
+              ★{starredCount > 0 ? ` ${starredCount}` : ""}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="lp-pill lp-lib-new-btn"
+            disabled={busyRecording}
+            title="Start a blank loop workspace (current loop stays saved)"
+            onClick={onNewSession}
+          >
+            <Glyph name="plus" size={11} />
+            <span>New Loop</span>
+          </button>
+
+          {hasAnyLayers ? (
+            <button
+              type="button"
+              className="lp-pill"
+              disabled={busyRecording}
+              title="Save a separate copy of the active loop"
+              onClick={onSaveCopy}
+            >
+              <Glyph name="copy" size={11} />
+              <span>Save Copy</span>
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            className="lp-mini-btn"
+            aria-label="Close loop library"
+            title="Close Library (Esc)"
+            onClick={onClose}
+          >
+            <Glyph name="close" size={11} />
+          </button>
+        </div>
+      </div>
+
+      {hasAnyLayers || activeSessionId ? (
+        <div className="lp-lib-active-bar" aria-label="Active loop session">
+          {activeSessionId ? (
+            <button
+              type="button"
+              className={`lp-lib-star-btn ${sessionStarred ? "is-starred" : ""}`}
+              aria-pressed={sessionStarred}
+              aria-label={sessionStarred ? "Unstar active loop" : "Star active loop"}
+              title={sessionStarred ? "Unstar" : "Pin to top"}
+              onClick={() => onToggleStar(activeSessionId)}
+            >
+              {sessionStarred ? "★" : "☆"}
+            </button>
+          ) : (
+            <span className="lp-bay-title">NOW</span>
+          )}
+          <input
+            type="text"
+            className="lp-lib-title-input"
+            aria-label="Current loop session name"
+            placeholder="Name this loop…"
+            maxLength={48}
+            value={sessionName}
+            onChange={(e) => onRenameCurrent(e.currentTarget.value)}
+            onBlur={onSaveNow}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.currentTarget.blur();
+              }
+            }}
+          />
+          <span className="lp-lib-active-meta">
+            {bpm} BPM · {beatsPerBar}/4 · {partCount}p · {layerCount}t
+          </span>
+          <span className={`lp-mon-status-chip lp-save-chip is-${sessionSaveState}`}>
+            {saveBadgeLabel}
+          </span>
+          {hasAnyLayers && sessionSaveState !== "saved" ? (
+            <button type="button" className="lp-mini-btn lp-lib-save-now" title="Save now" onClick={onSaveNow}>
+              <Glyph name="check" size={11} />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {filtered.length === 0 ? (
+        <div className="lp-lib-empty" role="status">
+          {sessions.length === 0
+            ? "Record a loop — it auto-saves locally so you can pick up right where you left off."
+            : "No loops match this filter."}
+        </div>
+      ) : (
+        <div className="lp-lib-grid" role="list" aria-label="Saved loop sessions">
+          {filtered.map((item) => {
+            const isLoaded = item.id === activeSessionId;
+            const isEditing = editingId === item.id;
+            const isConfirmingDel = confirmDeleteId === item.id;
+
+            return (
+              <article
+                key={item.id}
+                role="listitem"
+                className={`lp-lib-card ${isLoaded ? "is-loaded" : ""} ${item.starred ? "is-starred" : ""}`}
+              >
+                <div className="lp-lib-card-top">
+                  <button
+                    type="button"
+                    className={`lp-lib-star-btn ${item.starred ? "is-starred" : ""}`}
+                    aria-pressed={item.starred}
+                    aria-label={item.starred ? `Unstar ${item.name}` : `Star ${item.name}`}
+                    title={item.starred ? "Unstar" : "Pin to top"}
+                    onClick={() => onToggleStar(item.id)}
+                  >
+                    {item.starred ? "★" : "☆"}
+                  </button>
+
+                  {isEditing ? (
+                    <input
+                      type="text"
+                      className="lp-lib-card-rename"
+                      aria-label={`Rename ${item.name}`}
+                      maxLength={48}
+                      autoFocus
+                      value={editDraft}
+                      onChange={(e) => setEditDraft(e.currentTarget.value)}
+                      onBlur={commitEdit}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") commitEdit();
+                        else if (e.key === "Escape") {
+                          e.stopPropagation();
+                          setEditingId(null);
+                        }
+                      }}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      className="lp-lib-card-title-btn"
+                      disabled={busyRecording}
+                      aria-label={`Load ${item.name}`}
+                      title={isLoaded ? "Currently loaded" : `Load "${item.name}"`}
+                      onClick={() => onLoadSession(item.id)}
+                    >
+                      <span className="lp-lib-card-name">{item.name}</span>
+                      {isLoaded ? <span className="lp-part-badge is-live">LOADED</span> : null}
+                    </button>
+                  )}
+                </div>
+
+                <div className="lp-lib-card-specs">
+                  <span>{item.bpm} BPM</span>
+                  <span>{item.beatsPerBar}/4</span>
+                  <span>{item.partCount}p · {item.layerCount}t</span>
+                  <span>{formatLoopBytes(item.byteSize)}</span>
+                  <span className="lp-lib-card-age">{formatLoopAge(item.updatedAt)}</span>
+                </div>
+
+                {item.partNames.length > 0 ? (
+                  <div className="lp-lib-part-chips">
+                    {item.partNames.slice(0, 4).map((pn, idx) => (
+                      <span key={`${item.id}-p-${idx}`} className="lp-lib-part-chip">{pn}</span>
+                    ))}
+                    {item.partPlayMode === "chain" ? (
+                      <span className="lp-lib-part-chip is-chain">CHAIN</span>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <div className="lp-lib-card-actions">
+                  {isConfirmingDel ? (
+                    <div className="lp-lib-del-confirm" role="group" aria-label={`Confirm delete ${item.name}`}>
+                      <span className="lp-lib-del-prompt">Delete?</span>
+                      <button
+                        type="button"
+                        className="lp-lib-act-btn is-danger"
+                        onClick={() => {
+                          setConfirmDeleteId(null);
+                          onDeleteSession(item.id);
+                        }}
+                      >
+                        Yes
+                      </button>
+                      <button
+                        type="button"
+                        className="lp-lib-act-btn"
+                        onClick={() => setConfirmDeleteId(null)}
+                      >
+                        No
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className={`lp-lib-act-btn ${isLoaded ? "is-loaded-btn" : "is-primary"}`}
+                        disabled={busyRecording || isLoaded}
+                        onClick={() => onLoadSession(item.id)}
+                      >
+                        {isLoaded ? "Active" : "Load"}
+                      </button>
+                      <button
+                        type="button"
+                        className="lp-lib-act-btn"
+                        aria-label={`Rename ${item.name}`}
+                        title="Rename loop"
+                        onClick={() => beginEdit(item)}
+                      >
+                        Rename
+                      </button>
+                      <button
+                        type="button"
+                        className="lp-lib-act-btn"
+                        aria-label={`Duplicate ${item.name}`}
+                        title="Duplicate loop"
+                        onClick={() => onDuplicateSession(item.id)}
+                      >
+                        Copy
+                      </button>
+                      <button
+                        type="button"
+                        className="lp-mini-btn lp-mini-del"
+                        aria-label={`Delete ${item.name}`}
+                        title="Delete loop"
+                        onClick={() => {
+                          setEditingId(null);
+                          setConfirmDeleteId(item.id);
+                        }}
+                      >
+                        <Glyph name="close" size={11} />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+});
+
 /** Looper instrument room — can mount standalone (`LooperView`) or inside `SongCoach`. */
 export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps) {
   const looper = useLooper(input, initialBpm, true);
@@ -1885,6 +2257,7 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
   const [pad, setPad] = useState<0 | null>(null);
   const [syncOpen, setSyncOpen] = useState(false);
   const [pedalsOpen, setPedalsOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [micTipDismissed, setMicTipDismissed] = useState(false);
   const [tempoDraft, setTempoDraft] = useState<string | null>(null);
   const [barsDraft, setBarsDraft] = useState<string | null>(null);
@@ -1981,8 +2354,8 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
     [looper, outputs],
   );
 
-  const keyState = useRef({ pad, syncOpen, pedalsOpen, onClose, looper });
-  keyState.current = { pad, syncOpen, pedalsOpen, onClose, looper };
+  const keyState = useRef({ pad, syncOpen, pedalsOpen, libraryOpen, onClose, looper });
+  keyState.current = { pad, syncOpen, pedalsOpen, libraryOpen, onClose, looper };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -1991,6 +2364,7 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
         event.stopPropagation();
         event.preventDefault();
         if (keyState.current.pad !== null) setPad(null);
+        else if (keyState.current.libraryOpen) setLibraryOpen(false);
         else if (keyState.current.pedalsOpen) setPedalsOpen(false);
         else if (keyState.current.syncOpen) setSyncOpen(false);
         else if (keyState.current.looper.phase === "calibrating") keyState.current.looper.cancelCalibration();
@@ -2024,6 +2398,9 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
       } else if (event.key === "u" || event.key === "U") {
         event.preventDefault();
         keyState.current.looper.undoLayer();
+      } else if (event.key === "l" || event.key === "L") {
+        event.preventDefault();
+        setLibraryOpen((v) => !v);
       } else if (event.key === "a" || event.key === "A" || event.key === "b" || event.key === "B" || event.key === "c" || event.key === "C") {
         const letter = event.key.toUpperCase();
         const match = keyState.current.looper.parts.find((pt) => pt.label === letter);
@@ -2349,6 +2726,20 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
           </div>
 
           <div className="lp-bay lp-tools-group">
+            <button
+              type="button"
+              className={`lp-pill lp-library-pill ${libraryOpen ? "is-panel-open" : looper.activeSessionId ? "is-on" : ""}`}
+              aria-expanded={libraryOpen}
+              title="Saved Loop Library (auto-saves locally)"
+              onClick={() => setLibraryOpen((v) => !v)}
+            >
+              <Glyph name="library" size={12} />
+              <span>{looper.librarySessions.length > 0 ? `Library · ${looper.librarySessions.length}` : "Library"}</span>
+              {looper.hasAnyLayers ? (
+                <span className={`lp-lib-save-dot is-${looper.sessionSaveState}`} aria-hidden="true" />
+              ) : null}
+            </button>
+
             <button
               type="button"
               className={`lp-pill lp-pedals-pill ${pedalsOpen ? "is-panel-open" : totalFxCount > 0 ? "is-on" : ""}`}
@@ -2757,6 +3148,39 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
           />
         </section>
 
+        {/* Local Loop Library Drawer (opens directly beneath the 3-bay console) */}
+        {libraryOpen ? (
+          <LoopLibraryPanel
+            sessions={looper.librarySessions}
+            activeSessionId={looper.activeSessionId}
+            sessionName={looper.sessionName}
+            sessionStarred={looper.sessionStarred}
+            sessionSaveState={looper.sessionSaveState}
+            hasAnyLayers={looper.hasAnyLayers}
+            busyRecording={
+              looper.phase === "recording" ||
+              looper.phase === "overdubbing" ||
+              looper.phase === "count-in" ||
+              looper.phase === "armed-overdub" ||
+              looper.phase === "calibrating"
+            }
+            bpm={looper.bpm}
+            beatsPerBar={looper.beatsPerBar}
+            partCount={looper.parts.filter((p) => p.hasAudio).length || looper.parts.length}
+            layerCount={looper.parts.reduce((sum, p) => sum + p.layerCount, 0)}
+            onRenameCurrent={looper.renameCurrentSession}
+            onSaveNow={looper.saveCurrentSessionNow}
+            onSaveCopy={looper.saveSessionCopy}
+            onNewSession={looper.newSession}
+            onLoadSession={looper.loadSavedSession}
+            onRenameSession={looper.renameSavedSession}
+            onToggleStar={looper.toggleStarSavedSession}
+            onDuplicateSession={looper.duplicateSavedSession}
+            onDeleteSession={looper.deleteSavedSession}
+            onClose={() => setLibraryOpen(false)}
+          />
+        ) : null}
+
         {/* Monitor Console + Guitar Effects & Vocal Effects (opens directly beneath the 3-bay console) */}
         {pedalsOpen ? (
           <EffectsStudioPanel
@@ -2792,6 +3216,17 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
                   <strong>{activePart?.label ?? "A"}</strong>
                   <span>{activePart?.name ?? "Verse"}</span>
                 </span>
+                {looper.sessionName ? (
+                  <button
+                    type="button"
+                    className="lp-pill lp-session-chip"
+                    title="Open Loop Library to rename or switch loops"
+                    onClick={() => setLibraryOpen(true)}
+                  >
+                    <span className={`lp-lib-save-dot is-${looper.sessionSaveState}`} aria-hidden="true" />
+                    <span>{looper.sessionName}</span>
+                  </button>
+                ) : null}
                 <span className="lp-layer-meta">
                   {looper.activeBars} {looper.activeBars === 1 ? "bar" : "bars"} · {looper.layers.length} {looper.layers.length === 1 ? "track" : "tracks"}
                 </span>
