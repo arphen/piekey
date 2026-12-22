@@ -49,6 +49,7 @@ import {
   nextChainTarget,
   partLetter,
   requiredPartBars,
+  restoredPartBars,
   tileNativeBlock,
   totalChainBars,
 } from "../looper/parts";
@@ -1197,6 +1198,10 @@ describe("looper DSP alignment & audio conditioning", () => {
     expect(tileNativeBlock(base4b, 4, 4)).toBe(base4b); // exact lossless original reference restored!
     expect(requiredPartBars([{ nativeBars: 4 }, { nativeBars: 16 }], 16)).toBe(16);
     expect(requiredPartBars([{ nativeBars: 4 }], 16)).toBe(4);
+    // Restoring a removed track grows the part only as far as every track still repeats whole
+    expect(restoredPartBars([{ nativeBars: 4 }, { nativeBars: 16 }], 4, 64)).toBe(16);
+    expect(restoredPartBars([{ nativeBars: 8 }, { nativeBars: 12 }], 8, 64)).toBe(24);
+    expect(restoredPartBars([{ nativeBars: 7 }, { nativeBars: 10 }], 10, 64)).toBeNull();
     expect(requiredPartBars([{ nativeBars: 4 }, { nativeBars: 8 }], 16)).toBe(8);
   });
 
@@ -1607,6 +1612,25 @@ describe("looper DSP alignment & audio conditioning", () => {
     expect(drawer).not.toBeNull();
     expect(drawer!.querySelectorAll(".lp-lib-card").length).toBe(2);
 
+    // A deleted track comes back with R, even while a slider holds focus and after its part was emptied
+    const trackNames = () => [...host.querySelectorAll<HTMLInputElement>(".lp-layer-name-input")].map((el) => el.value);
+    await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="Delete Rhythm"]')!.click(); });
+    expect(trackNames()).toEqual([]);
+    expect(host.querySelector(".lp-restore-btn")?.textContent).toContain("Rhythm");
+    const drumVolume = host.querySelector<HTMLInputElement>('input[aria-label="Drum groove volume"]')!;
+    await act(async () => {
+      drumVolume.dispatchEvent(new KeyboardEvent("keydown", { key: "r", bubbles: true }));
+    });
+    expect(trackNames()).toEqual(["Rhythm"]);
+    expect(host.querySelector(".lp-restore-btn")).toBeNull();
+    expect(host.textContent).toContain("Restore 4b");
+
+    // A deleted part comes back in its place, tracks included
+    await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="Delete Part B"]')!.click(); });
+    expect(host.querySelector('button[aria-label="Part B Chorus"]')).toBeNull();
+    await act(async () => { host.querySelector<HTMLButtonElement>(".lp-restore-btn")!.click(); });
+    expect(host.querySelector('button[aria-label="Part B Chorus"]')?.textContent).toContain("1 trk");
+
     // Star "Blues Shuffle" -> optimistic instant UI update + persists to IndexedDB, filters cleanly by starred
     const starBlues = drawer!.querySelector<HTMLButtonElement>('button[aria-label="Star Blues Shuffle"]');
     expect(starBlues).not.toBeNull();
@@ -1636,6 +1660,9 @@ describe("looper DSP alignment & audio conditioning", () => {
     await act(async () => { newLoopBtn!.click(); });
     expect(loadActiveLoopSessionId()).toBeNull();
     expect(drawer!.querySelectorAll(".lp-lib-card").length).toBe(3);
+
+    // Removed tracks belong to their session: a fresh workspace offers nothing to restore
+    expect(host.querySelector(".lp-restore-btn")).toBeNull();
 
     // Deleting a loop requires inline confirmation ("Delete? Yes / No")
     const delFg = drawer!.querySelector<HTMLButtonElement>('button[aria-label="Delete F-G Groove"]');

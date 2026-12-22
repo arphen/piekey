@@ -5,6 +5,7 @@
 .looper-room {
   --lp-rec: #f26b6b;
   --lp-arm: #e6b85c;
+  --lp-amber: #e6b85c;
   --lp-play: #5ae86b;
   --lp-jade: #52d9c6;
   --lp-guitar: #eab354;
@@ -1344,12 +1345,14 @@
 
 .looper-room .lp-workbench {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   min-width: 0;
 }
 
 .looper-room .lp-turret {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   min-width: 0;
 }
@@ -1369,8 +1372,8 @@
 
 .looper-room .lp-turret-controls {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 36px 36px;
-  gap: 6px;
+  grid-template-columns: 32px minmax(0, 1fr) 32px 32px;
+  gap: 5px;
   width: 100%;
 }
 
@@ -1378,13 +1381,38 @@
   width: 100%;
   justify-content: center;
   height: 36px;
-  padding: 0 10px;
 }
 
-.looper-room .lp-turret-icon-btn {
+.looper-room .lp-action-btn.lp-turret-primary { gap: 6px; min-width: 0; padding: 0 6px; }
+.looper-room .lp-turret-primary svg { flex-shrink: 0; }
+.looper-room .lp-action-btn.lp-turret-primary kbd { padding: 2px 4px; font-size: 9px; }
+
+.looper-room .lp-action-btn.lp-turret-icon-btn {
   height: 36px;
+  min-width: 0;
   padding: 0;
   justify-content: center;
+}
+
+.looper-room .lp-restore-btn {
+  width: 100%;
+  min-width: 0;
+}
+
+.looper-room .lp-restore-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.looper-room .lp-restore-btn kbd {
+  margin-left: auto;
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(176, 224, 214, 0.24);
+  background: rgba(3, 10, 20, 0.72);
+  color: var(--ink-soft);
+  font: 600 9.5px/1 var(--font-mono);
 }
 
 .looper-room .lp-sync-row-actions {
@@ -1665,6 +1693,7 @@
 
 .looper-room .lp-parts-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
   align-content: start;
   flex: 1 1 auto;
@@ -1683,9 +1712,10 @@
 
 .looper-room .lp-part-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 5px 8px;
 }
 
 .looper-room .lp-part-pad.is-active {
@@ -1712,7 +1742,8 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  width: 100%;
+  flex: 1 1 150px;
+  min-width: 0;
   padding: 2px 0;
   border: 0;
   background: transparent;
@@ -1812,15 +1843,15 @@
 }
 
 .looper-room .lp-part-rename {
-  flex: 1 1 70px;
+  width: 92px;
   min-width: 0;
-  height: 24px;
-  padding: 0 6px;
+  height: 22px;
+  padding: 0 4px;
   border: 1px solid transparent;
   border-radius: 6px;
-  background: rgba(8, 22, 36, 0.55);
-  color: var(--ink-soft);
-  font: 500 11px/1 var(--font-sans);
+  background: transparent;
+  color: inherit;
+  font: 600 11.5px/1 var(--font-sans);
 }
 
 .looper-room .lp-part-rename:hover,
@@ -2069,14 +2100,15 @@
 
 /* ---------- Multi-Track Layer Lanes ---------- */
 
-.looper-room .lp-layers { display: grid; gap: 10px; }
+.looper-room .lp-layers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
 
 .looper-room .lp-layer {
   display: grid;
-  gap: 8px;
-  padding: 12px 14px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  padding: 7px 10px;
   border: 1px solid var(--lp-border-hi);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--lp-chassis);
   transition: opacity 0.18s, border-color 0.18s;
 }
@@ -2085,13 +2117,25 @@
 .looper-room .lp-layer.is-muted { opacity: 0.5; }
 .looper-room .lp-layer.is-solo { border-color: rgba(230, 184, 92, 0.68); }
 
+/* One row per track, so a whole stack of loops stays in view: name, wave, level, mute, solo, sound. */
 .looper-room .lp-layer-head {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(120px, 1fr) auto auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 8px 12px;
 }
+
+.looper-room .lp-layer-id {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+}
+
+.looper-room .lp-layer-id .lp-mon-status-chip { margin-left: 6px; }
+.looper-room .lp-layer-id .lp-layer-meta { padding-left: 6px; }
+.looper-room .lp-sound-btn { height: 26px; gap: 5px; }
+.looper-room .lp-sound-caret { font-size: 9px; transition: transform 0.14s; }
+.looper-room .lp-sound-btn[aria-expanded="true"] .lp-sound-caret { transform: rotate(180deg); }
 
 .looper-room .lp-layer-title {
   display: inline-flex;
@@ -2139,7 +2183,7 @@
   color: var(--ink-faint);
 }
 
-.looper-room .lp-layer-tones { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.looper-room .lp-layer-tones { display: flex; flex: 1 0 100%; gap: 4px; flex-wrap: wrap; }
 .looper-room .lp-layer-actions { display: inline-flex; gap: 4px; }
 
 .looper-room .lp-mini-btn {
@@ -2165,8 +2209,8 @@
 
 .looper-room .lp-wave-wrap {
   position: relative;
-  height: 54px;
-  border-radius: 9px;
+  height: 42px;
+  border-radius: 8px;
   background: var(--lp-well);
   border: 1px solid rgba(110, 214, 200, 0.16);
   overflow: hidden;
@@ -2751,9 +2795,7 @@
 }
 
 @media (max-width: 900px) {
-  .looper-room .lp-deck-grid {
-    grid-template-columns: 1fr;
-  }
+  .looper-room .lp-deck-grid { grid-template-columns: minmax(0, 1fr); }
   .looper-room .lp-io-rail {
     flex-direction: row;
     align-items: center;
@@ -2791,8 +2833,20 @@
 }
 
 @media (max-width: 700px) {
+  .looper-room .lp-layer-head { grid-template-columns: minmax(0, 1fr) auto; }
+  .looper-room .lp-layer-head .lp-wave-wrap { grid-column: 1 / -1; order: 1; }
+  .looper-room .lp-layer-head > .lp-slider { grid-column: 1 / -1; order: 2; display: grid; grid-template-columns: 28px minmax(0, 1fr) 44px; }
+  .looper-room .lp-layer-head > .lp-slider input[type="range"] { width: 100%; }
+  .looper-room .lp-layer-name-input { width: 96px; }
+  /* The top strip reads as three full rows: drums, tempo, length + library. */
+  .looper-room .lp-top-bar { justify-content: flex-start; }
+  .looper-room .lp-top-left, .looper-room .lp-top-drums { display: contents; }
+  .looper-room .lp-drum-style-seg { flex: 1 1 auto; }
+  .looper-room .lp-drum-style-seg .lp-seg-btn { flex: 1 1 auto; padding: 0 5px; }
+  .looper-room input[type="range"].lp-inline-drum-vol { flex: 1 1 60px; width: auto; }
+  .looper-room .lp-drums-btn kbd { display: none; }
   .looper-room .looper-flow { width: calc(100% - 20px); }
-  .looper-room .lp-turret { grid-template-columns: 1fr; }
+  .looper-room .lp-turret { grid-template-columns: minmax(0, 1fr); }
   .looper-room .lp-lib-grid { grid-template-columns: 1fr; }
   .looper-room .lp-turret .lp-dial-button { width: 158px; height: 158px; }
 }

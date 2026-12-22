@@ -88,6 +88,7 @@ delivery notes there, newest first, and change this file only where a feature's 
 
 | Date | Area |
 | --- | --- |
+| 2026-12-22 | [Looper: takes you can trust, one-row tracks](CHANGELOG.md#looper-takes-you-can-trust-one-row-tracks-2026-12-22) |
 | 2026-12-09 | [SingStar-style vocal pitch mode (`src/sing/`)](CHANGELOG.md#singstar-style-vocal-pitch-mode-2026-12-09) |
 | 2026-12-08 | [Recording Studio with M4A/WAV export & multi-track foundation](CHANGELOG.md#recording-studio-with-m4awav-export--multi-track-foundation-2026-12-08) |
 | 2026-12-06 | [Repository review fixes, cycle/hooks guards & SongCoach split](CHANGELOG.md#repository-review-fixes-cyclehooks-guards--songcoach-split-2026-12-06) |

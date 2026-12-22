@@ -64,6 +64,7 @@ import {
   nextChainTarget,
   partLetter,
   requiredPartBars,
+  restoredPartBars,
   tileNativeBlock,
   type PartPlayMode,
   type SongPartSummary,
@@ -191,6 +192,22 @@ function nextSerialFromIds(ids: readonly string[], prefix: string, minValue: num
 
 export type SessionSaveState = "idle" | "saving" | "saved" | "error";
 
+/** Tracks and parts taken out of the workspace, newest last, kept in memory until the session changes. */
+type RemovedItem =
+  | {
+      kind: "track";
+      partId: string;
+      index: number;
+      layer: InternalLayer;
+      bars: number;
+      barHistory: number[];
+      bpm: number;
+      beatsPerBar: number;
+    }
+  | { kind: "part"; index: number; part: InternalPart; bpm: number; beatsPerBar: number };
+
+const MAX_REMOVED_ITEMS = 8;
+
 interface InternalPart {
   id: string;
   label: string;
@@ -296,6 +313,8 @@ export interface LooperApi {
   blocks: ArrangementBlock[];
   soloBlockId: string | null;
   canUndo: boolean;
+  /** Name of the track or part that `restoreRemoved` would bring back, or null. */
+  restorableName: string | null;
   baseLoopBars: number;
   canShrinkBars: boolean;
   statusNote: string;
@@ -343,6 +362,7 @@ export interface LooperApi {
   pedalPress(): void;
   togglePlayStop(): void;
   undoLayer(): void;
+  restoreRemoved(): void;
   clearAll(): void;
   doubleLoopLength(): void;
   shrinkLoopLength(): void;
@@ -390,6 +410,8 @@ interface RecordingJob {
   unquantizedFree: boolean;
   startFrame: number; // AudioContext frame of Beat 1 of the recorded pass
   endFrame: number | null; // null while open-ended dynamic recording / overdubbing
+  /** The player has already asked for this take to finish at the next bar line. */
+  finishing?: boolean;
   loopSamples: number;
   baseLoopSamples: number; // Existing loop length for overdub cycle multiples
   totalBeats: number;
@@ -588,6 +610,44 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     blocks,
     soloBlockId,
   };
+
+  const removedRef = useRef<RemovedItem[]>([]);
+  const [restorableName, setRestorableName] = useState<string | null>(null);
+
+  const setRemoved = useCallback((items: RemovedItem[]) => {
+    removedRef.current = items.slice(-MAX_REMOVED_ITEMS);
+    const last = removedRef.current[removedRef.current.length - 1];
+    setRestorableName(!last ? null : last.kind === "track" ? last.layer.name : last.part.name);
+  }, []);
+
+  const rememberRemovedTrack = useCallback(
+    (part: InternalPart, layer: InternalLayer) => {
+      const { bpm: atBpm, beatsPerBar: atMeter } = settingsRef.current;
+      setRemoved([
+        ...removedRef.current,
+        {
+          kind: "track",
+          partId: part.id,
+          index: part.layers.indexOf(layer),
+          layer,
+          bars: part.bars,
+          barHistory: [...part.barHistory],
+          bpm: atBpm,
+          beatsPerBar: atMeter,
+        },
+      ]);
+    },
+    [setRemoved],
+  );
+
+  /** A new first take sets its own length (and, in an empty workspace, tempo), so older removals no longer fit. */
+  const forgetRemovedBefore = useCallback(
+    (partId: string) => {
+      const workspaceEmpty = partsRef.current.every((p) => p.layers.length === 0);
+      setRemoved(workspaceEmpty ? [] : removedRef.current.filter((r) => r.kind === "part" || r.partId !== partId));
+    },
+    [setRemoved],
+  );
 
   const getActivePart = useCallback((): InternalPart => {
     return partsRef.current.find((p) => p.id === activePartIdRef.current) ?? partsRef.current[0];
@@ -910,6 +970,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       sessionNameRef.current = session.name;
       sessionStarredRef.current = session.starred;
       dirtyAudioIdsRef.current.clear();
+      setRemoved([]);
       setActiveSessionIdState(session.id);
       setSessionNameState(session.name);
       setSessionStarredState(session.starred);
@@ -941,7 +1002,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       );
       hydratingRef.current = false;
     },
-    [clearPendingSaveTimer, clearPoll, clearTailTimers, syncPublicLayers],
+    [clearPendingSaveTimer, clearPoll, clearTailTimers, setRemoved, syncPublicLayers],
   );
 
   // Keep engine groove settings synced.
@@ -1028,6 +1089,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
+    let resumePending = false;
     void listLoopSessions().then((list) => {
       if (!cancelled) setLibrarySessions(list);
     });
@@ -1036,7 +1098,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       const lastId = loadActiveLoopSessionId();
       if (lastId && phaseRef.current === "empty" && !hasAnyRecordedLayers()) {
         const gen = ++sessionLoadGenRef.current;
+        resumePending = true;
         void loadLoopSession(lastId).then((loaded) => {
+          resumePending = false;
           if (cancelled || sessionLoadGenRef.current !== gen) return;
           if (phaseRef.current !== "empty" || hasAnyRecordedLayers()) return;
           if (!loaded) {
@@ -1049,6 +1113,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     }
     return () => {
       cancelled = true;
+      // Interrupted mid-load (StrictMode mounts twice in development): let the next run resume instead.
+      if (resumePending) autoResumeAttemptedRef.current = false;
     };
   }, [active, applyLoadedSession, hasAnyRecordedLayers]);
 
@@ -1240,6 +1306,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       // If an overdub spanned multiple cycles of the existing loop (e.g., 8 or 16 bars over a 4-bar riff),
       // tile every existing track FROM its retained `nativeRawBuffer` so undoing the overdub restores the base loop losslessly!
       const targetPart = partsRef.current.find((p) => p.id === job.partId) ?? getActivePart();
+      if (job.kind === "first") forgetRemovedBefore(targetPart.id);
       const expandCycles = job.kind === "overdub" ? Math.max(1, job.expandCycles ?? 1) : 1;
       if (expandCycles > 1 && targetPart.layers.length > 0) {
         for (const existing of targetPart.layers) {
@@ -1443,7 +1510,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         tailTimers.current.add(timerId);
       }
     },
-    [getActivePart, processAndPushLayer, referenceTransients, scheduleAutoSave, syncPublicLayers],
+    [forgetRemovedBefore, getActivePart, processAndPushLayer, referenceTransients, scheduleAutoSave, syncPublicLayers],
   );
 
   /** Finalize an unquantized On-Strum Free Layer 1 (no tempo grid) with automatic BPM/seam detection. */
@@ -1474,6 +1541,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       });
 
       const targetPart = partsRef.current.find((p) => p.id === job.partId) ?? getActivePart();
+      forgetRemovedBefore(targetPart.id);
       const totalB = aligned.estimatedBars * settingsRef.current.beatsPerBar;
       setBpmState(aligned.estimatedBpm);
       setActiveBars(aligned.estimatedBars);
@@ -1771,6 +1839,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       const newEndFrame = job.startFrame + newLoopSamples;
 
       job.dynamic = false;
+      job.finishing = true;
       job.bars = targetBars;
       job.totalBeats = totalB;
       job.loopSamples = newLoopSamples;
@@ -1810,6 +1879,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       const newEndFrame = job.startFrame + newLoopSamples;
 
       job.dynamic = false;
+      job.finishing = true;
       job.bars = targetBars;
       job.totalBeats = totalB;
       job.loopSamples = newLoopSamples;
@@ -1949,6 +2019,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       cancelPendingRecord();
       return;
     }
+    // A second tap while the take is finishing must not throw the take away; Stop still cancels it.
+    if ((p === "recording" || p === "overdubbing") && jobRef.current?.finishing) return;
     if (p === "recording") {
       const job = jobRef.current;
       if (job?.dynamic) {
@@ -1959,12 +2031,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       return;
     }
     if (p === "overdubbing") {
-      const job = jobRef.current;
-      if (job?.dynamic) {
-        endTakeAtBar();
-      } else {
-        cancelPendingRecord();
-      }
+      // Lock keeps the take whatever the bar setting: a fixed-length overdub plays out to the loop's end.
+      endTakeAtBar();
       return;
     }
     if (p === "playing") {
@@ -2398,6 +2466,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       if (partsRef.current.length <= 1) return;
       const idx = partsRef.current.findIndex((p) => p.id === partId);
       if (idx < 0) return;
+      const gone = partsRef.current[idx];
+      if (gone.layers.length > 0) {
+        const { bpm: atBpm, beatsPerBar: atMeter } = settingsRef.current;
+        setRemoved([...removedRef.current, { kind: "part", index: idx, part: gone, bpm: atBpm, beatsPerBar: atMeter }]);
+      }
       partsRef.current = partsRef.current.filter((p) => p.id !== partId);
       if (queuedPartIdRef.current === partId) {
         queuedPartIdRef.current = null;
@@ -2435,7 +2508,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       syncPublicLayers();
       if (hasAnyRecordedLayers()) scheduleAutoSave();
     },
-    [hasAnyRecordedLayers, scheduleAutoSave, syncPublicLayers],
+    [hasAnyRecordedLayers, scheduleAutoSave, setRemoved, syncPublicLayers],
   );
 
   const setPartPlayMode = useCallback(
@@ -2536,6 +2609,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     }
 
     const last = active.layers[active.layers.length - 1];
+    rememberRemovedTrack(active, last);
     active.layers = active.layers.slice(0, -1);
     internalLayers.current = active.layers;
     engine.removeLayer(last.id);
@@ -2578,7 +2652,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     syncPublicLayers();
     scheduleAutoSave();
     setStatusNote(`Removed ${last.name}.`);
-  }, [clearPoll, clearTailTimers, getActivePart, hasAnyRecordedLayers, rescalePartToBars, scheduleAutoSave, shrinkLoopLength, soloId, syncPublicLayers]);
+  }, [clearPoll, clearTailTimers, getActivePart, hasAnyRecordedLayers, rememberRemovedTrack, rescalePartToBars, scheduleAutoSave, shrinkLoopLength, soloId, syncPublicLayers]);
 
   /** Reset workspace to a clean empty Part A without deleting any saved loops from the Library. */
   const resetWorkspace = useCallback(
@@ -2618,6 +2692,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       sessionNameRef.current = "";
       sessionStarredRef.current = false;
       dirtyAudioIdsRef.current.clear();
+      setRemoved([]);
       setActiveSessionIdState(null);
       setSessionNameState("");
       setSessionStarredState(false);
@@ -2627,13 +2702,18 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       setPhase("empty");
       setStatusNote(note);
     },
-    [clearPendingSaveTimer, clearPoll, clearTailTimers, syncPublicLayers],
+    [clearPendingSaveTimer, clearPoll, clearTailTimers, setRemoved, syncPublicLayers],
   );
 
   const clearAll = useCallback(() => {
+    // Finish a pending auto-save first, or the newest take or edit would be lost with the workspace.
+    if (saveTimerRef.current !== null && hasAnyRecordedLayers()) {
+      clearPendingSaveTimer();
+      void persistActiveSession();
+    }
     const hadSaved = activeSessionIdRef.current !== null;
     resetWorkspace(hadSaved ? "Cleared workspace (saved loops kept in Library)." : "Cleared all parts.");
-  }, [resetWorkspace]);
+  }, [clearPendingSaveTimer, hasAnyRecordedLayers, persistActiveSession, resetWorkspace]);
 
   const updateLayer = useCallback(
     (id: string, patch: LooperLayerPatch) => {
@@ -2756,6 +2836,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   const removeLayer = useCallback(
     (id: string) => {
       const active = getActivePart();
+      const removed = active.layers.find((l) => l.id === id);
+      if (!removed) return;
+      rememberRemovedTrack(active, removed);
       active.layers = active.layers.filter((l) => l.id !== id);
       internalLayers.current = active.layers;
       engineRef.current?.removeLayer(id);
@@ -2791,8 +2874,88 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       syncPublicLayers();
       scheduleAutoSave();
     },
-    [getActivePart, hasAnyRecordedLayers, rescalePartToBars, scheduleAutoSave, soloId, syncPublicLayers],
+    [getActivePart, hasAnyRecordedLayers, rememberRemovedTrack, rescalePartToBars, scheduleAutoSave, soloId, syncPublicLayers],
   );
+
+  /** Bring back the track or part removed last (by Undo or by its delete button), sound and mix included. */
+  const restoreRemoved = useCallback(() => {
+    const engine = engineRef.current;
+    const item = removedRef.current[removedRef.current.length - 1];
+    if (!engine || !item) return;
+    const p = phaseRef.current;
+    if (p !== "empty" && p !== "stopped" && p !== "playing") return;
+
+    if (!hasAnyRecordedLayers()) {
+      // The tempo unlocks once nothing is recorded; the audio still has the tempo it was played at.
+      setBpmState(item.bpm);
+      setBeatsPerBarState(item.beatsPerBar);
+    }
+
+    if (item.kind === "part") {
+      if (partsRef.current.length >= MAX_SONG_PARTS) return;
+      const next = [...partsRef.current];
+      next.splice(Math.min(item.index, next.length), 0, item.part);
+      partsRef.current = next;
+      for (const l of item.part.layers) dirtyAudioIdsRef.current.add(l.id);
+      setRemoved(removedRef.current.slice(0, -1));
+      syncPublicLayers();
+      scheduleAutoSave();
+      setError("");
+      return;
+    }
+
+    const part = partsRef.current.find((x) => x.id === item.partId);
+    if (!part) {
+      setRemoved(removedRef.current.slice(0, -1));
+      return;
+    }
+    if (part.id !== activePartIdRef.current) {
+      if (p === "playing") {
+        setError(`Switch to ${part.label} · ${part.name} to restore ${item.layer.name}.`);
+        return;
+      }
+      selectPart(part.id);
+    }
+
+    const wasEmpty = part.layers.length === 0;
+    const nextLayers = [...part.layers];
+    nextLayers.splice(Math.min(item.index, nextLayers.length), 0, item.layer);
+    const bars = restoredPartBars(nextLayers, wasEmpty ? item.bars : part.bars, MAX_LOOP_BARS);
+    if (bars === null) {
+      setError(`${item.layer.name} no longer fits this loop's length.`);
+      return;
+    }
+    setError("");
+    setRemoved(removedRef.current.slice(0, -1));
+    dirtyAudioIdsRef.current.add(item.layer.id);
+    part.layers = nextLayers;
+    internalLayers.current = nextLayers;
+
+    if (wasEmpty) {
+      engine.stopTransport();
+      drumsPlayingRef.current = false;
+      setDrumsPlaying(false);
+      setBeat(IDLE_BEAT);
+      part.bars = bars;
+      part.barHistory = [...item.barHistory];
+      setActiveBars(bars);
+      engine.loadPartLayers(nextLayers.map(toPlaybackConfig), {
+        bpm: item.bpm,
+        beatsPerBar: item.beatsPerBar,
+        totalBeats: bars * item.beatsPerBar,
+        loopSamples: item.layer.rawBuffer.length,
+        grooveAllowed: partPlayModeRef.current === "chain" ? part.groove : true,
+      });
+      setPhase("stopped");
+    } else if (bars !== part.bars || item.layer.rawBuffer.length !== part.layers.find((l) => l.id !== item.layer.id)?.rawBuffer.length) {
+      rescalePartToBars(part, bars);
+    } else {
+      engine.upsertLayer(toPlaybackConfig(item.layer));
+    }
+    syncPublicLayers();
+    scheduleAutoSave();
+    setStatusNote(`Restored ${item.layer.name}.`);
+  }, [hasAnyRecordedLayers, rescalePartToBars, scheduleAutoSave, selectPart, setRemoved, syncPublicLayers]);
 
   // Song Block Arrangement actions
   const setArrangementMode = useCallback((enabled: boolean) => {
@@ -3492,6 +3655,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     blocks,
     soloBlockId,
     canUndo: layers.length > 0,
+    restorableName,
     baseLoopBars: layers.length > 0 ? requiredPartBars(layers, activeBars) : activeBars,
     canShrinkBars: layers.length > 0 && activeBars > requiredPartBars(layers, activeBars),
     statusNote,
@@ -3538,6 +3702,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     pedalPress,
     togglePlayStop,
     undoLayer,
+    restoreRemoved,
     clearAll,
     doubleLoopLength,
     shrinkLoopLength,

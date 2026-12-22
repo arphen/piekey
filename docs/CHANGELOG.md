@@ -6,6 +6,19 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Looper: takes you can trust, one-row tracks (2026-12-22)
+
+- **No lost takes (`src/looper/useLooper.ts`, `src/looper/parts.ts`)**:
+  - `Lock` / Space during an overdub keeps it whatever the bar setting. With a fixed length it used to cancel the take. A second tap while a take is finishing is ignored; Stop (`S`) still cancels.
+  - A removed track or part can be brought back with `Restore` (`R`), in its place, with its mix. The last 8 removals are kept in memory until the loop is cleared or another one is loaded; a new first take drops those it makes unusable. `restoredPartBars` picks the length at which every track repeats whole.
+  - `Clear` finishes a pending auto-save first, and auto-resume survives StrictMode's double mount on the dev server.
+- **Page (`src/looper/LooperRoom.tsx`, `src/looper/looper.css`)**:
+  - Each track is one row (name, wave, level, mute, solo, sound); tone, pan, timing and FX open from its sound button.
+  - Shortcuts keep working after a slider is dragged. A fixed-length first take now labels its Space action `Cancel`. The current part is renamed in the transport card; repeats, chain drums and delete appear on parts once there are two.
+  - The right column no longer changes width with the transport state, tracks and FX fit a phone screen, and the turret icons draw at full size.
+- **Header (`src/shell.css`)**: the compact topbar starts at 1540 px, because eleven labelled tabs overlapped the brand and settings below that.
+- **Verified:** `make check`, plus a Chromium run with a synthetic microphone: record, two locked overdubs, delete, undo, restore, reload, clear, at 390, 820, 1100, 1280 and 1440 px. **Runtime-unverified:** a real guitar, interface or pickup switch, and Safari/Firefox.
+
 ## Compact single-screen Guitar-first Looper hardware deck (2026-12-21)
 
 - **Single-screen Sternenherz-inspired hardware layout (`src/looper/LooperRoom.tsx`, `src/looper/looper.css`)**:
