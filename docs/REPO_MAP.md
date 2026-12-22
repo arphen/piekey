@@ -170,6 +170,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/__tests__/guitarpro.test.ts`
 - `src/__tests__/input-lifecycle.test.tsx`
 - `src/__tests__/kit/input.ts`
+- `src/__tests__/lagoon-flow.test.ts`
 - `src/__tests__/looper.test.tsx`
 - `src/__tests__/musicxml.test.ts`
 - `src/__tests__/nav.test.ts`
@@ -233,7 +234,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/voices.ts` — `GuitarPlayOptions:21`, `playGuitar:29`, `StrumPlayOptions:70`, `playGuitarStrum:76`, `playPiano:100`, `playBass:125`, `playDrum:170`
 - `src/audio/volume.ts` — `AudioCategory:15`, `AudioVolumeState:17`, `VOLUME_STORAGE_KEY:30`, `MIN_MASTER:31`, `MAX_MASTER:32`, `MIN_CATEGORY:33`, `MAX_CATEGORY:34`, `BASE_MAKEUP_DB:35`, `MASTER_PRESETS:36`, `DEFAULT_AUDIO_VOLUME:38`, `parseAudioVolume:52`, `masterGainDb:70`, `categoryOffsetDb:78`, `categoryRoomScale:86`, `speechVolume:93`, `isDefaultAudioVolume:101` (+10 more)
 - `src/audio/whisper.ts` — `WhisperKey:11`, `WHISPER_SPRITE_PATH:21`, `WHISPER_MANIFEST:23`, `ensureWhisperBank:73`, `warmWhispers:105`, `hushWhisper:110`, `WhisperOptions:119`, `playWhisper:130`, `parseNoteWhisper:195`
-- `src/components/AbyssalWater.tsx` — `WaterScene:34`, `WaterDrive:48`, `setWaterLabOverride:78`, `publishPoolPace:84`, `setLivingPoolActive:89`, `publishWaterDrive:99`, `wakeWaterDrive:110`, `hasLiveAbyssalWater:115`, `useLiveAbyssalWater:125`, `AbyssalWater:824`
+- `src/components/AbyssalWater.tsx` — `WaterScene:35`, `WaterDrive:49`, `setWaterLabOverride:79`, `publishPoolPace:85`, `setLivingPoolActive:90`, `publishWaterDrive:100`, `wakeWaterDrive:111`, `hasLiveAbyssalWater:116`, `useLiveAbyssalWater:126`, `AbyssalWater:259`
 - `src/components/Calibrate.tsx` — `Calibrate:57`
 - `src/components/CampfireView.tsx` — `CampfireView:21`
 - `src/components/ChordBox.tsx` — `ChordBox:15`
@@ -286,6 +287,8 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/UnitCard.tsx` — `UnitCard:22`
 - `src/components/VolumeControl.tsx` — `VolumePanel:37`, `VolumeControl:233`
 - `src/components/WisteriaArt.tsx` — `scallopPath:12`, `calyxPath:30`, `leafPath:46`, `WisteriaDefs:205`, `WisteriaUnderlay:262`, `CoreMedallion:456`, `HubMedallion:486`, `SkillBlossom:553`, `NotableFrame:600`, `KeystoneFrame:649`, `TravelBead:704`, `PetalCradle:714`, `SongMedallion:728`
+- `src/components/abyssal/renderer.ts` — `PHOTO_W:8`, `PHOTO_H:9`, `STEP:11`, `Splat:17`, `Stroke:18`, `CurrentState:21`, `PondLook:35`, `lagoonContext:43`, `LagoonRenderer:62`
+- `src/components/abyssal/shaders.ts` — `VERTEX:20`, `VELOCITY:65`, `DIVERGENCE:134`, `PRESSURE:147`, `GRADIENT:161`, `CARRY:178`, `HEIGHT_SCALE:198`, `POND:202`, `RELIEF_X:291`, `RELIEF_Y:308`, `SLOPE:322`, `SURFACE:334`
 - `src/components/coach/Drawer.tsx` — `Gear:21`, `Drawer:61`
 - `src/components/coach/Ready.tsx` — `RoomInstruments:72`, `ReadySongChip:86`, `Ready:97`
 - `src/components/coach/Running.tsx` — `Running:104`

@@ -6,6 +6,13 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## The lagoon flows (2026-12-23)
+
+- **Real current behind the shell (`src/components/AbyssalWater.tsx`, new `src/components/abyssal/`)**: the seven pond photographs were wobbled in place by fixed noise; they are now carried by a small fluid simulation, steered by the algae's own contours, and drawn out into threads. The pond regrows endlessly from new places in the photographs. The pointer drags the water and leaves it glowing, clicks turn it, notes stir it softly, and tab changes and scrolling pull the lagoon along. Colour treatment, stages, wounds, healing and moments are unchanged.
+- **Reading centre**: the light has a soft ceiling where scores and dials sit, scaled by each scene's `calmCenter`, because the current now brings bright algae through the middle.
+- **Pace and cost**: flowing water draws at 30 fps (was 16 idle, 32 playing) and at 60 under a hand or a tab change (was 32). Quality starts at the middle tier and moves with GPU timer queries. Needs WebGL2 with renderable half floats; otherwise the CSS photograph stands in (the WebGL1 path is gone).
+- **Verified**: `make check` and the build; headless Chrome on a software renderer, filmed with a stepped clock against the previous water (Home at rest, Practice playing and pushing, pointer strokes, Home to Library). While playing, contrast behind the score measured lower than before. **Not verified**: frame times on a real GPU, battery use, Safari and phones.
+
 ## Compact single-screen Guitar-first Looper hardware deck (2026-12-21)
 
 - **Single-screen Sternenherz-inspired hardware layout (`src/looper/LooperRoom.tsx`, `src/looper/looper.css`)**:

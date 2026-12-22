@@ -339,6 +339,22 @@ at 1,000 pixels on the long edge and rendering at 30 fps; inactive/hidden/reduce
 stop the animation. Resource cleanup, context-loss fallback and capability guards keep it
 independent from practice.
 
+**The lagoon** behind the whole shell is `components/AbyssalWater.tsx` (scenes, playing state, hands,
+quality) over `components/abyssal/` (`renderer.ts`, `shaders.ts`, `flowClock.ts`: raw WebGL2, no DOM).
+A 96-row stable-fluids current steps at a fixed 30 Hz and the picture glides between steps, so pace
+does not depend on frame rate. The current wants to follow drifting noise and, chiefly, the contours
+of the algae on screen (the curl of their blurred height), so the photographs steer the water that
+carries them; the pointer, clicks, note swells, scrolling and tab changes push it. Heard beats touch
+only the light, never the geometry. The photographs are never advected as colour: two "ponds" keep an
+advected displacement each and sample the crisp photographs (the seven-photo hex lattice) through it.
+`flowClock.ts` restarts one pond from a new place in the lattice only while the other hides it, and
+the change-over follows a noise front with height blending, never a crossfade. The surface pass keeps
+the established colour treatment and adds a shadow and glow in the water, a deep second layer, wet
+light along strands, and a luminance ceiling at the reading centre scaled by each scene's
+`calmCenter`. Water runs at 30 fps, at 60 while a hand or a tab change moves it; resolution starts at
+the middle tier and follows GPU timer queries and late frames. Without WebGL2 and renderable half
+floats, or when the lowest tier is too slow, the CSS photograph (`.abyssal-water-fallback`) stands in.
+
 **Living pool** (`src/pool/`). `pool/mode.ts` stores one device-local room mode in
 `guitar-room-render` — Still, Water (`RenderedWater`), Living, or Living on power (default) — and
 reads the old `guitar-rendered-room` switch only to carry an "on" over as Water. Living needs
