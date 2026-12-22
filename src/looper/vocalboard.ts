@@ -61,6 +61,8 @@ export interface VocalBoardPatch {
 export interface VocalBoardPreset {
   id: string;
   label: string;
+  /** One word for the preset key. */
+  short: string;
   description: string;
   state: VocalBoardState;
 }
@@ -92,6 +94,7 @@ export const VOCAL_BOARD_PRESETS: readonly VocalBoardPreset[] = [
   {
     id: "vocal-studio",
     label: "Studio Lead",
+    short: "Studio",
     description: "Balanced studio vocal: gentle optical leveling, silky air, de-ess & warm plate reverb",
     state: {
       ...defaultVocalBoardState(),
@@ -105,6 +108,7 @@ export const VOCAL_BOARD_PRESETS: readonly VocalBoardPreset[] = [
   {
     id: "vocal-pop",
     label: "Pop Polish",
+    short: "Pop",
     description: "Bright upfront pop vocal with tight leveling, subtle slapback, plate & natural pitch tune",
     state: {
       ...defaultVocalBoardState(),
@@ -120,6 +124,7 @@ export const VOCAL_BOARD_PRESETS: readonly VocalBoardPreset[] = [
   {
     id: "vocal-doubler",
     label: "Wide Doubler",
+    short: "Wide",
     description: "Lush L/R stereo vocal thickener for huge indie & pop hooks",
     state: {
       ...defaultVocalBoardState(),
@@ -133,6 +138,7 @@ export const VOCAL_BOARD_PRESETS: readonly VocalBoardPreset[] = [
   {
     id: "vocal-ethereal",
     label: "Ethereal Hall",
+    short: "Hall",
     description: "Dreamy wide doubler, quarter-note ping-pong echo & lush concert hall swell",
     state: {
       ...defaultVocalBoardState(),
@@ -147,6 +153,7 @@ export const VOCAL_BOARD_PRESETS: readonly VocalBoardPreset[] = [
   {
     id: "vocal-warm",
     label: "Warm Slap",
+    short: "Slap",
     description: "Intimate tube-preamp warmth, classic 92 ms slapback echo & wooden studio room",
     state: {
       ...defaultVocalBoardState(),
@@ -161,6 +168,7 @@ export const VOCAL_BOARD_PRESETS: readonly VocalBoardPreset[] = [
   {
     id: "vocal-radio",
     label: "Indie Radio",
+    short: "Radio",
     description: "Gritty vintage tube saturation & lo-fi telephone bandpass for textured drops",
     state: {
       ...defaultVocalBoardState(),

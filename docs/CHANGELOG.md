@@ -6,6 +6,31 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Looper: a control panel instead of labels (2026-12-22)
+
+- **Shared parts (`src/looper/panel.tsx`)**: `Knob` (drag up or right, arrow keys, double-click resets; the name turns into the value while in use, and a real range input underneath keeps keyboard and screen-reader use), `Lcd` (a native select styled as a display), `Pips` and one set of icons.
+- **Page (`src/looper/LooperRoom.tsx`)**: sliders are knobs, rows of word buttons are one display each, small transport and mode buttons are icons with lights. `Drums` and `Record` are two large labelled keys side by side. The full wording and shortcuts moved to tooltips and `aria-label`s. The bar setting `Dyn` is now `∞`. The dial shows one word for the state, and the main key shows what the next press does.
+- **Drums first (`src/looper/engine.ts`, `src/looper/useLooper.ts`)**: with drums already rolling, `Record` keeps them playing, counts one full bar over them and starts the take on the next 1. Before, they cut to clicks and the take could start 1.25 beats after the press. Calling off the count leaves the drums on; Stop silences them.
+- **Effects (`src/looper/EffectsPanel.tsx`)**: one key with a one-word name per preset; `Shift+1`-`8` picks one without the mouse. A preset you have adjusted stays outlined. The guitar and mic keys in the left rail choose the pedals; pressing the lit one folds them away (the separate FX button is gone).
+- **Tracks (`src/looper/TrackLane.tsx`)**: opening a track's sound shows all of it at once.
+- Dead rules removed from `src/looper/looper.css`. Effect sounds, existing shortcuts and saved loops are unchanged.
+- **Verified:** `make check`; Chromium at 1280, 1100, 820 and 390 px with a synthetic guitar as microphone (record, overdub, new part, both pedal boards, setup, library; knob drag, arrow key, double-click). Drum hits and count clicks logged while pressing Record at four points in the bar: no gap in the drums, a counted bar each time (its first click is skipped if the press lands just after the 1). **Not verified:** a touch screen, Safari or Firefox.
+
+## Looper: rebuilt guitar effects, stereo loops (2026-12-22)
+
+- **One set of effects (`src/looper/fxBlocks.ts`, `src/looper/layerFx.ts`)**: the live board, loop tracks and both WAV exports build from the same stages; before, four copies differed (the chained-song export had no chorus, ping-pong or radio filter). Native Web Audio only: levels are followed inside the graph, so the wah and compressor are sample-accurate and render offline as heard.
+- **Stereo loops**: Print FX used to render to mono, so chorus, ping-pong and reverb lost their width on playback. Tone (compressor, wah, amp, EQ, tremolo, phaser) is still baked in; chorus, echo and reverb become the track's own effects (`printedTrackFx`) and stay editable. A printed phaser is mono. The 4 ms drive delay is taken back out of printed takes.
+- **Stages, measured on a synthetic DI guitar in Chromium, before and after**:
+  - Compressor: no lookahead (was 6 ms), +1.4 dB louder at 42% (was +7.6), and rests get quieter instead of up to 20 dB noisier. At full amount it still lifts hiss by 14 dB.
+  - Amp: input stage, coupling filters and output stage, minimum-phase 1x12 and 4x12 speakers. The amp now runs without drive too: `Amp: 1x12 | 4x12 | No amp`, using the stored `drive.cab`. Each voice is level-matched across its gain range (`levelDb`, measured).
+  - Chorus: 5-20 cents of bend at any speed (was 74 at the default, up to 300).
+  - Echo: every repeat is quieter than the last (above ~60% feedback they used to grow).
+  - Phaser sweeps evenly in pitch with left and right a quarter turn apart; wah is driven by the pick, not by screen refresh; switching a pedal crossfades.
+  - Reverbs: plate and hall fade per frequency band; the spring is a dispersive two-spring tank (`src/looper/irSynth.ts`). One wet law, `reverbWetGain`, everywhere.
+  - Presets retuned: 3-8 dB above a dry guitar (were 5-24) and clear of the safety limiter.
+- **Compatibility**: printed loops keep their baked sound. Tracks that use their own effects will sound different.
+- **Verified:** `make check`; offline measurements above; Chromium run with a synthetic guitar as microphone (all presets, every pedal toggled live, record, track effects, WAV export). **Not verified:** by ear, on a real guitar or interface, or in Safari/Firefox. Vocal board effects are unchanged and still print in mono.
+
 ## Looper: takes you can trust, one-row tracks (2026-12-22)
 
 - **No lost takes (`src/looper/useLooper.ts`, `src/looper/parts.ts`)**:

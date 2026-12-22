@@ -65,9 +65,11 @@ export interface LayerFx {
   drive: number; // 0..100 warm tube overdrive / crunch / fuzz
   driveType?: DriveType; // "warm" | "od" | "crunch" | "fuzz"
   chorus: number; // 0..100 stereo dual-voice chorus
+  chorusRate?: number; // 0..100 sweep speed
   doubler?: number; // 0..100 stereo Haas vocal doubler
   delay: number; // 0..100 tempo-synced tape / ping-pong echo wet mix
   delayDiv: DelayDivision;
+  delayFeedback?: number; // 0..100; unset = follows the echo amount
   pingPong?: boolean; // stereo L/R ping-pong bounce
   reverb: number; // 0..100 studio stereo reverb send
   reverbType?: ReverbType; // "room" | "plate" | "spring" | "hall"
@@ -86,21 +88,21 @@ export interface FxPreset {
 }
 
 export const FX_PRESETS: readonly FxPreset[] = [
-  { id: "dry", label: "Dry", fx: { drive: 0, driveType: "od", chorus: 0, doubler: 0, delay: 0, delayDiv: "1/8.", pingPong: false, reverb: 0, reverbType: "room", comp: 0, air: 0, deEss: 0, lofi: 0 } },
-  { id: "studio", label: "Studio Clean", fx: { drive: 0, driveType: "warm", chorus: 0, doubler: 0, delay: 0, delayDiv: "1/8.", pingPong: false, reverb: 34, reverbType: "plate", comp: 42, air: 0, deEss: 0, lofi: 0 } },
-  { id: "crunch", label: "Rock Crunch", fx: { drive: 54, driveType: "crunch", chorus: 0, doubler: 0, delay: 18, delayDiv: "1/8", pingPong: false, reverb: 24, reverbType: "room", comp: 36, air: 0, deEss: 0, lofi: 0 } },
-  { id: "surf", label: "Surf Spring", fx: { drive: 0, driveType: "warm", chorus: 24, doubler: 0, delay: 0, delayDiv: "1/8", pingPong: false, reverb: 62, reverbType: "spring", comp: 34, air: 0, deEss: 0, lofi: 0 } },
-  { id: "chorus", label: "Lush Stereo", fx: { drive: 0, driveType: "warm", chorus: 72, doubler: 0, delay: 28, delayDiv: "1/8.", pingPong: true, reverb: 42, reverbType: "plate", comp: 32, air: 0, deEss: 0, lofi: 0 } },
-  { id: "echo", label: "Tape Echo", fx: { drive: 0, driveType: "od", chorus: 18, doubler: 0, delay: 56, delayDiv: "1/8.", pingPong: false, reverb: 36, reverbType: "room", comp: 34, air: 0, deEss: 0, lofi: 0 } },
-  { id: "dreamy", label: "Dreamy Hall", fx: { drive: 0, driveType: "warm", chorus: 62, doubler: 0, delay: 48, delayDiv: "1/4", pingPong: true, reverb: 76, reverbType: "hall", comp: 38, air: 0, deEss: 0, lofi: 0 } },
+  { id: "dry", label: "Dry", fx: { drive: 0, driveType: "od", chorus: 0, chorusRate: 30, doubler: 0, delay: 0, delayDiv: "1/8.", delayFeedback: 35, pingPong: false, reverb: 0, reverbType: "room", comp: 0, air: 0, deEss: 0, lofi: 0 } },
+  { id: "studio", label: "Studio Clean", fx: { drive: 0, driveType: "warm", chorus: 0, chorusRate: 30, doubler: 0, delay: 0, delayDiv: "1/8.", delayFeedback: 35, pingPong: false, reverb: 28, reverbType: "plate", comp: 42, air: 0, deEss: 0, lofi: 0 } },
+  { id: "crunch", label: "Rock Crunch", fx: { drive: 54, driveType: "crunch", chorus: 0, chorusRate: 30, doubler: 0, delay: 18, delayDiv: "1/8", delayFeedback: 30, pingPong: false, reverb: 20, reverbType: "room", comp: 36, air: 0, deEss: 0, lofi: 0 } },
+  { id: "surf", label: "Surf Spring", fx: { drive: 0, driveType: "warm", chorus: 24, chorusRate: 34, doubler: 0, delay: 0, delayDiv: "1/8", delayFeedback: 35, pingPong: false, reverb: 51, reverbType: "spring", comp: 34, air: 0, deEss: 0, lofi: 0 } },
+  { id: "chorus", label: "Lush Stereo", fx: { drive: 0, driveType: "warm", chorus: 72, chorusRate: 28, doubler: 0, delay: 28, delayDiv: "1/8.", delayFeedback: 34, pingPong: true, reverb: 34, reverbType: "plate", comp: 32, air: 0, deEss: 0, lofi: 0 } },
+  { id: "echo", label: "Tape Echo", fx: { drive: 0, driveType: "od", chorus: 18, chorusRate: 30, doubler: 0, delay: 56, delayDiv: "1/8.", delayFeedback: 44, pingPong: false, reverb: 30, reverbType: "room", comp: 34, air: 0, deEss: 0, lofi: 0 } },
+  { id: "dreamy", label: "Dreamy Hall", fx: { drive: 0, driveType: "warm", chorus: 62, chorusRate: 22, doubler: 0, delay: 48, delayDiv: "1/4", delayFeedback: 41, pingPong: true, reverb: 62, reverbType: "hall", comp: 38, air: 0, deEss: 0, lofi: 0 } },
 ];
 
 export const VOCAL_FX_PRESETS: readonly FxPreset[] = [
-  { id: "vocal-studio", label: "Studio Lead", fx: { drive: 0, driveType: "warm", chorus: 0, doubler: 0, delay: 10, delayDiv: "1/8", pingPong: false, reverb: 26, reverbType: "plate", comp: 48, air: 38, deEss: 34, lofi: 0 } },
-  { id: "vocal-pop", label: "Pop Polish", fx: { drive: 0, driveType: "warm", chorus: 0, doubler: 18, delay: 18, delayDiv: "1/8", pingPong: true, reverb: 28, reverbType: "plate", comp: 60, air: 52, deEss: 44, lofi: 0 }, autotuneAmount: 65 },
-  { id: "vocal-double", label: "Wide Doubler", fx: { drive: 0, driveType: "warm", chorus: 0, doubler: 64, delay: 0, delayDiv: "1/8", pingPong: false, reverb: 32, reverbType: "plate", comp: 52, air: 42, deEss: 36, lofi: 0 } },
-  { id: "vocal-air", label: "Ethereal Hall", fx: { drive: 0, driveType: "warm", chorus: 0, doubler: 46, delay: 38, delayDiv: "1/4", pingPong: true, reverb: 68, reverbType: "hall", comp: 46, air: 48, deEss: 40, lofi: 0 } },
-  { id: "vocal-radio", label: "Indie Radio", fx: { drive: 42, driveType: "od", chorus: 0, doubler: 0, delay: 14, delayDiv: "1/8", pingPong: false, reverb: 18, reverbType: "spring", comp: 65, air: 0, deEss: 20, lofi: 82 } },
+  { id: "vocal-studio", label: "Studio Lead", fx: { drive: 0, driveType: "warm", chorus: 0, chorusRate: 30, doubler: 0, delay: 10, delayDiv: "1/8", delayFeedback: 28, pingPong: false, reverb: 21, reverbType: "plate", comp: 48, air: 38, deEss: 34, lofi: 0 } },
+  { id: "vocal-pop", label: "Pop Polish", fx: { drive: 0, driveType: "warm", chorus: 0, chorusRate: 30, doubler: 18, delay: 18, delayDiv: "1/8", delayFeedback: 30, pingPong: true, reverb: 23, reverbType: "plate", comp: 60, air: 52, deEss: 44, lofi: 0 }, autotuneAmount: 65 },
+  { id: "vocal-double", label: "Wide Doubler", fx: { drive: 0, driveType: "warm", chorus: 0, chorusRate: 30, doubler: 64, delay: 0, delayDiv: "1/8", delayFeedback: 35, pingPong: false, reverb: 26, reverbType: "plate", comp: 52, air: 42, deEss: 36, lofi: 0 } },
+  { id: "vocal-air", label: "Ethereal Hall", fx: { drive: 0, driveType: "warm", chorus: 0, chorusRate: 30, doubler: 46, delay: 38, delayDiv: "1/4", delayFeedback: 38, pingPong: true, reverb: 56, reverbType: "hall", comp: 46, air: 48, deEss: 40, lofi: 0 } },
+  { id: "vocal-radio", label: "Indie Radio", fx: { drive: 42, driveType: "od", chorus: 0, chorusRate: 30, doubler: 0, delay: 14, delayDiv: "1/8", delayFeedback: 29, pingPong: false, reverb: 15, reverbType: "spring", comp: 65, air: 0, deEss: 20, lofi: 82 } },
 ];
 
 export const DELAY_DIVISIONS: readonly { id: DelayDivision; label: string; beats: number }[] = [
@@ -238,10 +240,10 @@ export const TONE_PRESETS: Record<LayerTone, TonePreset> = {
 
 export function defaultLayerFx(tone: LayerTone): LayerFx {
   if (tone === "ambient") {
-    return { drive: 0, driveType: "warm", chorus: 0, doubler: 0, delay: 0, delayDiv: "1/8.", pingPong: false, reverb: 38, reverbType: "hall", comp: 0, air: 0, deEss: 0, lofi: 0 };
+    return { drive: 0, driveType: "warm", chorus: 0, doubler: 0, delay: 0, delayDiv: "1/8.", pingPong: false, reverb: 32, reverbType: "hall", comp: 0, air: 0, deEss: 0, lofi: 0 };
   }
   if (tone === "voice") {
-    return { drive: 0, driveType: "warm", chorus: 0, doubler: 0, delay: 0, delayDiv: "1/8", pingPong: false, reverb: 24, reverbType: "plate", comp: 46, air: 32, deEss: 28, lofi: 0 };
+    return { drive: 0, driveType: "warm", chorus: 0, doubler: 0, delay: 0, delayDiv: "1/8", pingPong: false, reverb: 20, reverbType: "plate", comp: 46, air: 32, deEss: 28, lofi: 0 };
   }
   return { drive: 0, driveType: "od", chorus: 0, doubler: 0, delay: 0, delayDiv: "1/8.", pingPong: false, reverb: 0, reverbType: "room", comp: 0, air: 0, deEss: 0, lofi: 0 };
 }

@@ -74,11 +74,15 @@ import {
 } from "../looper/autotune";
 import {
   guitarCabIrBuffer,
-  makeAmpDriveCurve,
+  makeTapeSatCurve,
   makeSoftLimiterCurve,
   makeVocalWarmthCurve,
   reverbIrBuffer,
+  STAGE_RANGE,
+  stageCurve,
 } from "../looper/fxDsp";
+import { chorusCents, chorusSwingS } from "../looper/fxBlocks";
+import { layerFxKey } from "../looper/layerFx";
 import {
   countActivePedals,
   defaultMonitorSettings,
@@ -93,6 +97,7 @@ import {
   mergePedalboardPatch,
   PEDALBOARD_PRESETS,
   pedalTopologyKey,
+  printedTrackFx,
   saveMonitorMode,
   saveMonitorSettings,
   savePedalboardState,
@@ -361,11 +366,11 @@ describe("looper DSP alignment & audio conditioning", () => {
     });
 
     expect(host.querySelector(".looper-room")).not.toBeNull();
-    expect(host.textContent).toContain("Rec");
-    expect(host.textContent).toContain("Drums");
+    expect(host.querySelector(".lp-main-key")?.getAttribute("aria-label")).toBeTruthy();
+    expect(host.querySelector('button[aria-label="Start Drums"]')).not.toBeNull();
 
-    // Defaults to Dyn (open-ended switch recording) on the top bar
-    const dynamicBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Dyn");
+    // Defaults to ∞ (open-ended switch recording) on the top bar
+    const dynamicBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "∞");
     expect(dynamicBtn).toBeDefined();
     expect(dynamicBtn!.getAttribute("aria-pressed")).toBe("true");
 
@@ -760,14 +765,17 @@ describe("looper DSP alignment & audio conditioning", () => {
     expect(lim[lim.length - 1]).toBeLessThanOrEqual(0.98);
     expect(lim[lim.length - 1]).toBeGreaterThan(0.9);
 
-    // Amp drive & vocal warmth curves remain bounded, zero-centered, and unity-loudness (never +20 dB clipping!)
-    for (const kind of ["warm", "od", "crunch", "fuzz"] as const) {
-      const c = makeAmpDriveCurve(kind, 65);
-      const center = Math.floor(c.length / 2);
-      expect(Math.abs(c[center])).toBeLessThan(0.01); // zero-centered (no DC offset)
-      expect(c[c.length - 1]).toBeLessThanOrEqual(0.45); // calibrated realistic headroom ceiling (no +25 dB jump!)
-      expect(c[0]).toBeGreaterThanOrEqual(-0.45);
+    // Clipping stages add no offset, leave quiet playing alone (slope 1) and hold a ceiling
+    const mid0 = (stageCurve("power").length - 1) / 2;
+    for (const kind of ["triode", "power", "diode", "fuzz"] as const) {
+      const c = stageCurve(kind);
+      expect(Math.abs(c[mid0])).toBeLessThan(1e-6);
+      expect((c[mid0 + 4] - c[mid0 - 4]) / ((8 * 2 * STAGE_RANGE) / (c.length - 1))).toBeCloseTo(1, 2);
+      expect(Math.max(...c)).toBeLessThan(1.6);
     }
+    // Tape never amplifies: with any gain above 1 here, echo repeats grew louder instead of fading
+    const tape = makeTapeSatCurve();
+    for (let k = 1; k < 1024; k++) expect(tape[1024 + k]).toBeLessThanOrEqual(k / 1024);
     const vw = makeVocalWarmthCurve(50);
     expect(vw[vw.length - 1]).toBeLessThanOrEqual(0.45);
     // Clean presets must NOT have Overdrive enabled by default!
@@ -828,6 +836,37 @@ describe("looper DSP alignment & audio conditioning", () => {
     });
     expect(vocalTopologyKey(vDrag)).toBe(vocalTopologyKey(vBase));
     expect(vocalTopologyKey(mergeVocalBoardPatch(vBase, { doubler: { on: true } }))).not.toBe(vocalTopologyKey(vBase));
+  });
+
+  it("keeps the chorus in tune at every setting and hands the board's space to the recorded track", () => {
+    // Peak bend of a sine-swept delay is 2*pi*rate*swing: it must stay gentle however fast the sweep is
+    for (const hz of [0.18, 0.6, 1.3, 3.6]) {
+      const cents = 1200 * Math.log2(1 + 2 * Math.PI * hz * chorusSwingS(chorusCents(100), hz));
+      expect(cents).toBeLessThanOrEqual(20.01);
+    }
+
+    const board = PEDALBOARD_PRESETS.find((p) => p.id === "dreamy-chorus")!.state;
+    const fx = printedTrackFx(board, 0.5);
+    expect(fx).toMatchObject({
+      drive: 0, // tone is baked into the take
+      chorus: Math.round(board.chorus.depth / 2),
+      chorusRate: board.chorus.rate,
+      delayFeedback: board.delay.feedback,
+      pingPong: true,
+      reverb: Math.round(board.reverb.mix / 2),
+      reverbType: "hall",
+    });
+    expect(printedTrackFx({ ...board, enabled: false }).reverb).toBe(0);
+
+    // Sliders inside their range never rewire a track; switching an effect does
+    const key = layerFxKey(fx, "clean");
+    expect(layerFxKey({ ...fx, chorus: 90, delay: 5, reverb: 80 }, "clean")).toBe(key);
+    expect(layerFxKey({ ...fx, drive: 40 }, "clean")).not.toBe(key);
+
+    // "No amp" with every pedal off leaves a take untouched
+    const off = mergePedalboardPatch(defaultPedalboardState(), { reverb: { on: false }, drive: { cab: "direct" } });
+    expect(hasPedalProcessing(off)).toBe(false);
+    expect(hasPedalProcessing(mergePedalboardPatch(off, { drive: { cab: "combo" } }))).toBe(true);
   });
 
   it("updates LiveGuitarRig monitor adjustments smoothly without rebuilding audio nodes even if resume is pending, and keeps mono mics audible on Ch 2", () => {
@@ -965,7 +1004,7 @@ describe("looper DSP alignment & audio conditioning", () => {
       outputId: "",
     });
     expect(createdContexts).toBe(1);
-    expect(createdConvolvers).toBe(1);
+    expect(createdConvolvers).toBe(2); // amp speaker + reverb
     expect(rig.getMeters().state).toBe("suspended");
     expect(rig.getMeters().activeRig).toBe("guitar");
     // ch0Gain is the first gain node created -> must be 1 on mono stream even when channelMode === "ch2"
@@ -1094,16 +1133,20 @@ describe("looper DSP alignment & audio conditioning", () => {
     expect(liveAfterOpen?.getAttribute("aria-pressed")).toBe("true");
 
     // Switching to Vocal tab hides Guitar Effects, shows Vocal Effects, and applies presets cleanly
-    const vocalOnlyBtn = [...host.querySelectorAll<HTMLButtonElement>(".lp-fx-rig-tabs button")].find((b) => b.textContent?.includes("Vocal"));
-    expect(vocalOnlyBtn).toBeDefined();
+    const vocalOnlyBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Vocal effects"]');
+    expect(vocalOnlyBtn).not.toBeNull();
     await act(async () => { vocalOnlyBtn!.click(); });
     expect(host.querySelector('section[aria-label="Guitar Effects"]')).toBeNull();
     expect(host.querySelector('section[aria-label="Vocal Effects"]')).not.toBeNull();
 
-    const etherealBtn = [...host.querySelectorAll<HTMLButtonElement>('section[aria-label="Vocal Effects"] button')].find((b) => b.textContent?.trim() === "Ethereal Hall");
-    expect(etherealBtn).toBeDefined();
-    await act(async () => { etherealBtn!.click(); });
+    const ethereal = host.querySelector<HTMLButtonElement>('section[aria-label="Vocal Effects"] button[aria-label="Ethereal Hall"]');
+    await act(async () => { ethereal!.click(); });
+    expect(ethereal!.getAttribute("aria-pressed")).toBe("true");
     expect(host.querySelector<HTMLInputElement>('input[aria-label="Vocal reverb mix"]')?.value).toBe("58");
+
+    // The lit rig key folds its pedals away
+    await act(async () => { vocalOnlyBtn!.click(); });
+    expect(host.querySelector(".lp-studio-fx")).toBeNull();
 
     await act(async () => { root.unmount(); });
     host.remove();
@@ -1595,17 +1638,17 @@ describe("looper DSP alignment & audio conditioning", () => {
     // Allow async IndexedDB cold auto-resume to complete
     await waitUntil(() => host.querySelector<HTMLInputElement>('input[aria-label="Tempo in BPM"]')?.value === "104");
 
-    // Auto-resumed F-G Groove: BPM = 104, Part A + Part B restored, lossless "Restore 4b" preserved!
+    // Auto-resumed F-G Groove: BPM = 104, Part A + Part B restored, the 4-bar original kept!
     const bpmInput = host.querySelector<HTMLInputElement>('input[aria-label="Tempo in BPM"]');
     expect(bpmInput?.value).toBe("104");
     expect(host.querySelector('button[aria-label="Part A Verse"]')).not.toBeNull();
     expect(host.querySelector('button[aria-label="Part B Chorus"]')).not.toBeNull();
     expect(host.textContent).toContain("F-G Groove");
-    expect(host.textContent).toContain("Restore 4b");
+    expect(host.querySelector('button[aria-label="Back to 4 bars"]')).not.toBeNull();
 
     // Open Loop Library drawer
     const libBtn = host.querySelector<HTMLButtonElement>(".lp-library-pill");
-    expect(libBtn?.textContent).toContain("Library · 2");
+    expect(libBtn?.textContent).toContain("2");
     await act(async () => { libBtn!.click(); });
 
     const drawer = host.querySelector('section[aria-label="Loop library"]');
@@ -1616,20 +1659,20 @@ describe("looper DSP alignment & audio conditioning", () => {
     const trackNames = () => [...host.querySelectorAll<HTMLInputElement>(".lp-layer-name-input")].map((el) => el.value);
     await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="Delete Rhythm"]')!.click(); });
     expect(trackNames()).toEqual([]);
-    expect(host.querySelector(".lp-restore-btn")?.textContent).toContain("Rhythm");
+    expect(host.querySelector(".lp-restore-btn")?.getAttribute("aria-label")).toBe("Bring back Rhythm");
     const drumVolume = host.querySelector<HTMLInputElement>('input[aria-label="Drum groove volume"]')!;
     await act(async () => {
       drumVolume.dispatchEvent(new KeyboardEvent("keydown", { key: "r", bubbles: true }));
     });
     expect(trackNames()).toEqual(["Rhythm"]);
-    expect(host.querySelector(".lp-restore-btn")).toBeNull();
-    expect(host.textContent).toContain("Restore 4b");
+    expect(host.querySelector<HTMLButtonElement>(".lp-restore-btn")?.disabled).toBe(true);
+    expect(host.querySelector('button[aria-label="Back to 4 bars"]')).not.toBeNull();
 
     // A deleted part comes back in its place, tracks included
     await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="Delete Part B"]')!.click(); });
     expect(host.querySelector('button[aria-label="Part B Chorus"]')).toBeNull();
     await act(async () => { host.querySelector<HTMLButtonElement>(".lp-restore-btn")!.click(); });
-    expect(host.querySelector('button[aria-label="Part B Chorus"]')?.textContent).toContain("1 trk");
+    expect(host.querySelector<HTMLElement>('button[aria-label="Part B Chorus"]')?.title).toContain("1 track");
 
     // Star "Blues Shuffle" -> optimistic instant UI update + persists to IndexedDB, filters cleanly by starred
     const starBlues = drawer!.querySelector<HTMLButtonElement>('button[aria-label="Star Blues Shuffle"]');
@@ -1662,7 +1705,7 @@ describe("looper DSP alignment & audio conditioning", () => {
     expect(drawer!.querySelectorAll(".lp-lib-card").length).toBe(3);
 
     // Removed tracks belong to their session: a fresh workspace offers nothing to restore
-    expect(host.querySelector(".lp-restore-btn")).toBeNull();
+    expect(host.querySelector<HTMLButtonElement>(".lp-restore-btn")?.disabled).toBe(true);
 
     // Deleting a loop requires inline confirmation ("Delete? Yes / No")
     const delFg = drawer!.querySelector<HTMLButtonElement>('button[aria-label="Delete F-G Groove"]');

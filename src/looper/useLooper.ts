@@ -72,6 +72,7 @@ import {
 import {
   defaultPedalboardState,
   hasPedalProcessing,
+  printedTrackFx,
   LiveGuitarRig,
   loadMonitorSettings,
   loadPedalboardState,
@@ -1377,7 +1378,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         fx: isVoiceCapture
           ? (willPrintVocal ? defaultLayerFx("clean") : defaultLayerFx("voice"))
           : willPrintGuitar
-            ? defaultLayerFx("clean")
+            ? printedTrackFx(snap.pedalboard, snap.monitorSettings.fxMix / 100)
             : { ...mix.fx },
         autotune: isVoiceCapture ? { ...snap.vocalboard.pitch } : defaultAutotuneSettings(),
         volume: mix.volume,
@@ -1561,7 +1562,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         fx: isVoiceCapture
           ? (willPrintVocal ? defaultLayerFx("clean") : defaultLayerFx("voice"))
           : willPrintGuitar
-            ? defaultLayerFx("clean")
+            ? printedTrackFx(snap.pedalboard, snap.monitorSettings.fxMix / 100)
             : { ...mix.fx },
         autotune: isVoiceCapture ? { ...snap.vocalboard.pitch } : defaultAutotuneSettings(),
         volume: mix.volume,
@@ -1703,9 +1704,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       const preFrames = Math.round(0.25 * sr);
       const currentPartId = activePartIdRef.current;
 
-      // Seamless punch-in on Beat 1 when drums are ALREADY rolling in independent Jam mode!
+      // Drums already rolling: they keep playing, one full bar is counted over them, and the take starts on the next 1
       if (drumsPlayingRef.current && engine.isJamOnly() && immediateFromStrumFrame === undefined) {
-        const boundary = engine.nextBarBoundary(1.25);
+        const boundary = engine.nextBarBoundary(s.beatsPerBar - 0.5);
         engine.attachToRunningGroove({
           bpm: s.bpm,
           beatsPerBar: s.beatsPerBar,
@@ -1732,7 +1733,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         drumsPlayingRef.current = false;
         setDrumsPlaying(false);
         setPhase("count-in");
-        setStatusNote("Punching in on Beat 1…");
+        setStatusNote("Counting in over the drums…");
         startRecordingPoll();
         return;
       }
@@ -1976,7 +1977,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     [prepareForRecording, startRecordingPoll],
   );
 
-  const cancelPendingRecord = useCallback(() => {
+  const cancelPendingRecord = useCallback((keepDrums = false) => {
     clearPoll();
     jobRef.current = null;
     queuedPartIdRef.current = null;
@@ -1987,10 +1988,14 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     engineRef.current?.setCountOutBoundary(null);
     setPendingCut(null);
     if (internalLayers.current.length === 0) {
-      engineRef.current?.stopTransport();
-      drumsPlayingRef.current = false;
-      setDrumsPlaying(false);
-      setBeat(IDLE_BEAT);
+      // Calling off a count over rolling drums leaves the drums on; Stop silences everything
+      const stillJamming = keepDrums && engineRef.current?.returnToJam() === true;
+      if (!stillJamming) {
+        engineRef.current?.stopTransport();
+        setBeat(IDLE_BEAT);
+      }
+      drumsPlayingRef.current = stillJamming;
+      setDrumsPlaying(stillJamming);
       setPhase("empty");
       setStatusNote("Recording cancelled.");
     } else {
@@ -2016,7 +2021,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       return;
     }
     if (p === "armed-strum" || p === "count-in" || p === "armed-overdub") {
-      cancelPendingRecord();
+      cancelPendingRecord(true);
       return;
     }
     // A second tap while the take is finishing must not throw the take away; Stop still cancels it.
@@ -2118,7 +2123,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         return;
       }
       if (p === "count-in") {
-        cancelPendingRecord();
+        cancelPendingRecord(true);
         return;
       }
       if (p === "recording") {
@@ -2744,6 +2749,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
           driveType: patch.fx.driveType ?? layer.fx.driveType,
           chorus: patch.fx.chorus !== undefined ? Math.max(0, Math.min(100, Math.round(patch.fx.chorus))) : layer.fx.chorus,
           doubler: patch.fx.doubler !== undefined ? Math.max(0, Math.min(100, Math.round(patch.fx.doubler))) : layer.fx.doubler,
+          chorusRate: patch.fx.chorusRate ?? layer.fx.chorusRate,
+          delayFeedback: patch.fx.delayFeedback ?? layer.fx.delayFeedback,
           delay: patch.fx.delay !== undefined ? Math.max(0, Math.min(100, Math.round(patch.fx.delay))) : layer.fx.delay,
           delayDiv: patch.fx.delayDiv ?? layer.fx.delayDiv,
           pingPong: patch.fx.pingPong !== undefined ? patch.fx.pingPong : layer.fx.pingPong,
