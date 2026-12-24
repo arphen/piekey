@@ -6,6 +6,11 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Calibrate from Settings (2026-12-24)
+
+- **Settings, under Guitar input, has a Calibrate guitar button (`src/components/coach/Drawer.tsx`).** Before, calibration could only be started by hand from the guitar menu during an exercise. It opens the existing calibration; a running session waits and resumes afterwards. Free play no longer listens while calibration is open.
+- **Verified:** `make check`; Chromium with the virtual guitar, opened from Home, during an exercise (six strings taken, string check, back to the exercise) and in Free play. **Not verified:** a real guitar.
+
 ## The string is heard, and shown (2026-12-24)
 
 - **Why it was wrong.** On real recordings the first eight or nine partials of a fretted low E are covered by near-exact harmonics. The detector followed partials upwards one at a time and stopped at the 14th, so it locked onto those and read the low E as an A. Calibrating did not help.
