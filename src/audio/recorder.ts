@@ -201,6 +201,15 @@ export async function takeAudio(tuneId: string, id: string): Promise<Blob | null
   } finally { db?.close(); }
 }
 
+const STOP_WAIT_MS = 4000;
+
+/** Safari can leave the recorder's own type empty; it records mp4, the others webm. */
+function takeType(rec: MediaRecorder, parts: Blob[]): string {
+  const named = rec.mimeType || parts.find((part) => part.type)?.type;
+  if (named) return named;
+  return MediaRecorder.isTypeSupported?.("audio/webm") === false ? "audio/mp4" : "audio/webm";
+}
+
 /** Stop is idempotent, including unsupported capture and recorder errors. */
 export function record(stream: MediaStream): Recording {
   try {
@@ -209,7 +218,7 @@ export function record(stream: MediaStream): Recording {
     let stopped: Promise<Blob | null> | null = null;
     let finish: ((blob: Blob | null) => void) | null = null;
     let failed = false;
-    const audio = () => !failed && parts.length ? new Blob(parts, { type: rec.mimeType }) : null;
+    const audio = () => !failed && parts.length ? new Blob(parts, { type: takeType(rec, parts) }) : null;
     rec.ondataavailable = (event) => { if (event.data.size) parts.push(event.data); };
     rec.onerror = () => {
       failed = true;
@@ -224,7 +233,9 @@ export function record(stream: MediaStream): Recording {
         stopped = new Promise((resolve) => {
           finish = resolve;
           if (failed || rec.state === "inactive") { resolve(audio()); return; }
-          try { rec.stop(); } catch { resolve(null); }
+          try { rec.stop(); } catch { resolve(null); return; }
+          // A browser that never reports the stop must not leave the take "saving": keep what arrived.
+          setTimeout(() => resolve(audio()), STOP_WAIT_MS);
         });
         return stopped;
       },

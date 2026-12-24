@@ -2,7 +2,7 @@ import * as Tone from "tone";
 import { ensureAudio } from "./context";
 import { roomSend } from "./room";
 import { sliceSpriteClip } from "./sampleBank";
-import { speechVolume } from "./volume";
+import { categoryRoomScale, speechVolume } from "./volume";
 
 // Intimate, breathy Kokoro-82M (`af_nicole`) whisper voice sprite for note-landing reinforcement
 // and subtle flow cues. Packed in `public/audio/whispers.mp3`, lazy-decoded once per AudioContext,
@@ -51,8 +51,10 @@ export const WHISPER_MANIFEST: Readonly<Record<WhisperKey, ClipSlice>> = {
 
 const decodedByCtx = new WeakMap<BaseAudioContext, Map<WhisperKey, AudioBuffer>>();
 const inflightByCtx = new WeakMap<BaseAudioContext, Promise<Map<WhisperKey, AudioBuffer> | null>>();
-let activeSource: AudioBufferSourceNode | null = null;
+let speaking: { level: GainNode; clips: AudioBufferSourceNode[] } | null = null;
+let turn = 0; // a whisper still loading its sound belongs to its number
 let panFlip = 1;
+const WHISPER_LEVEL = 0.9;
 
 function whisperUrl(): string {
   const base = (import.meta.env.BASE_URL || "/").replace(/\/+$/, "/");
@@ -106,14 +108,15 @@ export function warmWhispers(): void {
   void ensureWhisperBank();
 }
 
-/** Stop any currently playing whisper smoothly. */
+/** Stop any currently playing whisper smoothly, and one that is still loading. */
 export function hushWhisper(): void {
-  try {
-    activeSource?.stop();
-  } catch {
-    // already ended
-  }
-  activeSource = null;
+  turn++;
+  const voice = speaking;
+  speaking = null;
+  if (!voice) return;
+  const now = voice.level.context.currentTime;
+  voice.level.gain.setTargetAtTime(0, now, 0.015);
+  for (const clip of voice.clips) clip.stop(now + 0.1);
 }
 
 export interface WhisperOptions {
@@ -128,23 +131,43 @@ export interface WhisperOptions {
  * Returns true if playback was scheduled; no-ops safely when audio is muted or unavailable.
  */
 export async function playWhisper(key: WhisperKey, opts: WhisperOptions = {}): Promise<boolean> {
-  const vol = speechVolume();
-  if (vol <= 0) return false;
   const ctx = rawContext();
   if (!ctx) return false;
+  hushWhisper();
+  const mine = turn;
   const bank = await ensureWhisperBank();
-  if (!bank) return false;
+  if (!bank || mine !== turn || speechVolume() <= 0) return false;
   const primary = bank.get(key);
   if (!primary) return false;
 
-  hushWhisper();
-
-  // Gentle alternating close-ear stereo drift (left/right ±0.18) so whispers feel alive and intimate
+  // Gentle alternating close-ear stereo drift (left/right ±0.16) so whispers feel alive and intimate
   panFlip = -panFlip;
-  const panValue = panFlip * 0.16;
-  const masterGain = Math.min(1, vol * (opts.gain ?? 0.76));
+  // The master volume comes later in the chain; only the cues balance belongs here.
+  const level = ctx.createGain();
+  level.gain.value = WHISPER_LEVEL * categoryRoomScale("click") * (opts.gain ?? 0.76);
+  const nodes: AudioNode[] = [level];
+  let out: AudioNode = level;
+  if (typeof ctx.createStereoPanner === "function") {
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = panFlip * 0.16;
+    level.connect(pan);
+    nodes.push(pan);
+    out = pan;
+  }
+  Tone.connect(out, Tone.getDestination());
+  // Warm airy whisper tail into the shared room reverb
+  const send = roomSend(ctx);
+  if (send) {
+    const tap = ctx.createGain();
+    tap.gain.value = 0.24;
+    out.connect(tap);
+    tap.connect(send);
+    nodes.push(tap);
+  }
 
-  const scheduleClip = (buf: AudioBuffer, startAt: number, level: number) => {
+  const voice = { level, clips: [] as AudioBufferSourceNode[] };
+  let left = 0;
+  const scheduleClip = (buf: AudioBuffer, startAt: number, peak: number) => {
     const src = ctx.createBufferSource();
     src.buffer = buf;
     // Slight subtle pitch warmth (0.97..1.0) so repeated whispers never feel mechanical
@@ -152,42 +175,29 @@ export async function playWhisper(key: WhisperKey, opts: WhisperOptions = {}): P
 
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, startAt);
-    env.gain.linearRampToValueAtTime(level, startAt + 0.035);
+    env.gain.linearRampToValueAtTime(peak, startAt + 0.035);
     const endAt = startAt + buf.duration / src.playbackRate.value;
-    env.gain.setValueAtTime(level, Math.max(startAt + 0.04, endAt - 0.06));
+    env.gain.setValueAtTime(peak, Math.max(startAt + 0.04, endAt - 0.06));
     env.gain.exponentialRampToValueAtTime(0.0001, endAt + 0.01);
-
-    const out = typeof ctx.createStereoPanner === "function" ? ctx.createStereoPanner() : null;
-    if (out) {
-      out.pan.value = panValue;
-      src.connect(env);
-      env.connect(out);
-      const dest = Tone.getDestination().input as unknown as AudioNode;
-      out.connect(dest);
-      // Warm airy whisper tail into the shared room reverb
-      const send = roomSend(ctx);
-      if (send) {
-        const tap = ctx.createGain();
-        tap.gain.value = 0.24;
-        out.connect(tap);
-        tap.connect(send);
-      }
-    } else {
-      src.connect(env);
-      env.connect(Tone.getDestination().input as unknown as AudioNode);
-    }
+    src.connect(env);
+    env.connect(level);
+    left++;
+    src.onended = () => {
+      env.disconnect();
+      if (--left > 0) return;
+      for (const node of nodes) node.disconnect();
+      if (speaking === voice) speaking = null;
+    };
     src.start(startAt);
     src.stop(endAt + 0.03);
-    activeSource = src;
+    voice.clips.push(src);
     return endAt;
   };
 
-  const now = ctx.currentTime + 0.025;
-  const primaryEnd = scheduleClip(primary, now, masterGain);
-  if (opts.follow) {
-    const second = bank.get(opts.follow);
-    if (second) scheduleClip(second, primaryEnd + 0.12, masterGain * 0.82);
-  }
+  speaking = voice;
+  const primaryEnd = scheduleClip(primary, ctx.currentTime + 0.025, 1);
+  const second = opts.follow ? bank.get(opts.follow) : undefined;
+  if (second) scheduleClip(second, primaryEnd + 0.12, 0.82);
   return true;
 }
 

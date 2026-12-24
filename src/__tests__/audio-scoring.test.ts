@@ -89,6 +89,9 @@ describe("earning a faster tempo", () => {
     expect(heardTime(wrapper)).toBeCloseTo(9.85); // the device's own stamp, not a 50 ms guess
     const early = { currentTime: 10, _nativeAudioContext: { ...native, getOutputTimestamp: () => ({ contextTime: 0, performanceTime: 0 }) } } as unknown as AudioContext;
     expect(heardTime(early)).toBeCloseTo(9.94); // before the stamp runs: both reported latencies
+    const stopped = { currentTime: 10, _nativeAudioContext: { ...native, state: "suspended" } } as unknown as AudioContext;
+    vi.spyOn(performance, "now").mockReturnValue(61_000);
+    expect(heardTime(stopped)).toBeCloseTo(9.94); // silence does not move on, however old the stamp
     vi.restoreAllMocks();
   });
 });

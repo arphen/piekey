@@ -94,19 +94,29 @@ export function nativeContext(ctx: AudioContext): AudioContext {
 
 const outputDelay = (c: AudioContext) => (c.outputLatency || 0) + (c.baseLatency || 0) || 0.05;
 
+/**
+ * What the device says is coming out of it. Nothing while the context is stopped: the last reading stays
+ * as it was, and counting on from it would run ahead of the silence.
+ */
+function outputStamp(c: AudioContext): { contextTime: number; performanceTime: number } | null {
+  if (c.state && c.state !== "running") return null;
+  const s = c.getOutputTimestamp?.();
+  return s?.contextTime && s.performanceTime ? { contextTime: s.contextTime, performanceTime: s.performanceTime } : null;
+}
+
 /** The audio-clock time coming out of the device right now: what is being heard, for what is shown. */
 export function heardTime(ctx: AudioContext): number {
   const native = nativeContext(ctx);
-  const s = native.getOutputTimestamp?.();
-  if (s && s.contextTime && s.performanceTime) return s.contextTime + (performance.now() - s.performanceTime) / 1000;
+  const s = outputStamp(native);
+  if (s) return s.contextTime + (performance.now() - s.performanceTime) / 1000;
   return native.currentTime - outputDelay(native);
 }
 
 /** When an audio-clock time comes out of the device, on the performance.now() clock, for what is shown. */
 export function heardPerf(ctx: AudioContext, time: number): number {
   const native = nativeContext(ctx);
-  const s = native.getOutputTimestamp?.();
-  if (s && s.contextTime && s.performanceTime) return s.performanceTime + (time - s.contextTime) * 1000;
+  const s = outputStamp(native);
+  if (s) return s.performanceTime + (time - s.contextTime) * 1000;
   return performance.now() + (time - native.currentTime + outputDelay(native)) * 1000;
 }
 
@@ -127,7 +137,7 @@ export interface ClockAnchor {
 
 /**
  * Smoothed median/EMA bridge between an `AudioContext`'s clock and `performance.now()`.
- * Single `getOutputTimestamp()` or `currentTime` reads carry 1–3 ms of OS scheduling jitter,
+ * Single `currentTime` reads carry 1–3 ms of OS scheduling jitter,
  * whereas true clock drift is tiny (<0.1 ms/s); filtering the offset locks audio-thread
  * timestamps (e.g. AudioWorklet attacks) onto `performance.now()` to sub-millisecond precision.
  */
@@ -136,17 +146,8 @@ export function createClockAnchor(ctx: AudioContext): ClockAnchor {
   const recent: number[] = [];
   let offsetMs: number | null = null;
   const WINDOW = 9;
-  const readRaw = (): number => {
-    const s = native.getOutputTimestamp?.();
-    if (s && s.contextTime && s.performanceTime) {
-      // `s.performanceTime - s.contextTime * 1000` maps rendered/output contextTime to perf ms;
-      // for an input context we anchor `currentTime` directly to `performance.now()` when available.
-      return performance.now() - native.currentTime * 1000;
-    }
-    return performance.now() - native.currentTime * 1000;
-  };
   const sample = () => {
-    const raw = readRaw();
+    const raw = performance.now() - native.currentTime * 1000;
     if (!Number.isFinite(raw)) return;
     recent.push(raw);
     if (recent.length > WINDOW) recent.shift();

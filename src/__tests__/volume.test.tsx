@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { previewSpy, mockDestination, mockBusRamps } = vi.hoisted(() => ({
   previewSpy: vi.fn(async () => undefined),
-  mockDestination: { mute: false },
+  mockDestination: {},
   mockBusRamps: [] as { db: number; ramp: number }[],
 }));
 
@@ -39,6 +39,7 @@ vi.mock("../song/cues", () => ({ previewSound: previewSpy }));
 import * as Tone from "tone";
 import { GUITAR_TONE_KEY, readGuitarTone, resetGuitarToneForTests } from "../audio/tone";
 import {
+  applyVolumeDb,
   attachMasterVolume,
   BASE_MAKEUP_DB,
   categoryOffsetDb,
@@ -65,7 +66,6 @@ let host: HTMLDivElement | undefined;
 beforeEach(() => {
   saved.clear();
   mockBusRamps.length = 0;
-  mockDestination.mute = false;
   previewSpy.mockClear();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => saved.get(key) ?? null,
@@ -125,7 +125,9 @@ describe("audio volume model and bus wiring", () => {
     expect(readAudioVolume()).toMatchObject({ master: 120, muted: false });
     expect(speechVolume()).toBeGreaterThan(0);
 
-    // Room scale drops to 0 when a category is silenced
+    // The room follows the slider all the way: silent with it, and up by as much as the dry sound
+    setAudioVolume({ band: 150 });
+    expect(20 * Math.log10(categoryRoomScale("band"))).toBeCloseTo(categoryOffsetDb(150), 5);
     setAudioVolume({ band: 0 });
     expect(categoryRoomScale("band")).toBe(0);
 
@@ -139,14 +141,12 @@ describe("audio volume model and bus wiring", () => {
     const bandBus = createBus("band", -2);
 
     expect(masterNode.volume.value).toBeCloseTo(BASE_MAKEUP_DB, 5);
-    expect(mockDestination.mute).toBe(false);
     expect(bandBus.node.volume.value).toBeCloseTo(-2, 5);
 
     setAudioVolume({ master: 160 });
     expect(masterNode.volume.value).toBeCloseTo(BASE_MAKEUP_DB + 6, 5);
 
     toggleAudioMute();
-    expect(mockDestination.mute).toBe(true);
     expect(masterNode.volume.value).toBe(-Infinity);
 
     setAudioVolume({ band: 150 });
@@ -155,6 +155,16 @@ describe("audio volume model and bus wiring", () => {
     detachMaster();
     bandBus.dispose();
   });
+});
+
+it("moves a fader with an approach, which Chrome keeps even when the sound ends first", () => {
+  const calls: unknown[][] = [];
+  const vol = {
+    immediate: () => 3,
+    volume: { setRampPoint: (t: number) => calls.push(["from", t]), setTargetAtTime: (...a: number[]) => calls.push(["to", ...a]), linearRampTo: () => calls.push(["ramp"]) },
+  };
+  applyVolumeDb(vol as unknown as Tone.Volume, -Infinity);
+  expect(calls).toEqual([["from", 3], ["to", -Infinity, 3, 0.01]]);
 });
 
 describe("VolumeControl popover", () => {

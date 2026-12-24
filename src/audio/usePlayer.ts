@@ -3,10 +3,12 @@ import * as Tone from "tone";
 import type { Mix, PatternStep, PlayerApi, PlayerState, Tune } from "../core/contract";
 import { generateBacking } from "./backing";
 import { ensureAudio } from "./context";
+import { heardPerf } from "./latency";
 import { BufferPluck } from "./pluck";
 import { attachRoomBus } from "./room";
 import { bassBuffer, clickBuffer, keysBuffer, OneShots } from "./samples";
 import { playBass, playDrum } from "./voices";
+import { applyVolumeDb } from "./volume";
 
 const clampBpm = (n: number) => Math.max(40, Math.min(200, Math.round(n)));
 const db = (g: number, offset = 0) => (g <= 0.001 ? -Infinity : 20 * Math.log10(g) + offset);
@@ -32,6 +34,7 @@ function createEngine(mix: Mix): Engine {
   };
   const pluckVol = new Tone.Volume(-6).toDestination();
   const shots = new OneShots();
+  const pluck = new BufferPluck(pluckVol, true, 0);
   const detaches = [
     attachRoomBus(vol.comp, 0.26),
     attachRoomBus(vol.drums, 0.14),
@@ -40,9 +43,10 @@ function createEngine(mix: Mix): Engine {
   ];
   const nodes: Tone.ToneAudioNode[] = [...Object.values(vol), pluckVol];
   return {
-    vol, shots, pluck: new BufferPluck(pluckVol, true, 0), pluckVol,
+    vol, shots, pluck, pluckVol,
     dispose() {
       shots.stopAll();
+      pluck.stopAll();
       for (const detach of detaches) detach();
       for (const n of nodes) {
         try {
@@ -76,6 +80,7 @@ export function usePlayer(tune: Tune): PlayerApi {
   const engine = useRef<Engine | null>(null);
   const pattern = useRef<{ steps: PatternStep[]; audible: boolean } | null>(null);
   const playingRef = useRef(false);
+  const starts = useRef(0); // a start still waiting for the audio to open belongs to its number
   const uiTimers = useRef(new Set<number>());
 
   // Run a UI update when the note at audio-clock `time` is actually heard. Plain timers, not
@@ -83,7 +88,7 @@ export function usePlayer(tune: Tune): PlayerApi {
   // always a note inside the look-ahead), which makes the page render 60-120 frames/s nonstop.
   const uiAt = useCallback((time: number, fn: () => void) => {
     const ctx = Tone.getContext().rawContext as AudioContext;
-    const ms = (time + (ctx.outputLatency || ctx.baseLatency || 0) - ctx.currentTime) * 1000;
+    const ms = heardPerf(ctx, time) - performance.now();
     const id = window.setTimeout(() => {
       uiTimers.current.delete(id);
       fn();
@@ -192,6 +197,7 @@ export function usePlayer(tune: Tune): PlayerApi {
   }, [patch, uiAt]);
 
   const stop = useCallback(() => {
+    starts.current++;
     if (!playingRef.current && !engine.current) return;
     playingRef.current = false;
     const tr = Tone.getTransport();
@@ -199,13 +205,16 @@ export function usePlayer(tune: Tune): PlayerApi {
     tr.cancel(0);
     clearUi();
     engine.current?.shots.stopAll();
+    engine.current?.pluck.stopAll();
     patch({ isPlaying: false, currentBar: -1, currentBeat: 0, patternStepIndex: -1 });
   }, [patch, clearUi]);
 
   const play = useCallback(async () => {
     if (playingRef.current) return;
+    const mine = ++starts.current;
     ensureAudio();
     await Tone.start();
+    if (mine !== starts.current) return; // stopped, closed or pressed again meanwhile
     if (!engine.current) engine.current = createEngine(st.current.mix);
     const tr = Tone.getTransport();
     tr.bpm.value = st.current.bpm;
@@ -246,7 +255,7 @@ export function usePlayer(tune: Tune): PlayerApi {
     const mix = { ...st.current.mix, ...m };
     patch({ mix });
     const e = engine.current;
-    if (e) for (const k of Object.keys(m) as (keyof Mix)[]) e.vol[k].volume.value = db(mix[k], MIX_OFFSET[k]);
+    if (e) for (const k of Object.keys(m) as (keyof Mix)[]) applyVolumeDb(e.vol[k], db(mix[k], MIX_OFFSET[k]));
   }, [patch]);
   const setPattern = useCallback((steps: PatternStep[] | null, audible: boolean) => {
     pattern.current = steps && steps.length ? { steps, audible } : null;
@@ -259,6 +268,7 @@ export function usePlayer(tune: Tune): PlayerApi {
   useEffect(() => {
     if (lastTune.current === tune) return;
     lastTune.current = tune;
+    starts.current++;
     if (playingRef.current) stop();
     const max = tune.bars.length - 1;
     const l = st.current.loop;
@@ -267,12 +277,14 @@ export function usePlayer(tune: Tune): PlayerApi {
 
   useEffect(
     () => () => {
+      starts.current++;
       playingRef.current = false;
+      clearUi();
+      if (!engine.current) return; // never played: the transport is not ours to stop
       const tr = Tone.getTransport();
       tr.stop();
       tr.cancel(0);
-      clearUi();
-      engine.current?.dispose();
+      engine.current.dispose();
       engine.current = null;
     },
     [clearUi],

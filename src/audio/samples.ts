@@ -704,7 +704,7 @@ export interface PlayOptions {
 interface Voice {
   src: AudioBufferSourceNode;
   g: GainNode;
-  nodes: AudioNode[];
+  start: number;
 }
 
 /** Plays buffers as one-shot voices; `dur` cuts a note off with a short release. */
@@ -770,7 +770,7 @@ export class OneShots {
       }
     }
 
-    const v: Voice = { src, g, nodes };
+    const v: Voice = { src, g, start: time };
     this.active.add(v);
     src.onended = () => {
       for (const n of nodes) {
@@ -794,12 +794,13 @@ export class OneShots {
   stopAll(fade = 0.015): void {
     const now = rawContext().currentTime;
     for (const v of this.active) {
+      const booked = v.start > now; // not sounding yet: nothing to fade, it must not begin
       v.g.gain.cancelScheduledValues(now);
-      v.g.gain.setTargetAtTime(0, now, fade);
+      if (!booked) v.g.gain.setTargetAtTime(0, now, fade);
       try {
-        v.src.stop(now + Math.max(0.1, fade * 6));
+        v.src.stop(booked ? now : now + Math.max(0.1, fade * 6));
       } catch {
-        /* not started yet */
+        /* already ended */
       }
     }
     this.active.clear();
