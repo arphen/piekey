@@ -59,13 +59,15 @@ export interface SingHudSnapshot {
   accuracyPct: number;
   currentPhraseIndex: number;
   phraseResults: Record<number, PhraseScore>;
+  beforeVocals: boolean; // the first line's bar has not come yet
 }
 
-const EMPTY_HUD: SingHudSnapshot = { score: 0, streak: 0, multiplier: 1, accuracyPct: 0, currentPhraseIndex: 0, phraseResults: {} };
+const EMPTY_HUD: SingHudSnapshot = { score: 0, streak: 0, multiplier: 1, accuracyPct: 0, currentPhraseIndex: 0, phraseResults: {}, beforeVocals: true };
 
 const MAX_TRACE_POINTS = 700;
 const HUD_MS = 65;
 const MAX_PASSES = 24;
+const MAX_FRAME_S = 0.1; // frames come every 25 ms or so
 
 /** A stretch being sung round and round, in beats. */
 export interface SingLoop {
@@ -109,7 +111,8 @@ export interface SingApi {
   transpose: number;
   setTranspose(semitones: number): void;
   startFromBeat: number;
-  firstVocalBeat: number;
+  /** An intro worth skipping lies between here and the first line */
+  inIntro: boolean;
   loopRange: SingLoop | null;
   /** Accuracy of each finished pass of the current loop, oldest first */
   passes: number[];
@@ -186,6 +189,7 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
   const [backingAudio, setBackingAudio] = useState<LoadedBackingAudio | null>(null);
   const [backingVolume, setBackingVolumeState] = useState(0.85);
   const [backingPlayer] = useState(() => new BackingAudioPlayer());
+  const trackLoadRef = useRef(0);
 
   // Load library on mount (fall back to bundled demos if library is empty)
   useEffect(() => {
@@ -343,8 +347,8 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
   const playback = usePlayback(timeline, mix, input, false, false);
   const { playing, beatAt } = playback;
 
-  const live = useRef({ playing, beatAt, prefs, sheet, phrases, timeline, bpm, idleBeat });
-  live.current = { playing, beatAt, prefs, sheet, phrases, timeline, bpm, idleBeat };
+  const live = useRef({ playing, beatAt, prefs, sheet, phrases, timeline, bpm, idleBeat, firstVocalBeat });
+  live.current = { playing, beatAt, prefs, sheet, phrases, timeline, bpm, idleBeat, firstVocalBeat };
 
   const beatNow = useCallback(() => {
     const l = live.current;
@@ -368,10 +372,11 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
       accuracyPct: sc.accuracyPct(),
       currentPhraseIndex: phraseIndexAt(live.current.phrases, beat),
       phraseResults: Object.fromEntries(sc.phraseScores),
+      beforeVocals: beat < live.current.firstVocalBeat,
     };
     setHud((prev) =>
       prev.score === next.score && prev.streak === next.streak && prev.accuracyPct === next.accuracyPct &&
-      prev.currentPhraseIndex === next.currentPhraseIndex && Object.keys(prev.phraseResults).length === sc.phraseScores.size
+      prev.currentPhraseIndex === next.currentPhraseIndex && prev.beforeVocals === next.beforeVocals && Object.keys(prev.phraseResults).length === sc.phraseScores.size
         ? prev
         : next);
   }, []);
@@ -450,7 +455,8 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
             traceRef.current = [];
             lastSungBeatRef.current = sung;
           }
-          const dt = Math.max(0, Math.min(0.6, sung - lastSungBeatRef.current));
+          // A late frame says what is sung now, not what was sung all the time it was missing
+          const dt = Math.max(0, Math.min((MAX_FRAME_S * l.bpm) / 60, sung - lastSungBeatRef.current));
           lastSungBeatRef.current = Math.max(sung, lastSungBeatRef.current);
           const ev = sc.step(sung, dt, tracked);
           activeTargetRef.current = ev.activeTargetIndex;
@@ -490,11 +496,11 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
       setError(null);
       setPasses([]);
       setIdleBeat(from);
-      setHud({ ...EMPTY_HUD, currentPhraseIndex: phraseIndexAt(phrases, from) });
+      setHud({ ...EMPTY_HUD, currentPhraseIndex: phraseIndexAt(phrases, from), beforeVocals: from < firstVocalBeat });
       backingPlayer.stop();
       void playback.play(fromSlot, toSlot, Boolean(activeLoop));
     },
-    [input, loopRange, idleBeat, timeline, phrases, playback, backingPlayer],
+    [input, loopRange, idleBeat, timeline, phrases, firstVocalBeat, playback, backingPlayer],
   );
 
   // The band stops when its notes change key: pick the song up again from the same bar.
@@ -585,6 +591,7 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
     (id: string) => {
       runningRef.current = false;
       playback.stop();
+      trackLoadRef.current++; // a recording still being read belongs to the song before
       setBackingAudio(null);
       setSelectedTuneId(id);
       setError(null);
@@ -629,10 +636,12 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
 
   const loadBackingAudio = useCallback(async (file: File) => {
     setError(null);
+    const load = ++trackLoadRef.current;
     try {
-      setBackingAudio(await decodeBackingAudioFile(file));
+      const track = await decodeBackingAudioFile(file);
+      if (load === trackLoadRef.current) setBackingAudio(track);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not decode that audio file.");
+      if (load === trackLoadRef.current) setError(e instanceof Error ? e.message : "Could not decode that audio file.");
     }
   }, []);
 
@@ -690,7 +699,7 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
     transpose,
     setTranspose,
     startFromBeat: idleBeat,
-    firstVocalBeat,
+    inIntro: firstVocalBeat >= 8 && (playing ? hud.beforeVocals : idleBeat < firstVocalBeat),
     loopRange,
     passes,
     setLoopPhrase,
@@ -707,7 +716,10 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
     backingOffsetMs,
     backingVolume,
     loadBackingAudio,
-    clearBackingAudio: () => setBackingAudio(null),
+    clearBackingAudio: () => {
+      trackLoadRef.current++;
+      setBackingAudio(null);
+    },
     setBackingOffsetMs: (ms) => updateSetup({ offsetMs: ms || undefined }),
     setBackingVolume,
     hud,

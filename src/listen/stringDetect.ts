@@ -146,7 +146,7 @@ export function getActiveStringModel(): StringModel {
 export function isValidStringModel(value: unknown): value is StringModel {
   if (!value || typeof value !== "object") return false;
   const m = value as Partial<StringModel>;
-  if (m.v !== 1 || typeof m.calibrated !== "boolean" || typeof m.fretSlope !== "number" || !Number.isFinite(m.fretSlope)) return false;
+  if (m.v !== 1 || typeof m.calibrated !== "boolean" || typeof m.fretSlope !== "number" || !(m.fretSlope >= 0 && m.fretSlope <= 3)) return false;
   if (!Array.isArray(m.strings) || m.strings.length !== 6) return false;
   return m.strings.every(
     (s, i) =>
@@ -160,7 +160,7 @@ export function isValidStringModel(value: unknown): value is StringModel {
       s.beta0 <= MAX_BETA &&
       typeof s.hiLoDb0 === "number" &&
       Number.isFinite(s.hiLoDb0) &&
-      typeof s.samples === "number" &&
+      Number.isInteger(s.samples) &&
       s.samples >= 0,
   );
 }
@@ -434,10 +434,10 @@ function fitInharmonicity(peaks: readonly MatchedHarmonic[]): RegressionFit | nu
  */
 export function extractHarmonicSignature(buf: Float32Array, sampleRate: number, f0Hint: number): HarmonicSignature {
   const empty: HarmonicSignature = { f0: f0Hint, beta: null, betaQuality: 0, harmonics: 0, hiLoDb: null, centroidK: null, rms: 0, evidence: null };
-  if (!Number.isFinite(f0Hint) || f0Hint < 65 || f0Hint > 1400 || buf.length < 512) return empty;
+  if (!Number.isFinite(f0Hint) || f0Hint < 65 || f0Hint > 1400 || buf.length < 512 || !(sampleRate > 0)) return empty;
 
   const { db, fftLen, rms } = paddedSpectrumDb(buf);
-  if (rms < 0.0012) return { ...empty, rms };
+  if (!(rms >= 0.0012)) return { ...empty, rms: rms || 0 }; // silence, or samples that are not numbers
 
   const binHz = sampleRate / fftLen;
   const maxHz = Math.min(MAX_ANALYSIS_HZ, sampleRate * 0.42);
@@ -537,21 +537,30 @@ function fitPenalty(sig: Pick<HarmonicSignature, "beta" | "betaQuality">, logBet
 
 const SIGMA_LOG_GAUGE = 0.6; // how far string sets and scale lengths spread around the stock model
 
-/** The beta the frames of one known string agree on, or null when they carry no evidence. */
-function likelyBeta(signatures: readonly HarmonicSignature[], stockBeta: number): number | null {
+/** How many more partials the best beta has to explain than a middling one before it says anything. Noise reaches about 1. */
+const CLEAR_EVIDENCE = 1.2;
+
+/**
+ * The beta the frames of one known string agree on, or null when they carry no evidence. `clear`: the
+ * evidence singles it out; otherwise it is little more than the stock value it started from.
+ */
+function likelyBeta(signatures: readonly HarmonicSignature[], stockBetas: readonly number[]): { beta: number; clear: boolean } | null {
   const heard = signatures.filter((s) => s.evidence !== null);
   if (heard.length < 2) return null;
   let best = -Infinity;
-  let beta = stockBeta;
+  let beta = stockBetas[0];
+  const explained: number[] = [];
   for (let i = 0; i < GRID; i++) {
-    const z = (Math.log(gridBeta(i)) - Math.log(stockBeta)) / SIGMA_LOG_GAUGE;
+    const z = Math.min(...stockBetas.map((b) => Math.abs(Math.log(gridBeta(i) / b)))) / SIGMA_LOG_GAUGE;
+    explained.push(heard.reduce((sum, s) => sum + (s.evidence?.[i] ?? 0), 0) / heard.length);
     const score = heard.reduce((sum, s) => sum + explains(s, GRID_LO + GRID_STEP * i, SIGMA_LOG_BETA_FITTED), 0) / heard.length - 0.5 * z * z;
     if (score > best) {
       best = score;
       beta = gridBeta(i);
     }
   }
-  return beta;
+  const at = clamp(Math.round((Math.log(beta) - GRID_LO) / GRID_STEP), 0, GRID - 1);
+  return { beta, clear: explained[at] - median(explained) >= CLEAR_EVIDENCE };
 }
 
 /** Fit a per-guitar StringModel from open-string calibration signatures. */
@@ -563,11 +572,13 @@ export function fitStringModel(takes: readonly { midi: number; signatures: reado
 
     // Knowing which string this is, look for its beta only where such a string can be; then let the
     // frames that read it there settle the exact value.
-    const center = likelyBeta(take.signatures, stock.beta0);
+    const likely = likelyBeta(take.signatures, [stock.beta0, WOUND_G_BETAS[stock.string]]); // either kind of string set
+    const center = likely?.beta ?? null;
     const goodBetas = take.signatures
       .filter((s) => s.beta !== null && s.betaQuality >= 0.2 && (center === null || Math.abs(Math.log(s.beta / center)) < 0.25))
       .map((s) => s.beta as number);
-    if (center !== null && goodBetas.length < 2) goodBetas.splice(0, goodBetas.length, center, center);
+    // Too few clean fits: the evidence may stand in for them, but only where it is evidence
+    if (likely?.clear && center !== null && goodBetas.length < 2) goodBetas.splice(0, goodBetas.length, center, center);
     const goodHiLo = take.signatures
       .filter((s) => s.hiLoDb !== null)
       .map((s) => s.hiLoDb as number);
@@ -683,13 +694,16 @@ export function classifyString(
   }
 
   const logBeta = sig.beta !== null ? Math.log(sig.beta) : 0;
-  const sigma = model.calibrated ? SIGMA_LOG_BETA_FITTED : SIGMA_LOG_BETA_STOCK;
+  // A string that calibration could not read is no better known than on any other guitar
+  const measured = (string: number) => model.calibrated && model.strings[string].samples >= 2;
+  const calibrated = spots.every((sp) => measured(sp.string));
   const raw = spots.map((sp) => {
+    const sigma = measured(sp.string) ? SIGMA_LOG_BETA_FITTED : SIGMA_LOG_BETA_STOCK;
     let expectedBeta = predictBeta(sp.string, sp.fret, model);
     let energy = 0;
     if (evidence) {
       energy = spotEnergy(sig, evidence, Math.log(expectedBeta), sigma);
-      if (!model.calibrated && model.strings[sp.string].samples < 2) {
+      if (model.strings[sp.string].samples < 2) {
         // Not measured on this guitar: it may as well carry the other kind of string set
         const woundBeta = (expectedBeta * WOUND_G_BETAS[sp.string]) / model.strings[sp.string].beta0;
         const other = spotEnergy(sig, evidence, Math.log(woundBeta), sigma);
@@ -728,7 +742,7 @@ export function classifyString(
   const margin = top.prob - (second?.prob ?? 0);
   const frameBoost = clamp(0.68 + 0.12 * Math.min(3, frames), 0.68, 1.0);
   const evidenceQuality = hasBeta ? clamp(0.35 + 0.65 * sig.betaQuality, 0, 1) : 0.35;
-  const calibrationCap = model.calibrated ? 0.98 : 0.72;
+  const calibrationCap = calibrated ? 0.98 : 0.72;
   const confidence = clamp(margin * evidenceQuality * frameBoost * (hasBeta ? 1.15 : 0.7), 0, calibrationCap);
 
   return {
@@ -740,7 +754,7 @@ export function classifyString(
     beta: sig.beta,
     hiLoDb: sig.hiLoDb,
     frames,
-    calibrated: model.calibrated,
+    calibrated,
     candidates,
   };
 }
@@ -831,6 +845,11 @@ export function createStretch(capacity = STRETCH) {
     },
     /** The newest `samples` samples, or all that is held. */
     newest: (samples: number): Float32Array => held.subarray(Math.max(0, held.length - Math.max(0, Math.floor(samples)))),
+    /** The same in whole steps of 256, so analysis meets only a few lengths and keeps few windows. */
+    newestWhole: (samples: number): Float32Array => {
+      const n = Math.min(held.length, Math.max(0, Math.floor(samples)));
+      return held.subarray(held.length - (n - (n % 256)));
+    },
     reset() {
       held = new Float32Array(0);
     },
@@ -889,7 +908,7 @@ export function createStringTracker(getModel: () => StringModel = getActiveStrin
     lastLookAt = frame.now;
 
     // Once the note alone fills more than a frame, analyse all of it that has sounded.
-    const sounded = stretch.newest((elapsed / 1000) * frame.sampleRate);
+    const sounded = stretch.newestWhole((elapsed / 1000) * frame.sampleRate);
     const sig = extractHarmonicSignature(sounded.length > frame.buf.length ? sounded : frame.buf, frame.sampleRate, frequency);
     if (sig.beta !== null || sig.hiLoDb !== null) signatures.push(sig);
     if (!signatures.length) return latest;

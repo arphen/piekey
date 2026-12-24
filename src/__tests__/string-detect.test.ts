@@ -92,7 +92,7 @@ describe("acoustic string detection (T22)", () => {
   });
 
   it("separates unison notes played on different strings (E4 across e-0, B-5, G-9, D-14 and A2 on A-0 vs E-5)", () => {
-    const known: StringModel = { ...STOCK_STRING_MODEL, calibrated: true };
+    const known: StringModel = { ...STOCK_STRING_MODEL, calibrated: true, strings: STOCK_STRING_MODEL.strings.map((s) => ({ ...s, samples: 5 })) };
     const e4Spots = [
       { string: 0, fret: 0 },
       { string: 1, fret: 5 },
@@ -307,6 +307,8 @@ describe("low E against A", () => {
     for (const end of [4096, 5301, 5301, 6490, 7700]) stretch.push(x.slice(end - SIZE, end));
     expect(stretch.newest(99999)).toEqual(x.slice(0, 7700));
     expect(stretch.newest(1000)).toEqual(x.slice(6700, 7700));
+    expect(stretch.newestWhole(1000)).toEqual(x.slice(7700 - 768, 7700));
+    expect(stretch.newestWhole(99999).length % 256).toBe(0);
     const other = Float32Array.from({ length: SIZE }, (_, i) => Math.cos(i * 0.057));
     stretch.push(other);
     expect(stretch.newest(99999)).toEqual(other);
@@ -348,11 +350,55 @@ describe("uncalibrated guitars", () => {
   });
 });
 
+describe("calibration only claims what it measured", () => {
+  const nothing = (f0: number, frame: number) => // eight exact partials: a pitch, but no stiffness to read
+    Float32Array.from({ length: 8192 }, (_, i) => {
+      let x = 0;
+      for (let k = 1; k <= 8; k++) x += 10 ** (-(k - 1) / 11) * Math.sin((2 * Math.PI * k * f0 * (i + frame * 1200)) / RATE + k);
+      return 0.1 * x;
+    });
+  const takes = (measured: (string: number) => boolean) =>
+    OPEN_MIDI.map((midi, string) => ({
+      midi,
+      signatures: [0, 1, 2].map((frame) =>
+        extractHarmonicSignature(
+          measured(string) ? lowStringWithGhosts(midiHz(midi), STOCK_STRING_MODEL.strings[string].beta0, 8192) : nothing(midiHz(midi), frame),
+          RATE,
+          midiHz(midi),
+        )),
+    }));
+
+  it("stays uncalibrated when no string's stiffness could be heard", () => {
+    const model = fitStringModel(takes(() => false));
+    expect(model.calibrated).toBe(false);
+    expect(model.strings.every((s) => s.samples < 2)).toBe(true);
+  });
+
+  it("does not vouch for a string it could not read", () => {
+    const model = fitStringModel(takes((string) => string !== 1));
+    expect(model.calibrated).toBe(true);
+    expect(model.strings[1].samples).toBeLessThan(2);
+    const read = (string: number, fret: number) => {
+      const midi = OPEN_MIDI[string] + fret;
+      return classifyString(extractHarmonicSignature(lowStringWithGhosts(midiHz(midi), predictBeta(string, fret, model), 8192), RATE, midiHz(midi)), midi, model, 4)!;
+    };
+    expect(read(5, 5).calibrated).toBe(true); // low E or A, both measured
+    expect(read(0, 0).calibrated).toBe(false); // the unread B could play it too
+  });
+});
+
 describe("harmonic signature edge cases", () => {
   it("handles silence or out-of-range hints gracefully", () => {
     const empty: HarmonicSignature = extractHarmonicSignature(new Float32Array(SIZE), RATE, 330);
     expect(empty.beta).toBeNull();
     expect(empty.harmonics).toBe(0);
     expect(extractHarmonicSignature(new Float32Array(SIZE), RATE, 20).beta).toBeNull();
+    expect(extractHarmonicSignature(new Float32Array(SIZE).fill(NaN), RATE, 330).rms).toBe(0);
+    expect(extractHarmonicSignature(new Float32Array(SIZE).fill(0.1), 0, 330).evidence).toBeNull();
+  });
+
+  it("shows a note beyond the neck on the outer string, not as an open one", () => {
+    expect(stepLiveBoard(initialLiveBoard(12), 88, [88], null, 0).active).toMatchObject({ string: 0, fret: 24 });
+    expect(stepLiveBoard(initialLiveBoard(0), 38, [38], null, 0).active).toMatchObject({ string: 5, fret: 0 });
   });
 });

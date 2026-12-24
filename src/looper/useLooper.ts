@@ -208,6 +208,8 @@ type RemovedItem =
       barHistory: number[];
       bpm: number;
       beatsPerBar: number;
+      blocks: ArrangementBlock[]; // the arrangement it was taken out of
+      arranged: boolean;
     }
   | { kind: "part"; index: number; part: InternalPart; bpm: number; beatsPerBar: number };
 
@@ -624,6 +626,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     soloBlockId,
   };
 
+  const savingRef = useRef<Promise<boolean> | null>(null);
+  const unsavedWarned = useRef(false);
   const removedRef = useRef<RemovedItem[]>([]);
   const [restorableName, setRestorableName] = useState<string | null>(null);
 
@@ -635,7 +639,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
 
   const rememberRemovedTrack = useCallback(
     (part: InternalPart, layer: InternalLayer) => {
-      const { bpm: atBpm, beatsPerBar: atMeter } = settingsRef.current;
+      const { bpm: atBpm, beatsPerBar: atMeter, blocks: atBlocks, arrangementMode: arranged } = settingsRef.current;
       setRemoved([
         ...removedRef.current,
         {
@@ -647,6 +651,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
           barHistory: [...part.barHistory],
           bpm: atBpm,
           beatsPerBar: atMeter,
+          blocks: atBlocks,
+          arranged,
         },
       ]);
     },
@@ -718,8 +724,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
 
   /** Persist the active multi-part loop session to localStorage index + IndexedDB audio store. */
   const persistActiveSession = useCallback(
-    async (opts?: { forceNewId?: boolean; overrideName?: string }) => {
-      if (hydratingRef.current || !hasAnyRecordedLayers()) return;
+    async (opts?: { forceNewId?: boolean; overrideName?: string }): Promise<boolean> => {
+      if (hydratingRef.current || !hasAnyRecordedLayers()) return true;
       const now = Date.now();
       const s = settingsRef.current;
       let id = opts?.forceNewId ? newLoopSessionId() : activeSessionIdRef.current;
@@ -797,7 +803,10 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       dirtyAudioIdsRef.current.clear();
 
       setSessionSaveState("saving");
-      const ok = await saveLoopSession(snapshot, audioMap, dirtySnapshot);
+      const saving = saveLoopSession(snapshot, audioMap, dirtySnapshot);
+      savingRef.current = saving;
+      const ok = await saving;
+      if (savingRef.current === saving) savingRef.current = null;
       if (!ok && dirtySnapshot) {
         for (const lid of dirtySnapshot) dirtyAudioIdsRef.current.add(lid);
       }
@@ -805,10 +814,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       if (activeSessionIdRef.current === id) {
         setSessionSaveState(ok ? "saved" : "error");
       }
+      return ok;
     },
     [hasAnyRecordedLayers],
   );
-  persistSessionFnRef.current = () => persistActiveSession();
+  persistSessionFnRef.current = async () => void (await persistActiveSession());
 
   const scheduleAutoSave = useCallback(
     (immediate = false) => {
@@ -2214,11 +2224,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         return;
       }
       if (p === "recording") {
-        if (!pendingCutRef.current) {
-          endTakeAtBar();
-        } else {
-          cancelPendingRecord();
-        }
+        // Already finishing: a second flip is ignored, as a second tap is. Stop cancels.
+        if (!pendingCutRef.current) endTakeAtBar();
         return;
       }
       if (p === "playing") {
@@ -2231,11 +2238,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         return;
       }
       if (p === "overdubbing") {
-        if (!pendingCutRef.current) {
-          endTakeAtBar();
-        } else {
-          cancelPendingRecord();
-        }
+        // Already finishing: a second flip is ignored, as a second tap is. Stop cancels.
+        if (!pendingCutRef.current) endTakeAtBar();
         return;
       }
       if (p === "stopped") {
@@ -2797,15 +2801,36 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     [clearPendingSaveTimer, clearPoll, clearTailTimers, setRemoved, syncPublicLayers],
   );
 
-  const clearAll = useCallback(() => {
-    // Finish a pending auto-save first, or the newest take or edit would be lost with the workspace.
-    if (saveTimerRef.current !== null && hasAnyRecordedLayers()) {
+  /**
+   * Run `next` (which empties the workspace) once the newest takes and edits are safely stored. If they
+   * cannot be, the workspace is kept and says so; asked again, it goes ahead.
+   */
+  const leaveWorkspace = useCallback(
+    (next: () => void) => {
+      const unsaved = hasAnyRecordedLayers() && (saveTimerRef.current !== null || dirtyAudioIdsRef.current.size > 0);
+      if (unsavedWarned.current || (!unsaved && !savingRef.current)) {
+        unsavedWarned.current = false;
+        next();
+        return;
+      }
       clearPendingSaveTimer();
-      void persistActiveSession();
-    }
-    const hadSaved = activeSessionIdRef.current !== null;
-    resetWorkspace(hadSaved ? "Cleared workspace (saved loops kept in Library)." : "Cleared all parts.");
-  }, [clearPendingSaveTimer, hasAnyRecordedLayers, persistActiveSession, resetWorkspace]);
+      void (unsaved ? persistActiveSession() : savingRef.current ?? Promise.resolve(true)).then((ok) => {
+        const p = phaseRef.current;
+        if (p === "count-in" || p === "recording" || p === "armed-overdub" || p === "overdubbing") return; // playing on already
+        if (ok) return next();
+        unsavedWarned.current = true;
+        setError("This loop could not be saved, so it was kept. Export it, or do that again to drop it.");
+      });
+    },
+    [clearPendingSaveTimer, hasAnyRecordedLayers, persistActiveSession],
+  );
+
+  const clearAll = useCallback(() => {
+    leaveWorkspace(() => {
+      setError("");
+      resetWorkspace(activeSessionIdRef.current !== null ? "Cleared workspace (saved loops kept in Library)." : "Cleared all parts.");
+    });
+  }, [leaveWorkspace, resetWorkspace]);
 
   const updateLayer = useCallback(
     (id: string, patch: LooperLayerPatch) => {
@@ -2836,8 +2861,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
           driveType: patch.fx.driveType ?? layer.fx.driveType,
           chorus: patch.fx.chorus !== undefined ? Math.max(0, Math.min(100, Math.round(patch.fx.chorus))) : layer.fx.chorus,
           doubler: patch.fx.doubler !== undefined ? Math.max(0, Math.min(100, Math.round(patch.fx.doubler))) : layer.fx.doubler,
-          chorusRate: patch.fx.chorusRate ?? layer.fx.chorusRate,
-          delayFeedback: patch.fx.delayFeedback ?? layer.fx.delayFeedback,
+          chorusRate: patch.fx.chorusRate !== undefined ? Math.max(0, Math.min(100, Math.round(patch.fx.chorusRate))) : layer.fx.chorusRate,
+          delayFeedback: patch.fx.delayFeedback !== undefined ? Math.max(0, Math.min(100, Math.round(patch.fx.delayFeedback))) : layer.fx.delayFeedback,
           delay: patch.fx.delay !== undefined ? Math.max(0, Math.min(100, Math.round(patch.fx.delay))) : layer.fx.delay,
           delayDiv: patch.fx.delayDiv ?? layer.fx.delayDiv,
           pingPong: patch.fx.pingPong !== undefined ? patch.fx.pingPong : layer.fx.pingPong,
@@ -2979,14 +3004,20 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     const p = phaseRef.current;
     if (p !== "empty" && p !== "stopped" && p !== "playing") return;
 
-    if (!hasAnyRecordedLayers()) {
+    // Everything that can stand in the way is checked before anything changes
+    const reclaimTempo = () => {
+      if (hasAnyRecordedLayers()) return;
       // The tempo unlocks once nothing is recorded; the audio still has the tempo it was played at.
       setBpmState(item.bpm);
       setBeatsPerBarState(item.beatsPerBar);
-    }
+    };
 
     if (item.kind === "part") {
-      if (partsRef.current.length >= MAX_SONG_PARTS) return;
+      if (partsRef.current.length >= MAX_SONG_PARTS) {
+        setError(`The song is full. Remove a part to restore ${item.part.name}.`);
+        return;
+      }
+      reclaimTempo();
       const next = [...partsRef.current];
       next.splice(Math.min(item.index, next.length), 0, item.part);
       partsRef.current = next;
@@ -3003,12 +3034,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       setRemoved(removedRef.current.slice(0, -1));
       return;
     }
-    if (part.id !== activePartIdRef.current) {
-      if (p === "playing") {
-        setError(`Switch to ${part.label} · ${part.name} to restore ${item.layer.name}.`);
-        return;
-      }
-      selectPart(part.id);
+    if (part.id !== activePartIdRef.current && p === "playing") {
+      setError(`Switch to ${part.label} · ${part.name} to restore ${item.layer.name}.`);
+      return;
     }
 
     const wasEmpty = part.layers.length === 0;
@@ -3019,9 +3047,25 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       setError(`${item.layer.name} no longer fits this loop's length.`);
       return;
     }
+    if (part.id !== activePartIdRef.current) selectPart(part.id);
+    reclaimTempo();
     setError("");
     setRemoved(removedRef.current.slice(0, -1));
     dirtyAudioIdsRef.current.add(item.layer.id);
+    // Back into the song blocks it played in; removing the last track took the whole arrangement with it
+    if (settingsRef.current.blocks.length === 0) {
+      setBlocks(item.blocks);
+      setArrangementModeState(item.arranged);
+    } else {
+      const playedIn = new Set(item.blocks.filter((b) => b.activeLayerIds.includes(item.layer.id)).map((b) => b.id));
+      setBlocks((prev) =>
+        prev.map((b) =>
+          playedIn.has(b.id) && !b.activeLayerIds.includes(item.layer.id)
+            ? { ...b, activeLayerIds: [...b.activeLayerIds, item.layer.id] }
+            : b,
+        ),
+      );
+    }
     part.layers = nextLayers;
     internalLayers.current = nextLayers;
 
@@ -3033,6 +3077,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       part.bars = bars;
       part.barHistory = [...item.barHistory];
       setActiveBars(bars);
+      if (settingsRef.current.barChoice !== "free") setBarChoiceState(bars);
       engine.loadPartLayers(nextLayers.map(toPlaybackConfig), {
         bpm: item.bpm,
         beatsPerBar: item.beatsPerBar,
@@ -3623,24 +3668,19 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   }, [clearPendingSaveTimer, hasAnyRecordedLayers, persistActiveSession]);
 
   const newSession = useCallback(() => {
-    if (saveTimerRef.current !== null && hasAnyRecordedLayers()) {
-      clearPendingSaveTimer();
-      void persistActiveSession();
-    }
-    resetWorkspace("New loop ready — press Space to record.");
-  }, [clearPendingSaveTimer, hasAnyRecordedLayers, persistActiveSession, resetWorkspace]);
+    leaveWorkspace(() => {
+      setError("");
+      resetWorkspace("New loop ready — press Space to record.");
+    });
+  }, [leaveWorkspace, resetWorkspace]);
 
   const loadSavedSession = useCallback(
     (sessionId: string) => {
       if (phaseRef.current === "calibrating" || phaseRef.current === "recording" || phaseRef.current === "overdubbing") {
         return;
       }
-      const gen = ++sessionLoadGenRef.current;
-      void (async () => {
-        if (saveTimerRef.current !== null && hasAnyRecordedLayers()) {
-          clearPendingSaveTimer();
-          await persistActiveSession();
-        }
+      leaveWorkspace(() => void (async () => {
+        const gen = ++sessionLoadGenRef.current;
         const loaded = await loadLoopSession(sessionId);
         if (sessionLoadGenRef.current !== gen) return;
         if (!loaded) {
@@ -3651,9 +3691,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         setError("");
         applyLoadedSession(loaded, false);
         setLibrarySessions(loadLoopLibraryIndex());
-      })();
+      })());
     },
-    [applyLoadedSession, clearPendingSaveTimer, hasAnyRecordedLayers, persistActiveSession],
+    [applyLoadedSession, leaveWorkspace],
   );
 
   const renameSavedSession = useCallback((sessionId: string, name: string) => {

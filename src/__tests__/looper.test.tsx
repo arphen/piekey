@@ -862,6 +862,8 @@ describe("looper DSP alignment & audio conditioning", () => {
     const key = layerFxKey(fx, "clean");
     expect(layerFxKey({ ...fx, chorus: 90, delay: 5, reverb: 80 }, "clean")).toBe(key);
     expect(layerFxKey({ ...fx, drive: 40 }, "clean")).not.toBe(key);
+    // Chorus and doubler can be used together
+    expect(new Set([{ doubler: 40, chorus: 0 }, { doubler: 0, chorus: 60 }, { doubler: 40, chorus: 60 }].map((p) => layerFxKey({ ...fx, ...p }, "voice"))).size).toBe(3);
 
     // "No amp" with every pedal off leaves a take untouched
     const off = mergePedalboardPatch(defaultPedalboardState(), { reverb: { on: false }, drive: { cab: "direct" } });

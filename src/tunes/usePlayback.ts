@@ -48,7 +48,13 @@ export interface PlaybackMix {
 }
 
 /** A stretch of music about to sound: `beat` is heard at context time `time`, at `spb` seconds a beat, in loop pass `pass`. */
-export interface TrackChunk { beat: number; time: number; spb: number; pass: number }
+export interface TrackChunk {
+  beat: number;
+  time: number;
+  spb: number;
+  pass: number;
+  until?: number; // the music stops at this context time, for a turnaround before the next pass
+}
 
 export interface PassScore {
   hit: number;
@@ -515,7 +521,7 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
         }
         hi = Math.min(hi, end);
         if (lo >= hi - 1e-9) return;
-        m.track?.({ beat: lo, time: at(lo), spb, pass });
+        m.track?.({ beat: lo, time: at(lo), spb, pass, ...(span.breath > 0 && hi >= end - 1e-9 ? { until: at(end) } : {}) });
         // in a gap the band and the click leave the player alone; the notes are still judged
         const cycle = m.gap ? m.gap.on + m.gap.off : 0;
         const quiet = (beat: number) => cycle > 0 && ((((pass * s.length + beat - s.from) % cycle) + cycle) % cycle) >= m.gap!.on - 1e-9; // counted across loops, breaths left out

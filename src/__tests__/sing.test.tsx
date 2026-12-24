@@ -320,6 +320,13 @@ describe("Sing mode — GP vocal lyrics, phrases, pitch tracking & SingStar scor
     expect(nearly).toBeGreaterThan(6500);
     expect(nearly).toBeLessThan(9000);
     expect(run(0, 16, (_, midi) => midi - 2.5).score).toBe(0);
+    // Stopping after the first note of a line does not earn the rest of it
+    const quitter = new VocalScorer(targets, phrases, "standard", false);
+    for (let b = 0.025; b < 2; b += 0.05) quitter.step(b, 0.05, sample(60));
+    const quit = quitter.finish(8);
+    expect(quitter.phraseScores.get(0)?.accuracy).toBeCloseTo(0.25, 2);
+    expect(quit.score).toBeLessThan(1500);
+    expect(quit.maxStreak).toBe(0);
     const silent = run(0, 16, () => null);
     expect(silent.score).toBe(0);
     expect(silent.heard).toBe(false);
@@ -338,6 +345,11 @@ describe("Sing mode — GP vocal lyrics, phrases, pitch tracking & SingStar scor
     expect(vocalOctaveShift(musescore, "P1", parts)).toBe(12);
     expect(vocalOctaveShift(file("<software>x</software>", "<clef-octave-change>-1</clef-octave-change>"), "P1", parts)).toBe(0);
     expect(vocalOctaveShift(file(""), "P1", parts)).toBe(0); // guitar octave, as Piekey's own conversion writes
+    // Written out although it changes nothing
+    expect(vocalOctaveShift(file("<software>x</software>", "<clef-octave-change>0</clef-octave-change>"), "P1", parts)).toBe(12);
+    // A guitar's melody is not a voice
+    const guitar = file("<software>x</software>").replace(/<lyric>.*?<\/lyric>/gs, "");
+    expect(vocalOctaveShift(guitar, "P1", [{ ...parts[0], name: "Melody" }])).toBe(0);
 
     const sheet = parseMusicXml(musescore, "x");
     const tl = buildSingTimeline(sheet, buildTimeline(sheet), 0, 12);

@@ -49,13 +49,18 @@ export const DEFAULT_SING_PREFS: SingPrefs = {
 
 const finite = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
+const within = (v: unknown, lo: number, hi: number): number | undefined => {
+  const n = finite(v);
+  return n === undefined ? undefined : Math.max(lo, Math.min(hi, n));
+};
+
 function parseSongs(raw: unknown): Record<string, SingSongSetup> {
   const out: Record<string, SingSongSetup> = {};
   if (!raw || typeof raw !== "object") return out;
   for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!value || typeof value !== "object") continue;
     const v = value as Record<string, unknown>;
-    out[id] = { transpose: finite(v.transpose), bpm: finite(v.bpm), offsetMs: finite(v.offsetMs), partId: typeof v.partId === "string" ? v.partId : undefined };
+    out[id] = { transpose: within(v.transpose, -12, 12), bpm: within(v.bpm, 40, 220), offsetMs: finite(v.offsetMs), partId: typeof v.partId === "string" ? v.partId : undefined };
   }
   return out;
 }

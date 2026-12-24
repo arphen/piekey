@@ -6,6 +6,26 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Playback that is not distorted (2026-12-24)
+
+- **The output was cut off at full scale (`src/audio/context.ts`, new `ceiling.ts`).** `Tone.Limiter` keeps the browser's 30 dB knee, so it hardly limited: one loud take peaked at 1.13 times full scale, a riff doubled at 1.73 and tripled at 2.13, and the sound card clips the rest. The limiter now has no knee, its automatic make-up gain is taken back out, and a soft ceiling at 0.98 follows it. This is the shared output, so it applies to the whole app.
+- **The clean amp was not clean (`src/looper/fxBlocks.ts`).** Every guitar take passes through it unless the speaker is set to No amp. Two notes at a normal level came back with 11-30 % added tones that were not played; now 1-3 %. Loudness is the same.
+- **Verified:** `make check`; Chromium with a real electric guitar (Karoryfer Emilyguitar samples, not in the repository) recorded into the looper, one to three takes with and without drums and at 150 % volume: samples above full scale up to 22,978 per loop before, 0 after. Stacked takes were the same riff, the loudest case. **Not verified:** by ear, or with the player's own guitar and interface.
+
+## Review fixes: looper, strings, Sing (2026-12-24)
+
+From a code review; each finding was checked against the code first.
+
+- **Looper takes (`src/looper/engine.ts` capture worklet).** Chrome sometimes gives an audio block the number of the block before it. When that hit the first block of a chunk, 43 ms of the take were filed 3 ms early with a hole after them. The recorder now counts along.
+- **Looper sound**: reverb on the tracks went straight into the master, 6 dB louder than in exports and over the dry sound; it now shares the bus trim, and room has its pre-delay. Chorus and doubler work together, and chorus fades in from 0 instead of jumping at 1 %. Quick effect changes no longer restart a crossfade halfway. Stopping a count-in silences the clicks already booked.
+- **Looper workspace (`useLooper.ts`)**: New, Clear and opening another loop save first and stay put, with a message, when saving fails; asking again goes ahead. Undoing a removal is refused before anything changes if it cannot fit, and puts the track back in its song sections. A second pickup-switch flip while a take is finishing is ignored. Folding the effects panel no longer pins it to guitar or voice.
+- **Strings (`src/listen/stringDetect.ts`)**: a string whose stiffness could not be heard was filled in with a guess and counted as calibrated. It stays uncalibrated now, and a reading is only called calibrated when every string that could play the note was measured. Wound G strings are considered. A window cache that grew with every new length is gone. **Recalibrate** if a calibration was done in noise.
+- **Coach**: calibrating or opening the menu from Free play no longer restarts the paused exercise behind it. Calibration with the input off says so and offers to turn it on.
+- **Sing recordings (`src/sing/backingAudio.ts`)**: silent in the bar between two loop passes, a newly chosen file is heard at once, a slow-loading one no longer lands on the next song, and playback is 6 dB lower (it got the make-up gain meant for the band).
+- **Sing scoring and screen**: notes never sung counted as "too short to judge", so stopping after one note of a line gave it full marks. A stalled frame no longer scores the time it missed. The lead-in lamps count the count-in, Skip intro goes away when the intro is over, the song map is drawn only while playing, and a guitar part called "Melody" is no longer raised an octave. Saved tempo and key are kept within range.
+- **Left as they are**: `DRIVE_LATENCY_SAMPLES` is right at every sample rate (measured 192 samples at 44.1, 48, 88.2 and 96 kHz). The string detector's tuning constants were set on recordings and were not changed without them.
+- **Verified:** `make check`; the new tests fail on the previous version. Chromium: reverb at the master equals the export (room -3.4 dB, hall -1.5 dB), takes and repeats within 0.1 ms of where they were played, no drum hits lost during autotune, a recording under a looped section stopping for the bar and returning on the beat for five passes. **Not verified:** a real guitar, voice or interface, or Safari/Firefox.
+
 ## Looper: loops that come round on the beat, effects that no longer hold up the drums (2026-12-24)
 
 - **Two recorders in one take (`src/looper/engine.ts` `attachInputStream`).** Opening the input was started twice at once, and both capture worklets wrote 46 ms slices into the same buffer. When their delays differed the take came out chopped. Seen on every start on the dev server, not in the production build. Only one can open now, and an overtaken or closed one stops.

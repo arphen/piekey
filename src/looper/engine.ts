@@ -1,7 +1,6 @@
 import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
 import { inputLag, nativeContext, heardTime } from "../audio/latency";
-import { roomSend } from "../audio/room";
 import { clickBuffer, OneShots } from "../audio/samples";
 import { playDrum } from "../audio/voices";
 import { categoryRoomScale, createBus, type ManagedBus } from "../audio/volume";
@@ -31,8 +30,8 @@ import {
 // ScriptProcessor fallback) using the exact hardware sample clock, keeping the main UI thread
 // free of per-sample DSP and eliminating codec lag, clock drift, and main-thread jank.
 
-const WORKLET_NAME = "piekey-looper-capture-v6";
-const WORKLET_CODE = `
+const WORKLET_NAME = "piekey-looper-capture-v7";
+export const WORKLET_CODE = `
 class WorkletHP {
   constructor(sr, fc) {
     const f = Math.max(100, Math.min(sr * 0.44, fc));
@@ -88,6 +87,7 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
     this.refractoryFrames = Math.round(0.16 * sr);
     this.switchEnabled = false;
     this.closed = false;
+    this.nextFrame = 0;
 
     this.port.onmessage = (e) => {
       const m = e.data;
@@ -131,6 +131,10 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
     } else {
       this.pick = 0;
     }
+    // Chrome sometimes gives a block the number of the one before it. Blocks only ever follow on, so count
+    // along: a chunk filed one block early would leave a hole, heard as a click, in the take.
+    const frame = Math.max(currentFrame, this.nextFrame);
+    this.nextFrame = frame + ch0.length;
     let src = this.pick === 1 && ch1 ? ch1 : ch0;
     // Smooth 128-sample crossfade when Auto switches between Ch 1 and Ch 2 so no hard sample-step click is injected!
     if (this.pick !== this.prevPick && ch1) {
@@ -172,7 +176,7 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
         const hp15ToRmsDb = 20 * Math.log10(p15 / Math.max(rms, 1e-9));
         const crest15 = p15 / Math.max(rms15, 1e-9);
         const jumpOverBgDb = 20 * Math.log10(p15 / Math.max(preBg, 1e-9));
-        const evFrame = currentFrame + peakIdx;
+        const evFrame = frame + peakIdx;
         if (
           hp15Db > this.minHp15Db &&
           ratio15To12 > this.minRatio15To12 &&
@@ -187,7 +191,7 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
       }
     }
 
-    if (this.fill === 0) this.startFrame = currentFrame;
+    if (this.fill === 0) this.startFrame = frame;
     let offset = 0;
     while (offset < src.length) {
       const space = this.buf.length - this.fill;
@@ -200,7 +204,7 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
         this.port.postMessage({ type: "chunk", startFrame: this.startFrame, data: out }, [out.buffer]);
         this.buf = new Float32Array(2048);
         this.fill = 0;
-        this.startFrame = currentFrame + offset;
+        this.startFrame = frame + offset;
       }
     }
     return true;
@@ -210,29 +214,6 @@ try { registerProcessor("${WORKLET_NAME}", PiekeyLooperCapture); } catch (_) {}
 `;
 
 const registeredWorklets = new WeakSet<AudioContext>();
-const extraReverbSends = new WeakMap<AudioContext, Map<ReverbType, GainNode>>();
-
-/** Shared multi-mode stereo reverb send bus (Room delegates to app's shared roomSend; Plate/Spring/Hall lazily cached per AudioContext). */
-function looperReverbSend(ctx: AudioContext, type: ReverbType): GainNode | null {
-  if (type === "room") return roomSend(ctx);
-  let byType = extraReverbSends.get(ctx);
-  if (!byType) {
-    byType = new Map();
-    extraReverbSends.set(ctx, byType);
-  }
-  const existing = byType.get(type);
-  if (existing) return existing;
-  if (typeof ctx.createConvolver !== "function" || typeof ctx.createGain !== "function") return null;
-  try {
-    const { input, output } = buildReverbBus(ctx, type);
-    Tone.connect(output, Tone.getDestination());
-    byType.set(type, input);
-    return input;
-  } catch {
-    return null;
-  }
-}
-
 interface CaptureChunk {
   startFrame: number;
   data: Float32Array;
@@ -272,6 +253,7 @@ interface LayerChannel {
   fxOut: GainNode;
   fxGraph: LayerFxGraph | null;
   fxFade: GainNode | null;
+  fxFadeStartS: number;
   volumeGain: GainNode;
   arrangeGain: GainNode;
   panner: StereoPannerNode | null;
@@ -315,6 +297,8 @@ export class LooperAudioEngine {
   private masterGain: GainNode | null = null;
   private grooveBus: ManagedBus | null = null;
   private shots = new OneShots();
+  private countShots = new OneShots(); // count-in clicks, apart so a cancelled count can be silenced
+  private reverbs = new Map<ReverbType, { input: GainNode; output: AudioNode }>();
 
   // Capture graph (runs on nativeCtx so AudioWorklet and MediaStreamSource share the exact hardware clock).
   private captureStream: MediaStream | null = null;
@@ -940,13 +924,30 @@ export class LooperAudioEngine {
     this.loopSamples = Math.max(1, Math.round(this.beatsPerBar * (60 / this.bpm) * raw.sampleRate));
     this.loopDurationS = this.loopSamples / raw.sampleRate;
     this.jamOnly = true;
+    this.countShots.stopAll(); // clicks are booked ahead; the drums carry on without them
     return true;
+  }
+
+  /**
+   * Reverb return for the tracks. It comes back in under the same bus trim as the dry sound, as it does in
+   * the live rig and in exports; straight into the master it would be 6 dB too loud, and more with every track.
+   */
+  private reverbInput(type: ReverbType): GainNode | null {
+    const raw = this.rawCtx;
+    if (!raw || !this.masterGain || typeof raw.createConvolver !== "function") return null;
+    let bus = this.reverbs.get(type);
+    if (!bus) {
+      bus = buildReverbBus(raw, type);
+      bus.output.connect(this.masterGain);
+      this.reverbs.set(type, bus);
+    }
+    return bus.input;
   }
 
   private playCountClick(accent: boolean, t: number): void {
     if (!this.grooveBus) return;
     const room = 0.06 * categoryRoomScale("band");
-    this.shots.play(clickBuffer(accent), this.grooveBus.node, t, accent ? 0.72 : 0.48, undefined, 0.03, room > 1e-4 ? { room } : undefined);
+    this.countShots.play(clickBuffer(accent), this.grooveBus.node, t, accent ? 0.72 : 0.48, undefined, 0.03, room > 1e-4 ? { room } : undefined);
   }
 
   /**
@@ -1064,6 +1065,7 @@ export class LooperAudioEngine {
     this.scheduledArrangeCycle = -1;
     this.stopGrooveScheduler();
     this.shots.stopAll();
+    this.countShots.stopAll();
     for (const layer of this.layers.values()) {
       this.stopLayerSource(layer);
     }
@@ -1260,6 +1262,7 @@ export class LooperAudioEngine {
       fxOut,
       fxGraph: null,
       fxFade: null,
+      fxFadeStartS: -1,
       volumeGain,
       arrangeGain,
       panner,
@@ -1729,6 +1732,10 @@ export class LooperAudioEngine {
     this.cleanups.clear();
     this.detachInputStream();
     try { this.masterGain?.disconnect(); } catch { /* ignore */ }
+    for (const bus of this.reverbs.values()) {
+      try { bus.output.disconnect(); } catch { /* ignore */ }
+    }
+    this.reverbs.clear();
     this.grooveBus?.dispose();
     this.masterGain = null;
     this.grooveBus = null;
@@ -1786,7 +1793,9 @@ export class LooperAudioEngine {
       if (old && oldFade) {
         fade.gain.setValueAtTime(0, now);
         fade.gain.linearRampToValueAtTime(1, now + 0.02);
-        oldFade.gain.setValueAtTime(1, now);
+        // The old graph may itself still be fading in: go on from where it is
+        oldFade.gain.cancelScheduledValues(now);
+        oldFade.gain.setValueAtTime(Math.max(0, Math.min(1, (now - ch.fxFadeStartS) / 0.02)), now);
         oldFade.gain.linearRampToValueAtTime(0, now + 0.02);
         this.later(80, () => {
           try { ch.fxIn.disconnect(old.input); } catch { /* ignore */ }
@@ -1794,13 +1803,14 @@ export class LooperAudioEngine {
           oldFade.disconnect();
         });
       }
+      ch.fxFadeStartS = old ? now : -1;
     }
 
     const send = layerReverbSend(ch.fx);
     const type = layerReverbType(ch.fx, ch.tone);
     if (send > 0 && (!ch.roomTap || ch.reverbTapType !== type)) {
       try { ch.roomTap?.disconnect(); } catch { /* ignore */ }
-      const bus = looperReverbSend(raw, type);
+      const bus = this.reverbInput(type);
       if (bus) {
         ch.roomTap = raw.createGain();
         ch.roomTap.gain.value = 0;

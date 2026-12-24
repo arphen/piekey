@@ -86,6 +86,8 @@ const ATTACK_GRACE_S = 0.12;
 const RELEASE_GRACE_S = 0.07;
 /** Consonants close the voice for a moment: only a longer silence is a missed note. */
 const CONSONANT_S = 0.15;
+/** A note this short can pass between two looks at the voice; a longer one that was never judged was not sung. */
+const UNJUDGED_S = 0.2;
 /** Vibrato swings around the note at 5–7 Hz, so its centre over about one swing is judged, not its edges. */
 const VIBRATO_WINDOW_S = 0.2;
 const VIBRATO_MAX_CENTS = 150;
@@ -161,6 +163,7 @@ export class VocalScorer {
   private maxBonus = 1;
   private settledBeats = 0; // earned in finished phrases
   private phrasePoints = 0;
+  private reached = 0; // the furthest beat heard
   private silent = 0; // beats without a voice, running
   private heard = false;
   private recent: { index: number; beat: number; err: number }[] = [];
@@ -191,6 +194,7 @@ export class VocalScorer {
     this.multiplier = 1;
     this.settledBeats = 0;
     this.phrasePoints = 0;
+    this.reached = from;
     this.silent = 0;
     this.heard = false;
     this.recent = [];
@@ -234,6 +238,7 @@ export class VocalScorer {
 
   /** Evaluate one real-time frame at musical position `beat` with elapsed beat delta `dtBeats`. */
   step(beat: number, dtBeats: number, sample: VocalSample): FrameEval {
+    this.reached = Math.max(this.reached, beat);
     const found = this.findTargetAt(beat);
     const idx = found !== null && this.inRange(found) ? found : null;
     const voiced = sample.voiced && sample.midiFloat !== null;
@@ -321,8 +326,8 @@ export class VocalScorer {
       const st = this.noteStates[i];
       beats += dur;
       live += st.earned;
-      // Too short to be judged at all: the rest of the phrase speaks for it.
-      if (st.judged <= 0) continue;
+      // Gone by too quickly to be judged at all: the rest of the phrase speaks for it.
+      if (st.judged <= 0 && dur * this.secondsPerBeat <= UNJUDGED_S && this.targets[i].t + dur <= this.reached + 1e-6) continue;
       judged += dur;
       weighted += dur * st.accuracy;
     }

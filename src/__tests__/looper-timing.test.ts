@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanRawLoopTake, loopFromSecondPass, wrapLoopBuffer } from "../looper/dsp";
-import { LooperAudioEngine } from "../looper/engine";
+import { LooperAudioEngine, WORKLET_CODE } from "../looper/engine";
 import { Tuner } from "../looper/tuner";
 
 const SR = 48000;
@@ -142,5 +142,27 @@ describe("background autotune", () => {
     reply();
     expect(await newer).toEqual(take(3));
     expect(sent).toHaveLength(2);
+  });
+});
+
+describe("the recorder on the audio thread", () => {
+  it("files every block where it belongs when the browser repeats a block's number", () => {
+    const run = (labels: (block: number) => number) => {
+      const chunks: { startFrame: number; data: Float32Array }[] = [];
+      const scope: { currentFrame: number; Recorder?: new () => { process(inputs: Float32Array[][]): boolean } } = { currentFrame: 0 };
+      class Processor { port = { onmessage: null, postMessage: (m: { type: string; startFrame: number; data: Float32Array }) => { if (m.type === "chunk") chunks.push(m); } }; }
+      new Function("scope", "AudioWorkletProcessor", "registerProcessor", "sampleRate", `with (scope) {${WORKLET_CODE}}`)(
+        scope, Processor, (_: string, C: typeof scope.Recorder) => { scope.Recorder = C; }, SR);
+      const recorder = new scope.Recorder!();
+      for (let b = 0; b < 64; b++) {
+        scope.currentFrame = labels(b) * 128;
+        recorder.process([[Float32Array.from({ length: 128 }, (_, i) => b * 128 + i)]]);
+      }
+      return chunks.map((c) => [c.startFrame, c.data[0], c.data.length]);
+    };
+    const whole = [0, 1, 2, 3].map((k) => [k * 2048, k * 2048, 2048]);
+    expect(run((b) => b)).toEqual(whole);
+    expect(run((b) => (b % 16 === 0 && b ? b - 1 : b))).toEqual(whole); // on a chunk's first block
+    expect(run((b) => (b >= 31 && b <= 33 ? 30 : b))).toEqual(whole);
   });
 });

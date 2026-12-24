@@ -326,9 +326,9 @@ export const EffectsPanel = memo(function EffectsPanel({
     >
       <div className="lp-fx-dock-head">
         {isGuitar ? (
-          <PresetKeys key="guitar" value={matchPreset(PEDALBOARD_PRESETS, guitar)} options={PEDALBOARD_PRESETS} ariaLabel="Guitar effects preset" onChange={onGuitarPreset} />
+          <PresetKeys key="guitar" value={guitar.enabled ? matchPreset(PEDALBOARD_PRESETS, guitar) : null} options={PEDALBOARD_PRESETS} ariaLabel="Guitar effects preset" onChange={onGuitarPreset} />
         ) : (
-          <PresetKeys key="vocal" value={matchPreset(VOCAL_BOARD_PRESETS, vocal)} options={VOCAL_BOARD_PRESETS} ariaLabel="Vocal effects preset" onChange={onVocalPreset} />
+          <PresetKeys key="vocal" value={vocal.enabled ? matchPreset(VOCAL_BOARD_PRESETS, vocal) : null} options={VOCAL_BOARD_PRESETS} ariaLabel="Vocal effects preset" onChange={onVocalPreset} />
         )}
 
         {metersOn ? (

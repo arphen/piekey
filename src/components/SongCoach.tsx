@@ -625,10 +625,15 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     }
     setMenu(true);
   };
-  const closeMenu = () => {
-    setMenu(false);
+  /** Go on with a session held for the menu, the pad or calibration. With free play still open it stays held. */
+  const releaseMenuPause = () => {
+    if (free) return;
     if (pausedByMenu.current && session.paused) session.togglePause();
     pausedByMenu.current = false;
+  };
+  const closeMenu = () => {
+    setMenu(false);
+    releaseMenuPause();
   };
 
   // the pad: called from the guitar with the menu note, worked with the six strings
@@ -859,8 +864,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     if (opened) checkedSetups.current.add(`${opened.deviceId}:${opened.sampleRate}`);
     else skippedPendingSetup.current = true;
     setCalib(false);
-    if (pausedByMenu.current && session.paused) session.togglePause();
-    pausedByMenu.current = false;
+    releaseMenuPause();
   };
   /** The bar being played, by itself; in a part already taken out, back into the piece. */
   const barAlone = () => {

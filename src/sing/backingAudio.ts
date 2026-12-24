@@ -1,5 +1,6 @@
 import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
+import { BASE_MAKEUP_DB } from "../audio/volume";
 import type { TrackChunk } from "../tunes/usePlayback";
 
 /**
@@ -12,6 +13,9 @@ export interface LoadedBackingAudio {
   durationS: number;
   buffer: AudioBuffer;
 }
+
+/** Undoes the master's make-up gain, which is there for quiet synthesised voices: a finished recording is loud already. */
+const MASTER_TRIM = 10 ** (-BASE_MAKEUP_DB / 20);
 
 const audioContext = () => Tone.getContext().rawContext as AudioContext;
 
@@ -47,33 +51,42 @@ export class BackingAudioPlayer {
   private volume = 0.85;
   private track: { buffer: AudioBuffer; baseBpm: number; offsetMs: number } | null = null;
   private anchor: TrackChunk | null = null;
+  private until: number | null = null; // this pass falls silent here, for the turnaround
 
   setVolume(vol: number): void {
     this.volume = Math.max(0, Math.min(1.2, vol));
-    if (this.gain) this.gain.gain.value = this.volume;
+    if (this.gain) this.gain.gain.value = this.volume * MASTER_TRIM;
   }
 
-  /** The recording and how it sits against the chart. A change of offset is heard at once. */
+  /** The recording and how it sits against the chart. Another recording or offset is heard at once. */
   setTrack(track: { buffer: AudioBuffer; baseBpm: number; offsetMs: number } | null): void {
-    const moved = Boolean(track && this.track && track.buffer === this.track.buffer && track.offsetMs !== this.track.offsetMs);
+    const moved = Boolean(track && this.track && (track.buffer !== this.track.buffer || track.offsetMs !== this.track.offsetMs));
     this.track = track;
     if (!track) this.stop();
-    else if (moved && this.anchor && this.source) {
+    else if (moved && this.anchor) {
       const ctx = audioContext();
       if (!ctx) return;
       const a = this.anchor;
       // Before the chart is under way the first start simply moves; after that, cut across just ahead of now.
       const time = Math.max(a.time, ctx.currentTime + 0.03);
+      // In the turnaround there is nothing to cut across: the next pass starts with the new settings
+      if (this.until !== null && time >= this.until) return;
       this.begin({ ...a, beat: a.beat + (time - a.time) / a.spb, time });
     }
   }
 
   follow = (chunk: TrackChunk): void => {
     if (!this.track) return;
-    if (!this.anchor || !this.source || this.anchor.pass !== chunk.pass) return this.begin(chunk);
-    if (Math.abs(this.anchor.spb - chunk.spb) > 1e-6) {
-      this.source.playbackRate.setValueAtTime(rateFor(chunk.spb, this.track.baseBpm), chunk.time);
+    if (!this.anchor || this.anchor.pass !== chunk.pass) {
+      this.until = null;
+      this.begin(chunk);
+    } else if (Math.abs(this.anchor.spb - chunk.spb) > 1e-6) {
+      this.source?.playbackRate.setValueAtTime(rateFor(chunk.spb, this.track.baseBpm), chunk.time);
       this.anchor = chunk;
+    }
+    if (chunk.until !== undefined) {
+      this.until = chunk.until;
+      this.source?.stop(chunk.until);
     }
   };
 
@@ -82,44 +95,40 @@ export class BackingAudioPlayer {
     const track = this.track;
     if (!ctx || !track) return;
     this.release(chunk.time);
+    this.anchor = chunk;
+    const rate = rateFor(chunk.spb, track.baseBpm);
+    const at = trackPosition(chunk.beat, track.baseBpm, track.offsetMs);
+    if (at >= track.buffer.duration) return; // the recording is over by here
     const src = ctx.createBufferSource();
     src.buffer = track.buffer;
-    const rate = rateFor(chunk.spb, track.baseBpm);
     src.playbackRate.value = rate;
     const gain = ctx.createGain();
-    gain.gain.value = this.volume;
+    gain.gain.value = this.volume * MASTER_TRIM;
     src.connect(gain);
     // Through Tone's master destination, so volume control and output device work automatically
     Tone.connect(gain, Tone.getDestination());
-    const at = trackPosition(chunk.beat, track.baseBpm, track.offsetMs);
-    if (at < 0) src.start(chunk.time - at / rate, 0);
-    else if (at < track.buffer.duration) src.start(chunk.time, at);
+    src.onended = () => {
+      src.disconnect();
+      gain.disconnect();
+    };
+    src.start(at < 0 ? chunk.time - at / rate : chunk.time, Math.max(0, at));
+    if (this.until !== null) src.stop(this.until);
     this.source = src;
     this.gain = gain;
-    this.anchor = chunk;
   }
 
   /** Let go of the current source, at context time `at` or now. */
   private release(at?: number): void {
-    const { source, gain } = this;
+    const { source } = this;
     this.source = null;
     this.gain = null;
-    if (!source) return;
-    source.onended = () => {
-      source.disconnect();
-      gain?.disconnect();
-    };
-    try {
-      if (at === undefined) source.stop();
-      else source.stop(at);
-    } catch {
-      source.disconnect(); // never started: past the end of the recording
-      gain?.disconnect();
-    }
+    if (at === undefined) source?.stop();
+    else source?.stop(at);
   }
 
   stop(): void {
     this.release();
     this.anchor = null;
+    this.until = null;
   }
 }

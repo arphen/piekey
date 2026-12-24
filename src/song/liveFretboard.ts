@@ -136,7 +136,9 @@ export function resolveLiveSpot(
   // A string heard clearly is a fact; where the hand was is a guess, and only ranks what is unclear.
   const heard = useAcoustic && clearlyHeard(useAcoustic) ? useAcoustic.string : null;
 
-  let best: Fingered & { cost: number } = { string: 0, fret: 0, cost: Infinity };
+  // Off the neck at either end: the nearest string, never a made-up open one
+  const low = midi < OPEN_MIDI[5];
+  let best: Fingered & { cost: number } = { string: low ? 5 : 0, fret: low ? 0 : Math.max(0, midi - OPEN_MIDI[0]), cost: Infinity };
   for (let s = 0; s < 6; s++) {
     const fret = midi - OPEN_MIDI[s];
     if (fret < 0 || fret > FREE_FRET_COUNT + 5) continue;
