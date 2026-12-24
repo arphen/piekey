@@ -7,10 +7,13 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { gpifToMusicXml } from "../tunes/guitarpro";
 import { parseMusicXml } from "../tunes/musicxml";
 import { buildTimeline } from "../tunes/order";
-import { buildSingTimeline, buildVocalPhrases, findVocalPartId, joinSyllables } from "../sing/phrases";
+import { trackPosition } from "../sing/backingAudio";
+import { loadSingPrefs, SING_PREFS_KEY } from "../sing/history";
+import { buildSingTimeline, buildVocalPhrases, findVocalPartId, joinSyllables, phraseSyllables, vocalOctaveShift } from "../sing/phrases";
 import { classifyCents, pitchErrorCents, VocalScorer } from "../sing/scoring";
-import { detectVocalPitch, VocalPitchTracker, type VocalSample } from "../sing/vocalPitch";
+import { detectVocalPitch, pitchAgeMs, VocalPitchTracker, type VocalSample } from "../sing/vocalPitch";
 import { SingRoom } from "../sing/SingRoom";
+import { phraseBars } from "../sing/useSing";
 import { fakeInput } from "./kit/input";
 
 vi.mock("tone", () => ({
@@ -266,7 +269,7 @@ describe("Sing mode — GP vocal lyrics, phrases, pitch tracking & SingStar scor
     const p1Event = scorer.step(4.2, 0.2, sampleOf(64)).phraseEvent;
     expect(p1Event?.verdict).toBe("perfect");
     expect(scorer.streak).toBe(1);
-    expect(scorer.noteStates[0].fill).toBeGreaterThan(0.8);
+    expect(scorer.noteStates[0].spans.reduce((sum, s) => sum + s.to - s.from, 0)).toBeGreaterThan(1.6);
 
     // Sing phrase 2 flat by 120 cents (off pitch)
     for (let b = 8.1; b < 12; b += 0.2) {
@@ -280,6 +283,78 @@ describe("Sing mode — GP vocal lyrics, phrases, pitch tracking & SingStar scor
     expect(summary.weakestPhrases[0]?.phraseIndex).toBe(1);
     expect(summary.avgCents).not.toBeNull();
     expect(summary.avgCents!).toBeLessThan(0);
+  });
+
+  it("scores a stretch on its own, forgives attacks, consonants and vibrato, and gives a clean take everything", () => {
+    const targets = Array.from({ length: 8 }, (_, i) => ({ midi: 60 + (i % 3), notes: [i], bar: i >> 1, slot: i >> 1, t: i * 2, dur: 2 }));
+    const phrase = (index: number, from: number) => ({
+      index, startBeat: targets[from].t, endBeat: targets[from + 3].t + 2, firstTarget: from, lastTarget: from + 3,
+      barStart: 1, barEnd: 2, section: null, text: "", noteIndices: [0, 1, 2, 3].map((k) => from + k),
+    });
+    const phrases = [phrase(0, 0), phrase(1, 4)];
+    const sample = (midiFloat: number | null): VocalSample => ({
+      voiced: midiFloat !== null, frequency: null, midiFloat, midi: null, cents: 0, clarity: 0.9, rms: 0.1, ch1Rms: 0.1, ch2Rms: 0, now: 0,
+    });
+    const run = (from: number, to: number, sing: (beat: number, midi: number, into: number) => number | null) => {
+      const scorer = new VocalScorer(targets, phrases, "standard", false);
+      scorer.secondsPerBeat = 0.5;
+      scorer.reset(from, to);
+      let last = 0;
+      for (let b = from + 0.025; b < to; b += 0.05) {
+        const t = targets[Math.min(7, Math.floor(b / 2))];
+        scorer.step(b, 0.05, sample(sing(b, t.midi, (b - t.t) * 0.5)));
+        expect(scorer.score).toBeGreaterThanOrEqual(last);
+        last = scorer.score;
+      }
+      return scorer.finish(to);
+    };
+
+    // A slide up in the first 100 ms, a 100 ms consonant in the middle, and a wide vibrato
+    const human = run(8, 16, (_, midi, into) =>
+      into < 0.1 ? midi - 1.5 : into > 0.4 && into < 0.5 ? null : midi + 0.6 * Math.sin(2 * Math.PI * 5.5 * into));
+    expect(human.totalPhrases).toBe(1);
+    expect(human.score).toBeGreaterThan(9000);
+    expect(run(0, 16, (_, midi) => midi).score).toBe(10000);
+    // Steadily a little off is worth less than in tune, and a wrong note or silence nothing
+    const nearly = run(0, 16, (_, midi) => midi - 0.35).score;
+    expect(nearly).toBeGreaterThan(6500);
+    expect(nearly).toBeLessThan(9000);
+    expect(run(0, 16, (_, midi) => midi - 2.5).score).toBe(0);
+    const silent = run(0, 16, () => null);
+    expect(silent.score).toBe(0);
+    expect(silent.heard).toBe(false);
+  });
+
+  it("reads a notation program's voice where it sounds, joins its syllables, and loops whole bars in 3/4", () => {
+    const note = (step: string, octave: number, syllabic: string, text: string) =>
+      `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type><lyric><syllabic>${syllabic}</syllabic><text>${text}</text></lyric></note>`;
+    const rest = "<note><rest/><duration>3</duration><voice>1</voice></note>";
+    const file = (software: string, clef = "") => `<score-partwise version="3.1">${software}<part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list><part id="P1">
+      <measure number="1"><attributes><divisions>1</divisions><time><beats>3</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line>${clef}</clef></attributes>${rest}</measure>
+      <measure number="2">${note("A", 4, "begin", "ri")}${note("B", 4, "end", "ver")}${note("C", 5, "single", "home")}</measure>
+      <measure number="3">${rest}</measure></part></score-partwise>`;
+    const musescore = file("<identification><encoding><software>MuseScore 4</software></encoding></identification>");
+    const parts = [{ id: "P1", name: "Voice", voices: ["1"], notes: 3 }];
+    expect(vocalOctaveShift(musescore, "P1", parts)).toBe(12);
+    expect(vocalOctaveShift(file("<software>x</software>", "<clef-octave-change>-1</clef-octave-change>"), "P1", parts)).toBe(0);
+    expect(vocalOctaveShift(file(""), "P1", parts)).toBe(0); // guitar octave, as Piekey's own conversion writes
+
+    const sheet = parseMusicXml(musescore, "x");
+    const tl = buildSingTimeline(sheet, buildTimeline(sheet), 0, 12);
+    expect(tl.targets[0].midi).toBe(69);
+    const [line] = buildVocalPhrases(sheet, tl);
+    expect(line.text).toBe("river home");
+    expect(phraseSyllables(tl, line).map((s) => [s.text, s.wordEnd, s.from])).toEqual([["ri", false, 3], ["ver", true, 4], ["home", true, 5]]);
+    expect(phraseBars(tl, line)).toEqual({ from: 3, to: 6 });
+  });
+
+  it("knows how old a pitch reading is, where a recording sits, and that an old saved octave setting was no choice", () => {
+    expect(pitchAgeMs({ buf: new Float32Array(4096), sampleRate: 48000 }, 30)).toBeCloseTo(30 + 42.7 + 25, 0);
+    expect(trackPosition(8, 96, 100)).toBeCloseTo(5.1, 5);
+    memStorage.set(SING_PREFS_KEY, JSON.stringify({ octaveFree: false, tolerance: "strict" }));
+    expect(loadSingPrefs()).toMatchObject({ octaveFree: true, tolerance: "strict", songs: {} });
+    memStorage.set(SING_PREFS_KEY, JSON.stringify({ v: 2, octaveFree: false, songs: { a: { transpose: 2, bpm: "x" } } }));
+    expect(loadSingPrefs()).toMatchObject({ octaveFree: false, songs: { a: { transpose: 2 } } });
   });
 
   it("mounts SingRoom with 2i2 channel selection, transpose, and judge controls", async () => {
@@ -297,24 +372,23 @@ describe("Sing mode — GP vocal lyrics, phrases, pitch tracking & SingStar scor
       await new Promise((r) => setTimeout(r, 20));
     });
 
-    expect(activeHost.querySelector('select[aria-label="Choose song to sing"]')).toBeTruthy();
+    expect(activeHost.querySelector('select[aria-label="Song"]')).toBeTruthy();
+    const button = (name: string) => [...activeHost!.querySelectorAll("button")].find((b) => b.textContent?.trim() === name || b.getAttribute("aria-label") === name)!;
 
-    // 2i2 channel selection persists & toggles cleanly
-    const buttons = [...activeHost.querySelectorAll("button")];
-    const ch1Btn = buttons.find((b) => b.textContent?.trim() === "Ch 1");
-    expect(ch1Btn).toBeTruthy();
-    await act(async () => { ch1Btn!.click(); });
-    expect(ch1Btn!.getAttribute("aria-pressed")).toBe("true");
+    // The microphone and judging sit behind Setup
+    expect(button("Strict")).toBeUndefined();
+    await act(async () => { button("Setup").click(); });
+    const input2 = activeHost.querySelector('[aria-label="Input channel"]')!.querySelectorAll("button")[2];
+    await act(async () => { input2.click(); });
+    expect(input2.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => { button("Strict").click(); });
+    expect(button("Strict").getAttribute("aria-pressed")).toBe("true");
 
-    // Transpose and strictness controls respond cleanly
-    const upBtn = activeHost.querySelector('button[aria-label="Transpose up"]') as HTMLButtonElement | null;
-    expect(upBtn).toBeTruthy();
-    await act(async () => { upBtn!.click(); });
-    expect(activeHost.textContent).toContain("+1 st");
-
-    const strictBtn = [...activeHost.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Strict");
-    expect(strictBtn).toBeTruthy();
-    await act(async () => { strictBtn!.click(); });
-    expect(strictBtn!.getAttribute("aria-pressed")).toBe("true");
+    // The key is kept with the song
+    await act(async () => { button("Transpose up").click(); });
+    expect(activeHost.textContent).toContain("+1");
+    const songs = Object.values(loadSingPrefs().songs);
+    expect(songs.map((x) => x.transpose)).toEqual([1]);
+    expect(loadSingPrefs()).toMatchObject({ channel: "ch2", tolerance: "strict" });
   });
 });

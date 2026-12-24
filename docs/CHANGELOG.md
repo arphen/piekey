@@ -6,6 +6,18 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Sing: fair scoring, loops with results, one-screen stage (2026-12-24)
+
+- **Judged where it was sung (`src/sing/useSing.ts`, `vocalPitch.ts` `pitchAgeMs`).** A pitch reading is about a tenth of a second old (input lag, analysis window, smoothing) but was judged against the note sounding now, so every note began with the last one's pitch. It is now judged and drawn at the beat it was sung on.
+- **Scoring (`src/sing/scoring.ts`)**: slides into a note, consonants up to 150 ms and vibrato around the note are no longer misses; the grace is in seconds, not beats. The 10,000 points cover the stretch being sung, so a clean take can reach them. Bars are painted where the pitch was right. Only a take from the first line counts as a best; before, singing just the last line could set the best accuracy. A run without a voice is not scored.
+- **Octaves**: a voice from a notation program was shown and played an octave too low (the importer reads everything as guitar notation); `vocalOctaveShift` raises it. Any octave now counts by default. Older saved settings are switched to it once, because they stored the old default whether or not it was chosen.
+- **Loops**: a line or section leaves a bar to breathe between passes and shows how each pass went; the result used to be thrown away when the loop came round. Loops, Skip intro and bar numbers no longer assume 4/4.
+- **Recordings never played** (connecting to the output threw). They now follow the band's schedule through `PlaybackMix.track`, so they start on the beat, come round with a loop, follow the tempo (which also moves their pitch) and can be nudged while playing.
+- **Kept per song** on this device: key, tempo, part and recording offset. Changing key no longer resets tempo, loop and place, and the song goes on from the same bar. Stop after the last line gives the result without sitting through the outro.
+- **Screen (`SingRoom`, `LyricLine`, `SongMap`, `SingSetup`, `SingResults`, `sing.css`)**: fits the window without scrolling. Lyrics fill syllable by syllable with lamps before an entry; the song map shows sections, melody and results; microphone and judging moved behind Setup; the separate tuning gauge is gone, since the highway shows the same. Buttons had lost their borders and padding to a room-wide reset.
+- **MusicXML words** split over notes are joined ("ri-ver" was "ri ver"), here and in the bar lyrics; lines also break at breaths.
+- **Verified:** `make check`; Chromium with a synthetic voice through the microphone path: the same sung take scored 7,816 before and 9,898 after, 60 cents flat 3,297 and 5,518, 250 cents flat 329 and 14. Also a loop with two passes, a key change while playing, 3/4, a recording's start, nudge and loop times, and widths 390 to 1440. **Not verified:** a real voice, microphone, 2i2 or speakers; with the guide on and no headphones, the microphone hears the guide too.
+
 ## Calibrate from Settings (2026-12-24)
 
 - **Settings, under Guitar input, has a Calibrate guitar button (`src/components/coach/Drawer.tsx`).** Before, calibration could only be started by hand from the guitar menu during an exercise. It opens the existing calibration; a running session waits and resumes afterwards. Free play no longer listens while calibration is open.

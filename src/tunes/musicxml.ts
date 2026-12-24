@@ -298,6 +298,14 @@ function readPart(part: Element, selectedVoice?: string): RawBar[] {
   });
 }
 
+/** A note's syllable, with a trailing hyphen while its word goes on ("ri-", "ver"), as Guitar Pro lyrics already have. */
+function lyricToken(note: Element): string {
+  const lyric = child(note, "lyric");
+  const syllable = text(lyric, "text");
+  const syllabic = text(lyric, "syllabic");
+  return syllable && (syllabic === "begin" || syllabic === "middle") && !syllable.endsWith("-") ? `${syllable}-` : syllable;
+}
+
 export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: MusicXmlOptions = {}): LeadSheet {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   const root = doc.documentElement;
@@ -510,7 +518,7 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
           note.fret = f;
         } else note.fret = -1; // fingered below
 
-        const noteLyric = text(child(el, "lyric"), "text");
+        const noteLyric = lyricToken(el);
         if (noteLyric) note.lyric = noteLyric;
       }
       bar.notes.push(note);
@@ -583,8 +591,7 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
       if (mi >= bars.length) return;
       const partsText: string[] = [];
       for (const note of kids(m, "note")) {
-        const lyr = child(note, "lyric");
-        const t = text(lyr, "text");
+        const t = lyricToken(note);
         if (t) partsText.push(t);
       }
       if (partsText.length) {

@@ -390,15 +390,19 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/reading/index.ts` — `generateReading:1`, `readingToPattern:1`, `keySpecFor:1`, `READING_LEVELS:2`, `readingTitle:2`, `readingLevelFromExercise:2`
 - `src/reading/levels.ts` — `READING_LEVELS:3`, `readingTitle:11`, `readingLevelFromExercise:13`
 - `src/shell.css`
-- `src/sing/PitchHighway.tsx` — `VerdictBanner:7`, `PitchHighwayData:15`, `PitchHighway:89`, `verdictFromPhraseScore:654`
-- `src/sing/SingRoom.tsx` — `SingView:25`, `SingRoom:57`
-- `src/sing/backingAudio.ts` — `LoadedBackingAudio:10`, `decodeBackingAudioFile:16`, `BackingAudioPlayer:32`
-- `src/sing/history.ts` — `SING_HISTORY_KEY:5`, `SING_PREFS_KEY:6`, `SingSongRecord:8`, `SingPrefs:18`, `DEFAULT_SING_PREFS:29`, `loadSingHistory:40`, `recordSingAttempt:52`, `loadSingPrefs:80`, `saveSingPrefs:100`
-- `src/sing/phrases.ts` — `VocalPhrase:8`, `VocalChordMark:21`, `VocalSectionMark:26`, `findVocalPartId:41`, `joinSyllables:74`, `buildVocalPhrases:91`, `buildChordMarks:172`, `buildSectionMarks:192`, `buildSingTimeline:209`
-- `src/sing/scoring.ts` — `SingTolerance:5`, `HitTier:6`, `PhraseVerdict:7`, `SingRank:8`, `ToleranceBounds:10`, `TOLERANCE_PRESETS:17`, `NoteProgress:23`, `PhraseScore:35`, `WeakPhraseReport:44`, `SingSummary:54`, `FrameEval:67`, `pitchErrorCents:83`, `classifyCents:91`, `rankForScore:99`, `VocalScorer:126`
+- `src/sing/LyricLine.tsx` — `LyricLine:8`
+- `src/sing/PitchHighway.tsx` — `VerdictBanner:7`, `PitchHighwayData:15`, `PitchHighway:93`, `verdictFromPhraseScore:635`
+- `src/sing/SingResults.tsx` — `SingResults:11`
+- `src/sing/SingRoom.tsx` — `SingView:26`, `SingRoom:52`
+- `src/sing/SingSetup.tsx` — `Seg:25`, `SingSetup:59`
+- `src/sing/SongMap.tsx` — `SongMap:8`
+- `src/sing/backingAudio.ts` — `LoadedBackingAudio:10`, `decodeBackingAudioFile:18`, `trackPosition:34`, `BackingAudioPlayer:44`
+- `src/sing/history.ts` — `SING_HISTORY_KEY:5`, `SING_PREFS_KEY:6`, `SingSongRecord:8`, `SingSongSetup:19`, `SingPrefs:26`, `DEFAULT_SING_PREFS:38`, `loadSingHistory:63`, `recordSingAttempt:75`, `loadSingPrefs:103`, `saveSingPrefs:125`
+- `src/sing/phrases.ts` — `VocalPhrase:8`, `VocalChordMark:21`, `VocalSectionMark:26`, `findVocalPartId:41`, `vocalOctaveShift:79`, `joinSyllables:94`, `LyricSyllable:106`, `phraseSyllables:114`, `buildVocalPhrases:140`, `buildChordMarks:222`, `buildSectionMarks:242`, `buildSingTimeline:260`
+- `src/sing/scoring.ts` — `SingTolerance:5`, `HitTier:6`, `PhraseVerdict:7`, `SingRank:8`, `ToleranceBounds:10`, `TOLERANCE_PRESETS:17`, `SungSpan:24`, `NoteProgress:30`, `PhraseScore:40`, `WeakPhraseReport:49`, `SingSummary:59`, `FrameEval:73`, `pitchErrorCents:94`, `classifyCents:102`, `rankForScore:110`, `verdictForAccuracy:125` (+1 more)
 - `src/sing/sing.css`
-- `src/sing/useSing.ts` — `SingHudSnapshot:56`, `SingApi:92`, `useSing:172`
-- `src/sing/vocalPitch.ts` — `VocalChannel:10`, `VocalGate:11`, `VOCAL_MIN_HZ:13`, `VOCAL_MAX_HZ:14`, `VOCAL_GATE_TUNING:16`, `VocalSample:22`, `TracePoint:36`, `formatMidiNote:44`, `selectChannelBuffer:51`, `detectVocalPitch:67`, `VocalPitchTracker:93`
+- `src/sing/useSing.ts` — `SingHudSnapshot:55`, `SingLoop:71`, `SingResult:78`, `SingApi:85`, `phraseIndexAt:160`, `phraseBars:166`, `useSing:172`
+- `src/sing/vocalPitch.ts` — `VocalChannel:10`, `VocalGate:11`, `VOCAL_MIN_HZ:13`, `VOCAL_MAX_HZ:14`, `VOCAL_GATE_TUNING:16`, `VocalSample:22`, `TracePoint:36`, `formatMidiNote:42`, `selectChannelBuffer:49`, `pitchAgeMs:69`, `detectVocalPitch:75`, `VocalPitchTracker:101`
 - `src/song/atmosphere.css`
 - `src/song/bars.ts` — `BarMastery:12`, `BarBook:21`, `WEAK_LAND:23`, `HOLD_SHARE:24`, `barKey:27`, `barsHeard:30`, `updateBars:50`, `passageCeiling:67`, `weakBars:74`, `isValidBarBook:85`, `Breakdown:95`, `createBreakdown:112`
 - `src/song/carry.ts` — `CARRY_KEY:13`, `Carry:16`, `validCarry:22`, `loadCarry:29`, `saveCarry:40`, `absoluteId:53`, `carriedIn:58`
@@ -512,7 +516,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/tunes/library.css`
 - `src/tunes/library.ts` — `TuneEntry:9`, `LibraryIssue:24`, `LARGE_TUNE_CHARS:34`, `getLibraryIssues:42`, `subscribeLibraryIssues:43`, `isLibraryBusy:59`, `subscribeLibraryOperations:60`, `withLibraryOperation:66`, `readStored:76`, `writeStored:85`, `loadLibrary:130`, `loadLibraryAsync:138`, `loadCompleteLibraryAsync:166`, `saveLibrary:175`, `removeLibraryEntry:225`, `newTuneId:232` (+5 more)
 - `src/tunes/musicxml-assets.d.ts`
-- `src/tunes/musicxml.ts` — `CompEvent:13`, `LeadSheet:20`, `MusicXmlOptions:34`, `MusicXmlPart:41`, `MusicXmlSource:48`, `parseMusicXml:301`, `loadTuneFile:865`
+- `src/tunes/musicxml.ts` — `CompEvent:13`, `LeadSheet:20`, `MusicXmlOptions:34`, `MusicXmlPart:41`, `MusicXmlSource:48`, `parseMusicXml:309`, `loadTuneFile:872`
 - `src/tunes/order.ts` — `Slot:8`, `Target:17`, `Voice:35`, `Timeline:41`, `playOrder:53`, `buildTimeline:133`, `slotOfBar:187`, `firstTargetAt:192`, `printedResults:201`
 - `src/tunes/passage.ts` — `PassageRange:5`, `validPassage:7`, `passageOccurrences:13`, `passageLabel:23`, `passageId:33`, `parsePassageId:37`, `passageTimeline:46`
 - `src/tunes/repertoire.ts` — `REPERTOIRE_KEY:5`, `MAX_WISHLIST:6`, `MAX_TUNE_TAGS:7`, `MAX_TAGS_PER_TUNE:8`, `MAX_TUNE_LINKS:9`, `MAX_PLAYLISTS_PER_TRACK:10`, `RepertoireTrack:12`, `RepertoireStore:24`, `EMPTY_REPERTOIRE:31`, `ParsedTrack:38`, `ParsedPlaylist:49`, `PlaylistSuggestion:56`, `ImportResult:61`, `validRepertoireStore:97`, `loadRepertoire:203`, `saveRepertoire:207` (+20 more)
@@ -520,7 +524,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/tunes/starter.ts` — `STARTER_ENTRY:23`
 - `src/tunes/tunes.css`
 - `src/tunes/unzip.ts` — `unzip:4`
-- `src/tunes/usePlayback.ts` — `PlaybackMix:32`, `PassScore:49`, `phraseGrid:159`, `slowFillGain:176`, `entrySubdivision:184`, `usePlayback:194`
+- `src/tunes/usePlayback.ts` — `PlaybackMix:32`, `TrackChunk:51`, `PassScore:53`, `phraseGrid:163`, `slowFillGain:180`, `entrySubdivision:188`, `usePlayback:198`
 
 ## tunes
 

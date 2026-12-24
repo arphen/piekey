@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ensureAudio } from "../audio/context";
+import { inputLag, PAINT_LEAD_S } from "../audio/latency";
 import type { InputApi } from "../listen/useInput";
 import type { BeatSignal } from "../song/pulse";
 import { BLUE_HOUR_ENTRY } from "../tunes/demos";
@@ -23,6 +24,7 @@ import {
   recordSingAttempt,
   saveSingPrefs,
   type SingPrefs,
+  type SingSongSetup,
   type SingSongRecord,
 } from "./history";
 import {
@@ -31,7 +33,7 @@ import {
   buildSingTimeline,
   buildVocalPhrases,
   findVocalPartId,
-  type VocalChordMark,
+  vocalOctaveShift,
   type VocalPhrase,
   type VocalSectionMark,
 } from "./phrases";
@@ -41,15 +43,12 @@ import {
   type NoteProgress,
   type PhraseScore,
   type SingSummary,
-  type SingTolerance,
 } from "./scoring";
 import {
   detectVocalPitch,
-  formatMidiNote,
+  pitchAgeMs,
   VocalPitchTracker,
   type TracePoint,
-  type VocalChannel,
-  type VocalGate,
   type VocalSample,
 } from "./vocalPitch";
 
@@ -58,36 +57,30 @@ export interface SingHudSnapshot {
   streak: number;
   multiplier: number;
   accuracyPct: number;
-  liveNote: string | null;
-  liveCents: number | null;
-  targetNote: string | null;
-  centsError: number | null;
-  voiced: boolean;
-  level: number;
-  ch1Level: number;
-  ch2Level: number;
   currentPhraseIndex: number;
   phraseResults: Record<number, PhraseScore>;
 }
 
-const EMPTY_HUD: SingHudSnapshot = {
-  score: 0,
-  streak: 0,
-  multiplier: 1,
-  accuracyPct: 0,
-  liveNote: null,
-  liveCents: null,
-  targetNote: null,
-  centsError: null,
-  voiced: false,
-  level: 0,
-  ch1Level: 0,
-  ch2Level: 0,
-  currentPhraseIndex: 0,
-  phraseResults: {},
-};
+const EMPTY_HUD: SingHudSnapshot = { score: 0, streak: 0, multiplier: 1, accuracyPct: 0, currentPhraseIndex: 0, phraseResults: {} };
 
 const MAX_TRACE_POINTS = 700;
+const HUD_MS = 65;
+const MAX_PASSES = 24;
+
+/** A stretch being sung round and round, in beats. */
+export interface SingLoop {
+  from: number;
+  to: number;
+  label: string;
+  phrase: number | null;
+}
+
+export type SingResult = SingSummary & {
+  isNewBest: boolean;
+  whole: boolean; // sung from the first line to the last, so it counts as a take of the song
+  fromBar: number;
+  phrases: Record<number, PhraseScore>;
+};
 
 export interface SingApi {
   loading: boolean;
@@ -102,19 +95,24 @@ export interface SingApi {
   sheet: LeadSheet;
   timeline: Timeline;
   phrases: VocalPhrase[];
-  chords: VocalChordMark[];
   sections: VocalSectionMark[];
   /** Playhead & transport */
   playing: boolean;
   beat: BeatSignal;
+  /** Beats left of the count-in, 0 when the music is running */
+  counting: number;
+  /** The beat being heard, or where the song waits while stopped or counted in */
+  beatNow(): number;
   bpm: number;
   baseBpm: number;
-  setBpm(bpm: number): void;
+  setBpm(bpm: number | null): void;
   transpose: number;
   setTranspose(semitones: number): void;
   startFromBeat: number;
   firstVocalBeat: number;
-  loopRange: { from: number; to: number; label: string } | null;
+  loopRange: SingLoop | null;
+  /** Accuracy of each finished pass of the current loop, oldest first */
+  passes: number[];
   setLoopPhrase(phraseIndex: number | null): void;
   setLoopSection(sectionIndex: number): void;
   clearLoop(): void;
@@ -125,14 +123,7 @@ export interface SingApi {
   seekBeat(beat: number): void;
   /** Preferences & mix */
   prefs: SingPrefs;
-  setChannel(ch: VocalChannel): void;
-  setGate(g: VocalGate): void;
-  setTolerance(t: SingTolerance): void;
-  setOctaveFree(on: boolean): void;
-  setGuideVocal(on: boolean): void;
-  setBand(on: boolean): void;
-  setClick(on: boolean): void;
-  setCountIn(on: boolean): void;
+  setPref<K extends Exclude<keyof SingPrefs, "songs">>(key: K, value: SingPrefs[K]): void;
   /** Optional external backing audio track */
   backingAudio: LoadedBackingAudio | null;
   backingOffsetMs: number;
@@ -145,28 +136,37 @@ export interface SingApi {
   hud: SingHudSnapshot;
   highwayData: PitchHighwayData;
   /** Summary & history */
-  summary: (SingSummary & { isNewBest: boolean }) | null;
+  summary: SingResult | null;
   dismissSummary(): void;
-  practiceWeakPhrase(phraseIndex: number): void;
   history: Record<string, SingSongRecord>;
 }
 
-const rmsToMeter = (rms: number) => Math.min(1, Math.sqrt(Math.max(0, rms)) * 2.4);
-
 function slotIndexAtBeat(tl: Timeline, beat: number): number {
-  if (!tl.slots.length) return 0;
   for (let i = tl.slots.length - 1; i >= 0; i--) {
     if (tl.slots[i].start <= beat + 1e-6) return i;
   }
   return 0;
 }
 
+/** The slot sounding just before `beat`: where a stretch that ends there ends. */
 function endSlotIndexAtBeat(tl: Timeline, beat: number): number {
-  if (!tl.slots.length) return 0;
   for (let i = 0; i < tl.slots.length; i++) {
     if (tl.slots[i].start + tl.slots[i].beats >= beat - 1e-6) return i;
   }
-  return tl.slots.length - 1;
+  return Math.max(0, tl.slots.length - 1);
+}
+
+/** The line on screen at `beat`: it changes half a beat after a line ends, so the next can be read ahead. */
+export function phraseIndexAt(phrases: readonly VocalPhrase[], beat: number): number {
+  const i = phrases.findIndex((p) => beat <= p.endBeat + 0.5);
+  return i < 0 ? Math.max(0, phrases.length - 1) : i;
+}
+
+/** The whole bars a line sits in, whatever the meter. */
+export function phraseBars(tl: Timeline, phrase: VocalPhrase): { from: number; to: number } {
+  const first = tl.slots[slotIndexAtBeat(tl, phrase.startBeat)];
+  const last = tl.slots[endSlotIndexAtBeat(tl, phrase.endBeat)];
+  return first && last ? { from: first.start, to: last.start + last.beats } : { from: phrase.startBeat, to: phrase.endBeat };
 }
 
 export function useSing(input: InputApi, initialTuneId?: string | null): SingApi {
@@ -174,22 +174,18 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
   const [error, setError] = useState<string | null>(null);
   const [tunes, setTunes] = useState<TuneEntry[]>([]);
   const [selectedTuneId, setSelectedTuneId] = useState<string>(initialTuneId ?? "");
-  const [partOverrides, setPartOverrides] = useState<Record<string, string>>({});
   const [prefs, setPrefs] = useState<SingPrefs>(() => loadSingPrefs());
   const [history, setHistory] = useState<Record<string, SingSongRecord>>(() => loadSingHistory());
-  const [transpose, setTransposeState] = useState(0);
-  const [bpmOverride, setBpmOverride] = useState<number | null>(null);
   const [idleBeat, setIdleBeat] = useState(0);
-  const [loopRange, setLoopRange] = useState<{ from: number; to: number; label: string } | null>(null);
+  const [loopRange, setLoopRange] = useState<SingLoop | null>(null);
+  const [passes, setPasses] = useState<number[]>([]);
   const [hud, setHud] = useState<SingHudSnapshot>(EMPTY_HUD);
-  const [summary, setSummary] = useState<(SingSummary & { isNewBest: boolean }) | null>(null);
+  const [summary, setSummary] = useState<SingResult | null>(null);
 
   // Optional external backing audio
   const [backingAudio, setBackingAudio] = useState<LoadedBackingAudio | null>(null);
-  const [backingOffsetMs, setBackingOffsetMs] = useState(0);
   const [backingVolume, setBackingVolumeState] = useState(0.85);
-  const backingPlayerRef = useRef<BackingAudioPlayer | null>(null);
-  if (!backingPlayerRef.current) backingPlayerRef.current = new BackingAudioPlayer();
+  const [backingPlayer] = useState(() => new BackingAudioPlayer());
 
   // Load library on mount (fall back to bundled demos if library is empty)
   useEffect(() => {
@@ -224,9 +220,9 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
   }, [initialTuneId]);
 
   // Update persisted prefs helper
-  const updatePrefs = useCallback((patch: Partial<SingPrefs>) => {
+  const updatePrefs = useCallback((patch: (prev: SingPrefs) => Partial<SingPrefs>) => {
     setPrefs((prev) => {
-      const next = { ...prev, ...patch };
+      const next = { ...prev, ...patch(prev) };
       saveSingPrefs(next);
       return next;
     });
@@ -252,7 +248,15 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
     [activeEntry.xml, parts, defaultSheet.source?.partId],
   );
 
-  const partId = partOverrides[activeEntry.id] ?? autoVocalPartId;
+  // Each song comes back the way it was last sung.
+  const setup = prefs.songs[activeEntry.id];
+  const updateSetup = useCallback(
+    (patch: SingSongSetup) => updatePrefs((prev) => ({ songs: { ...prev.songs, [activeEntry.id]: { ...prev.songs[activeEntry.id], ...patch } } })),
+    [activeEntry.id, updatePrefs],
+  );
+  const partId = setup?.partId && parts.some((p) => p.id === setup.partId) ? setup.partId : autoVocalPartId;
+  const transpose = setup?.transpose ?? 0;
+  const backingOffsetMs = setup?.offsetMs ?? 0;
 
   const sheet = useMemo<LeadSheet>(() => {
     if (!partId || partId === defaultSheet.source?.partId) return defaultSheet;
@@ -267,34 +271,38 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
   }, [activeEntry, partId, defaultSheet]);
 
   const rawTimeline = useMemo(() => buildTimeline(sheet), [sheet]);
-  const timeline = useMemo(() => buildSingTimeline(sheet, rawTimeline, transpose), [sheet, rawTimeline, transpose]);
+  const octave = useMemo(() => vocalOctaveShift(activeEntry.xml, partId, parts), [activeEntry.xml, partId, parts]);
+  const timeline = useMemo(() => buildSingTimeline(sheet, rawTimeline, transpose, octave), [sheet, rawTimeline, transpose, octave]);
   const phrases = useMemo(() => buildVocalPhrases(sheet, timeline), [sheet, timeline]);
   const chords = useMemo(() => buildChordMarks(sheet, timeline), [sheet, timeline]);
   const sections = useMemo(() => buildSectionMarks(sheet, timeline), [sheet, timeline]);
 
   const baseBpm = sheet.tempo ?? 96;
-  const bpm = bpmOverride ?? baseBpm;
-  const firstVocalBeat = phrases.length ? Math.max(0, Math.floor(phrases[0].startBeat / 4) * 4) : 0;
+  const bpm = setup?.bpm ?? baseBpm;
+  const firstVocalBeat = phrases.length ? phraseBars(timeline, phrases[0]).from : 0;
 
   // High-frequency mutable refs for 60fps canvas without React re-renders
   const trackerRef = useRef<VocalPitchTracker>(new VocalPitchTracker());
-  const scorerRef = useRef<VocalScorer>(new VocalScorer(timeline.targets, phrases, prefs.tolerance, prefs.octaveFree));
+  const [firstScorer] = useState(() => new VocalScorer(timeline.targets, phrases, prefs.tolerance, prefs.octaveFree));
+  const scorerRef = useRef<VocalScorer>(firstScorer);
   const liveSampleRef = useRef<VocalSample | null>(null);
   const traceRef = useRef<TracePoint[]>([]);
-  const noteStatesRef = useRef<NoteProgress[]>(scorerRef.current.noteStates);
+  const noteStatesRef = useRef<NoteProgress[]>(firstScorer.noteStates);
   const activeTargetRef = useRef<number | null>(null);
   const liveCentsErrRef = useRef<number | null>(null);
   const verdictRef = useRef<VerdictBanner | null>(null);
-  const lastScoredBeatRef = useRef<number | null>(null);
-  const wasPlayingRef = useRef(false);
-  const sessionCompletedRef = useRef(false);
-  const runRangeRef = useRef<{ from: number; to: number; loop: boolean }>({
-    from: 0,
-    to: timeline.total,
-    loop: false,
-  });
+  const lastSungBeatRef = useRef<number | null>(null); // null: this pass has not begun to be judged
+  const runningRef = useRef(false); // a run that has not been stopped by hand or judged yet
+  const runRangeRef = useRef<{ from: number; to: number; loop: boolean }>({ from: 0, to: timeline.total, loop: false });
 
-  // Re-initialize scorer when song/part/transpose changes
+  // A new song or part starts from the top. (A new key keeps the place: see setTranspose.)
+  useEffect(() => {
+    setLoopRange(null);
+    setPasses([]);
+    setIdleBeat(0);
+    setSummary(null);
+  }, [sheet]);
+
   useEffect(() => {
     const sc = new VocalScorer(timeline.targets, phrases, prefs.tolerance, prefs.octaveFree);
     scorerRef.current = sc;
@@ -303,20 +311,17 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
     activeTargetRef.current = null;
     liveCentsErrRef.current = null;
     verdictRef.current = null;
-    lastScoredBeatRef.current = null;
+    lastSungBeatRef.current = null;
     trackerRef.current.reset();
     setHud(EMPTY_HUD);
-    setSummary(null);
-    setLoopRange(null);
-    setIdleBeat(0);
-    setBpmOverride(null);
   }, [timeline, phrases]); // eslint-disable-line react-hooks/exhaustive-deps -- tolerance/octaveFree update live below
 
-  // Keep live tolerance & octave-free flags synced on scorer
+  // Keep live tolerance, octave-free flag and tempo synced on scorer
   useEffect(() => {
     scorerRef.current.tolerance = prefs.tolerance;
     scorerRef.current.octaveFree = prefs.octaveFree;
-  }, [prefs.tolerance, prefs.octaveFree]);
+    scorerRef.current.secondsPerBeat = 60 / bpm;
+  }, [prefs.tolerance, prefs.octaveFree, bpm, timeline, phrases]);
 
   // Playback mix for Piekey's shared audio engine
   const mix = useMemo<PlaybackMix>(
@@ -328,282 +333,259 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
       pulse: prefs.band && !backingAudio,
       click: prefs.click,
       countIn: prefs.countIn,
-      breath: false,
+      breath: true, // a loop leaves a bar to breathe and find the first note again
+      track: backingAudio ? backingPlayer.follow : null,
     }),
-    [bpm, prefs.guideVocal, prefs.band, prefs.click, prefs.countIn, backingAudio],
+    [bpm, prefs.guideVocal, prefs.band, prefs.click, prefs.countIn, backingAudio, backingPlayer],
   );
 
   // Listening=false on usePlayback so our continuous vocal scorer owns mic evaluation
   const playback = usePlayback(timeline, mix, input, false, false);
-  const playbackRef = useRef(playback);
-  playbackRef.current = playback;
-  const prefsRef = useRef(prefs);
-  prefsRef.current = prefs;
-  const sheetRef = useRef(sheet);
-  sheetRef.current = sheet;
-  const phrasesRef = useRef(phrases);
-  phrasesRef.current = phrases;
+  const { playing, beatAt } = playback;
 
-  // Stop external backing audio whenever playback stops or unmounts
+  const live = useRef({ playing, beatAt, prefs, sheet, phrases, timeline, bpm, idleBeat });
+  live.current = { playing, beatAt, prefs, sheet, phrases, timeline, bpm, idleBeat };
+
+  const beatNow = useCallback(() => {
+    const l = live.current;
+    return (l.playing ? l.beatAt(true) : null) ?? l.idleBeat;
+  }, []);
+
+  // The recording follows the band's schedule while it plays, and stops with it
   useEffect(() => {
-    if (!playback.playing) {
-      backingPlayerRef.current?.stop();
-    }
-  }, [playback.playing]);
-
-  useEffect(() => () => { backingPlayerRef.current?.stop(); }, []);
-
-  // Detect natural song completion (when playing transitions from true -> false near end of non-looping run)
+    backingPlayer.setTrack(backingAudio ? { buffer: backingAudio.buffer, baseBpm, offsetMs: backingOffsetMs } : null);
+  }, [backingPlayer, backingAudio, baseBpm, backingOffsetMs]);
   useEffect(() => {
-    if (playback.playing) {
-      wasPlayingRef.current = true;
-      sessionCompletedRef.current = false;
+    if (!playing) backingPlayer.stop();
+  }, [backingPlayer, playing]);
+  useEffect(() => () => backingPlayer.stop(), [backingPlayer]);
+
+  const pushHud = useCallback((sc: VocalScorer, beat: number) => {
+    const next: SingHudSnapshot = {
+      score: sc.score,
+      streak: sc.streak,
+      multiplier: sc.multiplier,
+      accuracyPct: sc.accuracyPct(),
+      currentPhraseIndex: phraseIndexAt(live.current.phrases, beat),
+      phraseResults: Object.fromEntries(sc.phraseScores),
+    };
+    setHud((prev) =>
+      prev.score === next.score && prev.streak === next.streak && prev.accuracyPct === next.accuracyPct &&
+      prev.currentPhraseIndex === next.currentPhraseIndex && Object.keys(prev.phraseResults).length === sc.phraseScores.size
+        ? prev
+        : next);
+  }, []);
+
+  /** A loop came round: judge the pass that ended. Its colours stay until the next one begins. */
+  const endPass = useCallback(() => {
+    const sc = scorerRef.current;
+    const before = sc.phraseScores.size;
+    const result = sc.finish(runRangeRef.current.to);
+    lastSungBeatRef.current = null;
+    if (!result.heard) return; // listening to it once is not a pass
+    setPasses((prev) => [...prev, result.accuracyPct].slice(-MAX_PASSES));
+    if (sc.phraseScores.size > before) verdictRef.current = verdictFromPhraseScore([...sc.phraseScores.values()].pop()!);
+    pushHud(sc, runRangeRef.current.from);
+  }, [pushHud]);
+
+  /** The run is over: show it, and keep it as a take when the whole song was sung. */
+  const endRun = useCallback(() => {
+    const sc = scorerRef.current;
+    const { sheet: song, phrases: lines, timeline: tl } = live.current;
+    const range = runRangeRef.current;
+    const result = sc.finish(range.to);
+    if (!result.heard) {
+      setError("No voice was heard, so nothing was scored. Check the microphone in Setup.");
       return;
     }
-    if (wasPlayingRef.current && !playback.playing && !sessionCompletedRef.current) {
-      wasPlayingRef.current = false;
-      const rr = runRangeRef.current;
-      const lastBeat = lastScoredBeatRef.current ?? 0;
-      const finalVocalEnd = phrasesRef.current.length
-        ? phrasesRef.current[phrasesRef.current.length - 1].endBeat
-        : timeline.total;
-      if (!rr.loop && lastBeat >= Math.min(rr.to, finalVocalEnd) - 2.5) {
-        sessionCompletedRef.current = true;
-        const result = scorerRef.current.finish(rr.to);
-        const { isNewBest } = recordSingAttempt(
-          sheetRef.current.id,
-          sheetRef.current.title,
-          result.score,
-          result.accuracyPct,
-          result.rank,
-        );
-        setHistory(loadSingHistory());
-        setSummary({ ...result, isNewBest });
-      }
+    const whole = lines.length > 0 && range.from <= lines[0].startBeat + 1e-6;
+    const isNewBest = whole && recordSingAttempt(song.id, song.title, result.score, result.accuracyPct, result.rank).isNewBest;
+    if (whole) setHistory(loadSingHistory());
+    pushHud(sc, range.from);
+    setSummary({ ...result, isNewBest, whole, fromBar: (tl.slots[slotIndexAtBeat(tl, range.from)]?.bar ?? 0) + 1, phrases: Object.fromEntries(sc.phraseScores) });
+  }, [pushHud]);
+
+  /** Whether the last line has been sung: an outro need not be sat through. */
+  const allSung = useCallback(() => {
+    const { phrases: lines, timeline: tl } = live.current;
+    const end = Math.min(runRangeRef.current.to, lines.length ? lines[lines.length - 1].endBeat : tl.total);
+    return !runRangeRef.current.loop && lastSungBeatRef.current !== null && lastSungBeatRef.current >= end - 0.5;
+  }, []);
+
+  useEffect(() => {
+    if (playing) {
+      runningRef.current = true;
+    } else if (runningRef.current) {
+      runningRef.current = false;
+      if (allSung()) endRun();
     }
-  }, [playback.playing, timeline.total]);
+  }, [playing, allSung, endRun]);
 
   // Subscribe to shared microphone frames (~40 Hz) for vocal pitch detection & SingStar scoring
   useEffect(() => {
     let lastHudPush = 0;
 
     return input.subscribe((frame) => {
-      const p = prefsRef.current;
-      const raw = detectVocalPitch(frame, p.channel, p.gate);
-      const tracked = trackerRef.current.push(raw);
+      const l = live.current;
+      const tracked = trackerRef.current.push(detectVocalPitch(frame, l.prefs.channel, l.prefs.gate));
       liveSampleRef.current = tracked;
+      const sc = scorerRef.current;
+      const heard = l.playing ? l.beatAt(true) : null;
+      const range = runRangeRef.current;
 
-      const pb = playbackRef.current;
-      const beatNow = pb.playing ? pb.beatAt(true) : null;
-      const scorer = scorerRef.current;
-
-      if (pb.playing && beatNow !== null) {
-        // Detect loop wrap backwards
-        if (lastScoredBeatRef.current !== null && beatNow < lastScoredBeatRef.current - 1.5) {
-          scorer.reset(runRangeRef.current.from);
-          noteStatesRef.current = scorer.noteStates;
-          traceRef.current = [];
-          lastScoredBeatRef.current = beatNow;
-        }
-        const dtBeats =
-          lastScoredBeatRef.current !== null ? Math.max(0, Math.min(0.6, beatNow - lastScoredBeatRef.current)) : 0;
-        lastScoredBeatRef.current = beatNow;
-
-        const ev = scorer.step(beatNow, dtBeats, tracked);
-        activeTargetRef.current = ev.activeTargetIndex;
-        liveCentsErrRef.current = ev.centsError;
-
-        if (ev.phraseEvent) {
-          verdictRef.current = verdictFromPhraseScore(ev.phraseEvent);
-        }
-
-        // Append pitch ribbon trace point
-        let traceMidi = tracked.midiFloat;
-        if (traceMidi !== null && p.octaveFree && ev.targetMidi !== null) {
-          const oct = Math.round((ev.targetMidi - traceMidi) / 12);
-          traceMidi += oct * 12;
-        }
-        traceRef.current.push({
-          beat: beatNow,
-          midiFloat: tracked.voiced ? traceMidi : null,
-          centsErr: ev.centsError,
-          quality: ev.tier,
-          rms: tracked.rms,
-        });
-        if (traceRef.current.length > MAX_TRACE_POINTS) {
-          traceRef.current.splice(0, traceRef.current.length - MAX_TRACE_POINTS);
-        }
-      } else {
+      if (heard === null) {
+        // Between passes, counted in, or stopped
+        if (l.playing && range.loop && lastSungBeatRef.current !== null) endPass();
         activeTargetRef.current = null;
         liveCentsErrRef.current = null;
+      } else {
+        // What the frame holds was sung a moment ago: judge it, and draw it, where the music was then.
+        const sung = heard - ((pitchAgeMs(frame, inputLag()) / 1000 + PAINT_LEAD_S) * l.bpm) / 60;
+        const last = lastSungBeatRef.current;
+        if (range.loop && last !== null && sung < last - 1.5) endPass();
+        if (sung >= range.from) {
+          if (lastSungBeatRef.current === null) {
+            sc.reset(range.from, range.to);
+            noteStatesRef.current = sc.noteStates;
+            traceRef.current = [];
+            lastSungBeatRef.current = sung;
+          }
+          const dt = Math.max(0, Math.min(0.6, sung - lastSungBeatRef.current));
+          lastSungBeatRef.current = Math.max(sung, lastSungBeatRef.current);
+          const ev = sc.step(sung, dt, tracked);
+          activeTargetRef.current = ev.activeTargetIndex;
+          liveCentsErrRef.current = ev.centsError;
+          if (ev.phraseEvent) verdictRef.current = sc.summary().heard ? verdictFromPhraseScore(ev.phraseEvent) : null;
+          traceRef.current.push({ beat: sung, midiFloat: tracked.voiced ? tracked.midiFloat : null, quality: ev.tier });
+          if (traceRef.current.length > MAX_TRACE_POINTS) traceRef.current.splice(0, traceRef.current.length - MAX_TRACE_POINTS);
+        }
       }
 
-      // Push throttled HUD snapshot (~15 fps) so meters, note name, and score stay responsive
-      if (frame.now - lastHudPush >= 65) {
+      if (l.playing && heard !== null && frame.now - lastHudPush >= HUD_MS) {
         lastHudPush = frame.now;
-        const targetIdx = activeTargetRef.current;
-        const targetObj = targetIdx !== null ? scorer.targets[targetIdx] : null;
-        const sum = scorer.summary();
-
-        let curPhraseIdx = 0;
-        if (beatNow !== null && phrasesRef.current.length) {
-          for (let i = 0; i < phrasesRef.current.length; i++) {
-            if (beatNow <= phrasesRef.current[i].endBeat + 0.5) {
-              curPhraseIdx = i;
-              break;
-            }
-            curPhraseIdx = i;
-          }
-        }
-
-        const phraseObj: Record<number, PhraseScore> = {};
-        scorer.phraseScores.forEach((v, k) => {
-          phraseObj[k] = v;
-        });
-
-        setHud({
-          score: scorer.score,
-          streak: scorer.streak,
-          multiplier: scorer.multiplier,
-          accuracyPct: sum.accuracyPct,
-          liveNote: tracked.voiced && tracked.midi !== null ? formatMidiNote(tracked.midi) : null,
-          liveCents: tracked.voiced ? tracked.cents : null,
-          targetNote: targetObj ? formatMidiNote(targetObj.midi) : null,
-          centsError: liveCentsErrRef.current !== null ? Math.round(liveCentsErrRef.current) : null,
-          voiced: tracked.voiced,
-          level: rmsToMeter(tracked.rms),
-          ch1Level: rmsToMeter(tracked.ch1Rms),
-          ch2Level: rmsToMeter(tracked.ch2Rms),
-          currentPhraseIndex: curPhraseIdx,
-          phraseResults: phraseObj,
-        });
+        pushHud(sc, heard);
       }
     });
-  }, [input]);
+  }, [input, endPass, pushHud]);
 
   const startPlayback = useCallback(
-    (fromBeat?: number, overrideLoop?: { from: number; to: number; label: string } | null) => {
+    (fromBeat?: number, overrideLoop?: SingLoop | null) => {
       ensureAudio();
-      if (input.status === "idle" || input.status === "error") {
-        void input.start();
-      }
+      if (input.status === "idle" || input.status === "error") void input.start();
       const activeLoop = overrideLoop !== undefined ? overrideLoop : loopRange;
-      const rawFrom = activeLoop ? activeLoop.from : (fromBeat ?? idleBeat);
-      const rawTo = activeLoop ? activeLoop.to : timeline.total;
-      const loop = Boolean(activeLoop);
-      const fromSlot = slotIndexAtBeat(timeline, rawFrom);
-      const toSlot = activeLoop ? Math.max(fromSlot, endSlotIndexAtBeat(timeline, rawTo)) : Math.max(0, timeline.slots.length - 1);
-      const from = timeline.slots[fromSlot]?.start ?? rawFrom;
-      const to = timeline.slots[toSlot] ? timeline.slots[toSlot].start + timeline.slots[toSlot].beats : rawTo;
+      const fromSlot = slotIndexAtBeat(timeline, activeLoop ? activeLoop.from : (fromBeat ?? idleBeat));
+      const toSlot = activeLoop ? Math.max(fromSlot, endSlotIndexAtBeat(timeline, activeLoop.to)) : Math.max(0, timeline.slots.length - 1);
+      const from = timeline.slots[fromSlot]?.start ?? 0;
+      const last = timeline.slots[toSlot];
+      const to = last ? last.start + last.beats : timeline.total;
 
-      runRangeRef.current = { from, to, loop };
-      scorerRef.current.reset(from);
+      runRangeRef.current = { from, to, loop: Boolean(activeLoop) };
+      runningRef.current = false;
+      scorerRef.current.reset(from, to);
       noteStatesRef.current = scorerRef.current.noteStates;
       traceRef.current = [];
       verdictRef.current = null;
-      lastScoredBeatRef.current = from;
-      sessionCompletedRef.current = false;
+      lastSungBeatRef.current = null;
       setSummary(null);
+      setError(null);
+      setPasses([]);
       setIdleBeat(from);
-
-      void playback.play(fromSlot, toSlot, loop);
-
-      if (backingAudio) {
-        const countInBeats = prefs.countIn ? (timeline.slots[fromSlot]?.beats ?? 4) : 0;
-        const delaySec = countInBeats * (60 / Math.max(20, bpm));
-        backingPlayerRef.current?.setVolume(backingVolume);
-        backingPlayerRef.current?.start(backingAudio.buffer, {
-          beatPos: from,
-          bpm,
-          baseBpm,
-          delaySec,
-          offsetMs: backingOffsetMs,
-        });
-      }
+      setHud({ ...EMPTY_HUD, currentPhraseIndex: phraseIndexAt(phrases, from) });
+      backingPlayer.stop();
+      void playback.play(fromSlot, toSlot, Boolean(activeLoop));
     },
-    [input, loopRange, idleBeat, timeline, playback, backingAudio, prefs.countIn, bpm, baseBpm, backingVolume, backingOffsetMs],
+    [input, loopRange, idleBeat, timeline, phrases, playback, backingPlayer],
+  );
+
+  // The band stops when its notes change key: pick the song up again from the same bar.
+  const resumeRef = useRef<number | null>(null);
+  useEffect(() => {
+    const at = resumeRef.current;
+    resumeRef.current = null;
+    if (at !== null) startPlayback(at);
+  }, [timeline]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new timeline resumes
+
+  const setTranspose = useCallback(
+    (semitones: number) => {
+      const next = Math.max(-12, Math.min(12, Math.round(semitones)));
+      if (next === transpose) return;
+      if (playing) {
+        resumeRef.current = beatNow();
+        runningRef.current = false;
+      }
+      updateSetup({ transpose: next || undefined });
+    },
+    [transpose, playing, beatNow, updateSetup],
   );
 
   const stop = useCallback(() => {
-    wasPlayingRef.current = false;
-    const currentBeat = playback.beatAt(true);
+    const at = beatNow();
+    const done = playing && allSung();
+    runningRef.current = false;
     playback.stop();
-    backingPlayerRef.current?.stop();
-    if (currentBeat !== null) setIdleBeat(Math.max(0, Math.min(timeline.total, currentBeat)));
-  }, [playback, timeline.total]);
+    if (done) {
+      endRun();
+      setIdleBeat(runRangeRef.current.from);
+    } else setIdleBeat(Math.max(0, Math.min(timeline.total, at)));
+  }, [playback, playing, beatNow, allSung, endRun, timeline.total]);
 
-  const restart = useCallback(() => {
-    const startAt = loopRange ? loopRange.from : 0;
-    startPlayback(startAt);
-  }, [loopRange, startPlayback]);
+  const restart = useCallback(() => startPlayback(loopRange ? loopRange.from : 0), [loopRange, startPlayback]);
 
   const jumpToVocals = useCallback(() => {
     setLoopRange(null);
-    setIdleBeat(firstVocalBeat);
     startPlayback(firstVocalBeat, null);
   }, [firstVocalBeat, startPlayback]);
 
   const seekBeat = useCallback(
     (beatPos: number) => {
       const clamped = Math.max(0, Math.min(timeline.total, beatPos));
-      setIdleBeat(clamped);
-      if (playback.playing) {
-        startPlayback(clamped);
+      const outside = loopRange !== null && (clamped < loopRange.from || clamped >= loopRange.to);
+      if (outside) setLoopRange(null);
+      if (playing) startPlayback(clamped, outside ? null : undefined);
+      else {
+        setIdleBeat(clamped);
+        setHud((prev) => ({ ...prev, currentPhraseIndex: phraseIndexAt(phrases, clamped) }));
       }
     },
-    [timeline.total, playback.playing, startPlayback],
+    [timeline.total, loopRange, playing, phrases, startPlayback],
   );
+
+  const startLoop = useCallback(
+    (loop: SingLoop) => {
+      setLoopRange(loop);
+      startPlayback(loop.from, loop);
+    },
+    [startPlayback],
+  );
+
+  const clearLoop = useCallback(() => {
+    setLoopRange(null);
+    setPasses([]);
+    if (playing) startPlayback(beatNow(), null);
+  }, [playing, beatNow, startPlayback]);
 
   const setLoopPhrase = useCallback(
     (phraseIndex: number | null) => {
-      if (phraseIndex === null || !phrases[phraseIndex]) {
-        setLoopRange(null);
-        return;
-      }
-      const p = phrases[phraseIndex];
-      const barStartBeat = Math.max(0, Math.floor(p.startBeat / 4) * 4);
-      const nextRange = {
-        from: barStartBeat,
-        to: Math.min(timeline.total, Math.ceil((p.endBeat + 0.5) / 4) * 4),
-        label: `Phrase ${phraseIndex + 1} (bars ${p.barStart}–${p.barEnd})`,
-      };
-      setLoopRange(nextRange);
-      startPlayback(nextRange.from, nextRange);
+      const p = phraseIndex === null ? undefined : phrases[phraseIndex];
+      if (!p) return clearLoop();
+      startLoop({ ...phraseBars(timeline, p), label: `Line ${p.index + 1}`, phrase: p.index });
     },
-    [phrases, timeline.total, startPlayback],
+    [phrases, timeline, startLoop, clearLoop],
   );
 
   const setLoopSection = useCallback(
     (sectionIndex: number) => {
       const sec = sections[sectionIndex];
-      if (!sec) return;
-      const nextSec = sections[sectionIndex + 1];
-      const nextRange = {
-        from: sec.beat,
-        to: nextSec ? nextSec.beat : timeline.total,
-        label: sec.label,
-      };
-      setLoopRange(nextRange);
-      startPlayback(nextRange.from, nextRange);
+      if (sec) startLoop({ from: sec.beat, to: sections[sectionIndex + 1]?.beat ?? timeline.total, label: sec.label, phrase: null });
     },
-    [sections, timeline.total, startPlayback],
+    [sections, timeline.total, startLoop],
   );
-
-  const clearLoop = useCallback(() => {
-    setLoopRange(null);
-    if (playback.playing) {
-      const cur = playback.beatAt(true) ?? idleBeat;
-      startPlayback(cur, null);
-    }
-  }, [playback, idleBeat, startPlayback]);
 
   const selectTune = useCallback(
     (id: string) => {
-      wasPlayingRef.current = false;
+      runningRef.current = false;
       playback.stop();
-      backingPlayerRef.current?.stop();
       setBackingAudio(null);
-      setTransposeState(0);
       setSelectedTuneId(id);
       setError(null);
     },
@@ -612,11 +594,11 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
 
   const selectPart = useCallback(
     (nextPartId: string) => {
-      wasPlayingRef.current = false;
+      runningRef.current = false;
       playback.stop();
-      setPartOverrides((prev) => ({ ...prev, [activeEntry.id]: nextPartId }));
+      updateSetup({ partId: nextPartId });
     },
-    [activeEntry.id, playback],
+    [playback, updateSetup],
   );
 
   const importScoreFile = useCallback(
@@ -648,23 +630,19 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
   const loadBackingAudio = useCallback(async (file: File) => {
     setError(null);
     try {
-      const decoded = await decodeBackingAudioFile(file);
-      setBackingAudio(decoded);
-      setBackingOffsetMs(0);
+      setBackingAudio(await decodeBackingAudioFile(file));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not decode that audio file.");
     }
   }, []);
 
-  const clearBackingAudio = useCallback(() => {
-    backingPlayerRef.current?.stop();
-    setBackingAudio(null);
-  }, []);
-
-  const setBackingVolume = useCallback((vol: number) => {
-    setBackingVolumeState(vol);
-    backingPlayerRef.current?.setVolume(vol);
-  }, []);
+  const setBackingVolume = useCallback(
+    (vol: number) => {
+      setBackingVolumeState(vol);
+      backingPlayer.setVolume(vol);
+    },
+    [backingPlayer],
+  );
 
   const highwayData = useMemo<PitchHighwayData>(
     () => ({
@@ -672,11 +650,12 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
       phrases,
       chords,
       sections,
-      playing: playback.playing,
-      beatAt: playback.beatAt,
-      idleBeat,
+      playing,
+      beatNow,
+      counting: playback.counting,
       loopRange,
       octaveFree: prefs.octaveFree,
+      tolerance: prefs.tolerance,
       liveSampleRef,
       traceRef,
       noteStatesRef,
@@ -684,7 +663,7 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
       liveCentsErrRef,
       verdictRef,
     }),
-    [timeline, phrases, chords, sections, playback.playing, playback.beatAt, idleBeat, loopRange, prefs.octaveFree],
+    [timeline, phrases, chords, sections, playing, beatNow, playback.counting, loopRange, prefs.octaveFree, prefs.tolerance],
   );
 
   return {
@@ -700,18 +679,20 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
     sheet,
     timeline,
     phrases,
-    chords,
     sections,
-    playing: playback.playing,
+    playing,
     beat: playback.beat,
+    counting: playback.counting,
+    beatNow,
     bpm,
     baseBpm,
-    setBpm: (next) => setBpmOverride(Math.max(40, Math.min(220, Math.round(next)))),
+    setBpm: (next) => updateSetup({ bpm: next === null || Math.round(next) === Math.round(baseBpm) ? undefined : Math.max(40, Math.min(220, Math.round(next))) }),
     transpose,
-    setTranspose: (st) => setTransposeState(Math.max(-12, Math.min(12, Math.round(st)))),
+    setTranspose,
     startFromBeat: idleBeat,
     firstVocalBeat,
     loopRange,
+    passes,
     setLoopPhrase,
     setLoopSection,
     clearLoop,
@@ -721,29 +702,18 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
     jumpToVocals,
     seekBeat,
     prefs,
-    setChannel: (channel) => updatePrefs({ channel }),
-    setGate: (gate) => updatePrefs({ gate }),
-    setTolerance: (tolerance) => updatePrefs({ tolerance }),
-    setOctaveFree: (octaveFree) => updatePrefs({ octaveFree }),
-    setGuideVocal: (guideVocal) => updatePrefs({ guideVocal }),
-    setBand: (band) => updatePrefs({ band }),
-    setClick: (click) => updatePrefs({ click }),
-    setCountIn: (countIn) => updatePrefs({ countIn }),
+    setPref: (key, value) => updatePrefs(() => ({ [key]: value })),
     backingAudio,
     backingOffsetMs,
     backingVolume,
     loadBackingAudio,
-    clearBackingAudio,
-    setBackingOffsetMs,
+    clearBackingAudio: () => setBackingAudio(null),
+    setBackingOffsetMs: (ms) => updateSetup({ offsetMs: ms || undefined }),
     setBackingVolume,
     hud,
     highwayData,
     summary,
     dismissSummary: () => setSummary(null),
-    practiceWeakPhrase: (phraseIndex) => {
-      setSummary(null);
-      setLoopPhrase(phraseIndex);
-    },
     history,
   };
 }

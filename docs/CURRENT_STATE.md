@@ -55,7 +55,7 @@ launch leads to; the focused modes are reached from Home:
 | Free play | `FreePlayView` | Existing adaptive engine without requiring a tune. |
 | Instruments | `GuitarTools` / `GuitarToolsRoom` | Shared-input A440 tuner and heard-clock metronome, embedded in the guitar room or opened from shell Tools. |
 | Record (Studio) | `StudioView` / `StudioRoom` | Multi-track PCM recorder, local IndexedDB library, non-destructive trim/mix/tone, and fast-start M4A (AAC) + lossless WAV export. |
-| Sing | `SingView` / `SingRoom` | SingStar-style vocal pitch mode: scrolling pitch-bar highway, live cents alignment gauge, 2i2 channel selection, GP/MusicXML vocal track & synced lyrics, phrase looping, and optional external backing audio. |
+| Sing | `SingView` / `SingRoom` | SingStar-style vocal pitch mode on one screen: scrolling pitch bars painted where they were sung, syllable-by-syllable lyrics, a song map for looping lines and sections with a result per pass, key/tempo/part kept per song, 2i2 channel selection, and an optional recording that follows the band clock. |
 | Phone mic (`#mic=`) | `RemoteMicControl` / `RemoteMicSender` | Wireless phone microphone via QR code + PeerJS/STUN WebRTC into the shared `useInput` pipeline, with Opus guitar SDP tuning, live route/RTT readout, and dedicated mobile sender screen (Code-verified; runtime-unverified). |
 
 The header keeps real icon-labelled buttons and the existing played cursor. This hierarchy is an
@@ -88,6 +88,7 @@ delivery notes there, newest first, and change this file only where a feature's 
 
 | Date | Area |
 | --- | --- |
+| 2026-12-24 | [Sing: fair scoring, loops with results, one-screen stage](CHANGELOG.md#sing-fair-scoring-loops-with-results-one-screen-stage-2026-12-24) |
 | 2026-12-24 | [The string is heard, and shown](CHANGELOG.md#the-string-is-heard-and-shown-2026-12-24) |
 | 2026-12-22 | [Looper: a control panel instead of labels](CHANGELOG.md#looper-a-control-panel-instead-of-labels-2026-12-22) |
 | 2026-12-22 | [Looper: rebuilt guitar effects, stereo loops](CHANGELOG.md#looper-rebuilt-guitar-effects-stereo-loops-2026-12-22) |
