@@ -33,6 +33,8 @@ export const MAX_MASTER = 200;
 export const MIN_CATEGORY = 0;
 export const MAX_CATEGORY = 150;
 export const BASE_MAKEUP_DB = 6;
+/** For finished recordings: takes the make-up gain, which is there for quiet synthesised voices, back out. */
+export const MAKEUP_TRIM = 10 ** (-BASE_MAKEUP_DB / 20);
 export const MASTER_PRESETS = [50, 100, 150, 200] as const;
 
 export const DEFAULT_AUDIO_VOLUME: AudioVolumeState = {

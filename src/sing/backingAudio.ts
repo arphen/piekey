@@ -1,6 +1,6 @@
 import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
-import { BASE_MAKEUP_DB } from "../audio/volume";
+import { MAKEUP_TRIM } from "../audio/volume";
 import type { TrackChunk } from "../tunes/usePlayback";
 
 /**
@@ -13,9 +13,6 @@ export interface LoadedBackingAudio {
   durationS: number;
   buffer: AudioBuffer;
 }
-
-/** Undoes the master's make-up gain, which is there for quiet synthesised voices: a finished recording is loud already. */
-const MASTER_TRIM = 10 ** (-BASE_MAKEUP_DB / 20);
 
 const audioContext = () => Tone.getContext().rawContext as AudioContext;
 
@@ -55,7 +52,7 @@ export class BackingAudioPlayer {
 
   setVolume(vol: number): void {
     this.volume = Math.max(0, Math.min(1.2, vol));
-    if (this.gain) this.gain.gain.value = this.volume * MASTER_TRIM;
+    if (this.gain) this.gain.gain.value = this.volume * MAKEUP_TRIM;
   }
 
   /** The recording and how it sits against the chart. Another recording or offset is heard at once. */
@@ -103,7 +100,7 @@ export class BackingAudioPlayer {
     src.buffer = track.buffer;
     src.playbackRate.value = rate;
     const gain = ctx.createGain();
-    gain.gain.value = this.volume * MASTER_TRIM;
+    gain.gain.value = this.volume * MAKEUP_TRIM;
     src.connect(gain);
     // Through Tone's master destination, so volume control and output device work automatically
     Tone.connect(gain, Tone.getDestination());
