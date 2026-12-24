@@ -161,6 +161,38 @@ describe("input lifecycle", () => {
     expect(currentInputSetup()).toBeNull();
   });
 
+  it("falls back to basic audio constraints when mobile Safari rejects raw constraints", async () => {
+    const fallback = stream("phone-mic");
+    getUserMedia
+      .mockRejectedValueOnce(new DOMException("Unsupported constraint", "OverconstrainedError"))
+      .mockRejectedValueOnce(new DOMException("The object can not be found here.", "NotFoundError"))
+      .mockRejectedValueOnce(new DOMException("The object can not be found here.", "NotFoundError"))
+      .mockResolvedValueOnce(fallback.value);
+    await act(async () => input.start());
+    expect(input.status).toBe("listening");
+    expect(getUserMedia).toHaveBeenLastCalledWith({ audio: true, video: false });
+  });
+
+  it("does not retry getUserMedia when microphone permission is denied", async () => {
+    getUserMedia.mockRejectedValueOnce(new DOMException("Permission denied", "NotAllowedError"));
+    await act(async () => input.start());
+    expect(input.status).toBe("error");
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it("resumes a suspended listening AudioContext instead of reopening the stream", async () => {
+    await act(async () => input.start());
+    const ctx = FakeContext.instances[0];
+    const resumeSpy = vi.spyOn(ctx, "resume");
+    expect(input.status).toBe("listening");
+    expect(input.paused).toBe(true);
+    getUserMedia.mockClear();
+    await act(async () => input.start());
+    expect(resumeSpy).toHaveBeenCalled();
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(FakeContext.instances).toHaveLength(1);
+  });
+
   it("keeps visual beats on the heard clock through count-in, tempo changes, loops and stop", async () => {
     const ctx = new FakeContext();
     ctx.state = "running";

@@ -408,6 +408,26 @@ describe("coach entry", () => {
     expect(togglePause).toHaveBeenCalledTimes(6);
     expect(mocked.session.card).toBe(card);
     expect(mocked.session.exit).not.toHaveBeenCalled();
+
+    // Free play holds the session until the player leaves it, whatever is opened on top meanwhile
+    mocked.session.paused = false;
+    vi.spyOn(freeRoom, "FreePlay").mockImplementation(() => <div className="mock-free-room" />);
+    const press = (key: string) => act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+    await press("f");
+    expect(host.querySelector(".mock-free-room")).not.toBeNull();
+    expect(mocked.session.paused).toBe(true);
+    for (const leave of ["skip calibration", null]) {
+      await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="settings"]')!.click());
+      if (leave) {
+        await click("Calibrate guitar");
+        await click(leave);
+      } else await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="settings"]')!.click());
+      expect(mocked.session.paused).toBe(true);
+    }
+    if (host.querySelector('[aria-label="calibration"]')) throw new Error("calibration still open");
+    await press("Escape");
+    expect(host.querySelector(".mock-free-room")).toBeNull();
+    expect(mocked.session.paused).toBe(false);
   });
 
   it("opens instruments from Ready and blocks its held-note start until returning", async () => {

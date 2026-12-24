@@ -191,14 +191,14 @@ interface AmpVoice {
 }
 
 const AMP_VOICES: Record<DriveType | "clean", AmpVoice> = {
-  clean: { tightHz: 65, push: [900, 0], topHz: 9000, clip: "triode", gain: [1.5, 1.5], clean: 0, betweenHz: [60, 9000], power: [1, 1], mid: [430, -2.5], trebleDb: -1.5, gateDb: null, levelDb: [-6.9, -10.9, -12.9] },
+  clean: { tightHz: 65, push: [900, 0], topHz: 9000, clip: "triode", gain: [0.12, 0.12], clean: 0, betweenHz: [60, 9000], power: [1, 1], mid: [430, -2.5], trebleDb: -1.5, gateDb: null, levelDb: [15.1, -10.9, -12.9] },
   warm: { tightHz: 80, push: [900, 1.5], topHz: 7000, clip: "triode", gain: [3, 15], clean: 0, betweenHz: [70, 7500], power: [1, 1.7], mid: [450, -2], trebleDb: 0.5, gateDb: null, levelDb: [-14.3, -22, -27.1] },
   od: { tightHz: 90, push: [780, 6], topHz: 5200, clip: "diode", gain: [6, 60], clean: 1.1, betweenHz: [90, 6500], power: [1.1, 1.5], mid: [800, 1], trebleDb: 1.5, gateDb: -67, levelDb: [-22.9, -27.9, -30.5] },
   crunch: { tightHz: 130, push: [1100, 5], topHz: 6500, clip: "triode", gain: [7, 55], clean: 0, betweenHz: [150, 5200], power: [1.2, 1.7], mid: [650, 1.5], trebleDb: 2, gateDb: -65, levelDb: [-25, -29.7, -31.7] },
   fuzz: { tightHz: 60, push: [500, 2], topHz: 3000, clip: "fuzz", gain: [25, 190], clean: 0, betweenHz: [75, 5200], power: [1.2, 1.5], mid: [900, -2.5], trebleDb: 0, gateDb: -62, levelDb: [-26.3, -28.4, -29.3] },
 };
 
-/** Samples the oversampled drive stage takes (the clean amp takes none); printing shifts takes back by this. */
+/** Samples the oversampled drive stage takes, at any sample rate (the clean amp takes none); printing shifts takes back by this. */
 const DRIVE_LATENCY_SAMPLES = 192;
 
 export function ampLatencySamples(s: AmpSettings): number {
@@ -386,6 +386,8 @@ export function buildTremolo(ctx: BaseAudioContext, initial: TremoloSettings, st
 export interface ChorusSettings {
   depth: number;
   rate: number;
+  /** 0..1, for an amount slider that fades the chorus in from nothing. A pedal is simply on. */
+  level?: number;
 }
 
 /** Widest pitch bend of the chorus voices, in cents. Past about 20 a chorus starts to sound seasick. */
@@ -416,13 +418,13 @@ export function buildChorus(ctx: BaseAudioContext, initial: ChorusSettings, star
     wet.connect(merge, 0, i);
     return { lfo, swing, wet };
   });
-  return finish(rack, input, merge, ({ depth, rate }) => {
+  return finish(rack, input, merge, ({ depth, rate, level = 1 }) => {
     const hz = sweepHz(rate, 0.18, 3.6);
     const swingS = chorusSwingS(chorusCents(depth), hz);
     for (const v of voices) {
       rack.set(v.lfo.frequency, hz, 0.02);
       rack.set(v.swing.gain, swingS, 0.02);
-      rack.set(v.wet.gain, 0.35 + (clamp(depth, 0, 100) / 100) * 0.5);
+      rack.set(v.wet.gain, level * (0.35 + (clamp(depth, 0, 100) / 100) * 0.5));
     }
   }, initial);
 }
@@ -502,11 +504,14 @@ export function buildSpace(ctx: BaseAudioContext, initial: SpaceSettings, startA
     input.connect(echo.input);
     echo.output.connect(output);
   }
-  dry.gain.value = chorus ? 0.8 : 1;
+  const setDry = (s: SpaceSettings) => rack.set(dry.gain, chorus && s.chorus ? 1 - 0.2 * (s.chorus.level ?? 1) : 1);
+  setDry(initial);
+  rack.settle();
   return {
     input,
     output,
     update(s) {
+      setDry(s);
       if (s.chorus) chorus?.update(s.chorus);
       if (s.echo) echo?.update(s.echo);
     },

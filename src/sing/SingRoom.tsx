@@ -190,7 +190,7 @@ export function SingRoom({ input, onClose, initialTuneId }: SingRoomProps) {
 
         <div className="sing-stage" data-pool="calm">
           <PitchHighway data={sing.highwayData} onSeekBeat={sing.seekBeat} />
-          <LyricLine timeline={sing.timeline} phrase={phrase} next={next} playing={playing} beatNow={sing.beatNow} />
+          <LyricLine timeline={sing.timeline} phrase={phrase} next={next} playing={playing} counting={sing.counting} restingAt={sing.startFromBeat} beatNow={sing.beatNow} />
         </div>
 
         <div className="sing-bar is-map" data-pool="calm">
@@ -202,6 +202,7 @@ export function SingRoom({ input, onClose, initialTuneId }: SingRoomProps) {
             loop={loopRange}
             playing={playing}
             beatNow={sing.beatNow}
+            restingAt={sing.startFromBeat}
             onSeek={sing.seekBeat}
             onPhrase={sing.setLoopPhrase}
             onSection={sing.setLoopSection}
@@ -213,7 +214,7 @@ export function SingRoom({ input, onClose, initialTuneId }: SingRoomProps) {
             <PanelIcon name={playing ? "stop" : "play"} size={16} />{playing ? "Stop" : "Sing"}
           </button>
           <button type="button" className="sing-key" aria-label="Restart" title="From the top (R)" onClick={sing.restart}><PanelIcon name="reset" size={15} /></button>
-          {sing.firstVocalBeat >= 8 && !loopRange && sing.beatNow() < sing.firstVocalBeat ? (
+          {sing.inIntro && !loopRange ? (
             <button type="button" className="sing-key" title="Start at the first line" onClick={sing.jumpToVocals}><PanelIcon name="next" />Skip intro</button>
           ) : null}
           {loopRange ? (

@@ -5,7 +5,7 @@ import type { PhraseScore } from "./scoring";
 import type { SingLoop } from "./useSing";
 
 /** The whole song at a glance: sections, the melody's shape, how each line went, and what is looping. */
-export function SongMap({ timeline, phrases, sections, results, loop, playing, beatNow, onSeek, onPhrase, onSection }: {
+export function SongMap({ timeline, phrases, sections, results, loop, playing, beatNow, restingAt, onSeek, onPhrase, onSection }: {
   timeline: Timeline;
   phrases: readonly VocalPhrase[];
   sections: readonly VocalSectionMark[];
@@ -13,6 +13,7 @@ export function SongMap({ timeline, phrases, sections, results, loop, playing, b
   loop: SingLoop | null;
   playing: boolean;
   beatNow(): number;
+  restingAt: number; // where the song waits while stopped
   onSeek(beat: number): void;
   onPhrase(index: number | null): void;
   onSection(index: number): void;
@@ -22,9 +23,13 @@ export function SongMap({ timeline, phrases, sections, results, loop, playing, b
   const head = useRef<HTMLElement>(null);
 
   const shape = useMemo(() => {
-    const midis = timeline.targets.map((t) => t.midi);
-    const lo = Math.min(...midis);
-    const span = Math.max(5, Math.max(...midis) - lo);
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const t of timeline.targets) {
+      lo = Math.min(lo, t.midi);
+      hi = Math.max(hi, t.midi);
+    }
+    const span = Math.max(5, hi - lo);
     return timeline.targets.map((t) => `M${t.t.toFixed(2)} ${(18 - ((t.midi - lo) / span) * 14).toFixed(2)}h${Math.max(0.1, t.dur - 0.08).toFixed(2)}`).join("");
   }, [timeline]);
 
@@ -32,11 +37,11 @@ export function SongMap({ timeline, phrases, sections, results, loop, playing, b
     let raf = 0;
     const draw = () => {
       if (head.current) head.current.style.left = `${((beatNow() / total) * 100).toFixed(3)}%`;
-      raf = window.requestAnimationFrame(draw);
+      if (playing) raf = window.requestAnimationFrame(draw);
     };
     draw();
     return () => window.cancelAnimationFrame(raf);
-  }, [beatNow, total, playing]);
+  }, [beatNow, total, playing, restingAt]);
 
   return (
     <div className="sing-map">

@@ -2,8 +2,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { absoluteId, carriedIn, CARRY_KEY, loadCarry, saveCarry, validCarry } from "../song/carry";
 import { buildDeck, mixDecks, type Deck } from "../song/deck";
-import { seedUnits, type Store } from "../song/leitner";
-import { planCurriculum, SIDE_MAX, SIDE_MIN } from "../song/planner";
+import { createGoal } from "../song/goals";
+import { addDays, applyResult, seedUnits, type Store } from "../song/leitner";
+import { growthIndex, planCurriculum, SIDE_MAX, SIDE_MIN } from "../song/planner";
 import { BLUE_HOUR_ENTRY } from "../tunes/demos";
 import { partDensity } from "../tunes/learn";
 import { parseTuneEntry } from "../tunes/library";
@@ -75,6 +76,69 @@ describe("a session of the whole curriculum", () => {
     expect(perSong(blue.id)).toBe(1);
     expect(perSong(first.id)).toBe(1);
     expect(short.ids.length).toBeLessThan(plan.ids.length);
+  });
+
+  it("never piles up what was left: a month of sessions stopped early stays one session long, and the songs lead it", () => {
+    const store = empty();
+    let day = DAY;
+    let carry: string[] = [];
+    const lengths: number[] = [];
+    const played: string[] = [];
+    for (let session = 0; session < 24; session++) {
+      const plan = planCurriculum(mixed, store, day, { tuneId: blue.id, carry });
+      lengths.push(plan.ids.length);
+      expect(new Set(plan.ids).size).toBe(plan.ids.length);
+      const reached = plan.ids.slice(0, 5); // then the evening is over
+      for (const id of reached) store.cards[id] = applyResult(store.cards[id], byId.get(id)!, "clean", byId.get(id)!.goalBpm, day);
+      played.push(...reached);
+      carry = plan.ids.slice(5);
+      if (carry.length) expect(planCurriculum(mixed, store, day, { tuneId: blue.id, carry }).ids[0]).toBe(carry[0]);
+      day = addDays(day, 1);
+    }
+    // two songs of three cards, two foundation families, and side work up to half
+    expect(Math.max(...lengths)).toBeLessThanOrEqual(16);
+    const melody = played.filter((id) => byId.get(id)!.family === "melody").length;
+    expect(melody / played.length).toBeGreaterThan(0.35);
+  });
+
+  it("does not owe a passage that was played since and is not due, and keeps a goal inside the song's share", () => {
+    const store = returning();
+    const own = mixed.cards.filter((c) => c.tuneId === blue.id && c.family === "melody" && store.cards[c.id]);
+    store.cards[own[0].id] = { ...met(3, 80), due: addDays(DAY, 6) };
+    const plan = planCurriculum(mixed, store, DAY, { tuneId: blue.id, carry: [own[0].id, own[1].id] });
+    expect(plan.ids[0]).toBe(own[1].id);
+    expect(plan.ids).not.toContain(own[0].id);
+
+    // two leftovers leave one place in the song's three, and the goal takes it
+    const deck = deckOf(blue);
+    const goal = createGoal(blue, deck, { kind: "melody", minBpm: 50, targetBpm: 80 });
+    const left = deck.cards.filter((c) => c.family === "melody" && store.cards[c.id] && c.id !== own[0].id).slice(0, 2).map((c) => c.id);
+    expect(left).toHaveLength(2);
+    const aimed = planCurriculum(deck, store, DAY, { tuneId: blue.id, carry: left, goal });
+    expect(aimed.ids.filter((id) => deck.cards.find((c) => c.id === id)!.family === "melody")).toHaveLength(3);
+  });
+
+  it("offers the whole tune as soon as its parts are learnt, even while parts of it are due", () => {
+    const store = empty();
+    const parts = mixed.cards.filter((c) => c.tuneId === first.id && c.family === "melody" && c.step && !["hear", "tune"].includes(c.step.kind));
+    for (const c of parts) store.cards[c.id] = met(3, c.goalBpm);
+    const tune = mixed.cards.find((c) => c.tuneId === first.id && c.step?.kind === "tune")!;
+    const run = mixed.cards.find((c) => c.tuneId === first.id && c.run)!;
+    const plan = planCurriculum(mixed, store, DAY, { tuneId: blue.id });
+    expect(plan.ids).toContain(tune.id);
+    expect(plan.ids.some((id) => parts.some((c) => c.id === id))).toBe(true);
+    expect(planCurriculum(mixed, store, DAY, { tuneId: blue.id, short: true }).ids).toContain(tune.id);
+    // and once that is known, the run-through
+    store.cards[tune.id] = { ...met(3, tune.goalBpm), due: addDays(DAY, 3) };
+    expect(planCurriculum(mixed, store, DAY, { tuneId: blue.id }).ids).toContain(run.id);
+  });
+
+  it("grows by the next phrase at once, and by more only after the other songs have had their turn", () => {
+    const card = (id: string) => ({ family: id.startsWith("m") ? "melody" as const : "ear" as const, tuneId: id.slice(1, 2) });
+    const queue = ["ma1", "ea1", "mb1", "mc1", "ec1"];
+    expect(growthIndex(queue, 0, "a", 0, card)).toBe(1);
+    expect(growthIndex(queue, 0, "a", 1, card)).toBe(4);
+    expect(growthIndex(queue, 3, "c", 1, card)).toBe(4);
   });
 
   it("keeps unconfirmed thin songs out of the plan while keeping other songs and shared technique", () => {

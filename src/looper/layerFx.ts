@@ -26,13 +26,13 @@ export function layerReverbSend(fx: LayerFx): number {
 
 /** Changes only when nodes have to be rewired, never while a slider moves within its range. */
 export function layerFxKey(fx: LayerFx, tone: LayerTone): string {
-  const doubler = on(fx.doubler) && (fx.doubler ?? 0) >= fx.chorus;
   return [
     on(fx.drive) ? `D:${fx.driveType ?? "od"}:${tone === "voice"}` : "",
     on(fx.air) || on(fx.deEss) ? "A" : "",
     on(fx.comp) ? "C" : "",
     on(fx.lofi) ? "L" : "",
-    doubler ? "2" : on(fx.chorus) ? "H" : "",
+    on(fx.doubler) ? "2" : "",
+    on(fx.chorus) ? "H" : "",
     on(fx.delay) ? (fx.pingPong ? "EP" : "ET") : "",
   ].join("|");
 }
@@ -45,9 +45,12 @@ function ampSettings(fx: LayerFx, tone: LayerTone): AmpSettings {
   };
 }
 
+/** A track's chorus slider fades it in up to here; from here on it bends further. */
+const CHORUS_FULL_FROM = 15;
+
 function spaceSettings(fx: LayerFx, bpm: number): SpaceSettings {
   return {
-    chorus: on(fx.chorus) ? { depth: fx.chorus, rate: fx.chorusRate ?? 30 } : null,
+    chorus: on(fx.chorus) ? { depth: fx.chorus, rate: fx.chorusRate ?? 30, level: Math.min(1, fx.chorus / CHORUS_FULL_FROM) } : null,
     echo: on(fx.delay)
       ? {
           seconds: (60 / Math.max(40, bpm)) * delayDivisionBeats(fx.delayDiv),
@@ -171,7 +174,7 @@ export function buildLayerFx(ctx: BaseAudioContext, initial: LayerFx, tone: Laye
       move(lp.frequency, 10500 - (fx.lofi / 100) * 7700, now);
     });
   }
-  if (parts[4] === "2") {
+  if (parts[4]) {
     const doubler = buildDoubler(ctx, startAt);
     const sum = gain();
     cur.connect(sum);
@@ -181,13 +184,7 @@ export function buildLayerFx(ctx: BaseAudioContext, initial: LayerFx, tone: Laye
     updates.push((fx, _bpm, now) => doubler.set(fx.doubler ?? 0, now));
     disposers.push(() => doubler.dispose());
   }
-  if (parts[4] === "H" || parts[5]) {
-    const read = (fx: LayerFx, bpm: number) => {
-      const s = spaceSettings(fx, bpm);
-      return parts[4] === "H" ? s : { ...s, chorus: null };
-    };
-    add(buildSpace(ctx, read(initial, initialBpm), startAt), read);
-  }
+  if (parts[5] || parts[6]) add(buildSpace(ctx, spaceSettings(initial, initialBpm), startAt), spaceSettings);
   for (const u of updates) u(initial, initialBpm, null);
 
   return {

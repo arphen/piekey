@@ -569,13 +569,17 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
   const selectRigTab = useCallback(
     (tab: FxRigTab) => {
       // Pressing the lit rig key folds the pedals away; the other key swaps rigs
-      setPedalsOpen((open) => !(open && rigTab === tab));
+      if (pedalsOpen && rigTab === tab) {
+        setPedalsOpen(false); // only the view: the rig stays as it was, "auto" included
+        return;
+      }
+      setPedalsOpen(true);
       setRigTab(tab);
       if (looper.monitorSettings.rigTarget !== tab) {
         looper.updateMonitor({ rigTarget: tab });
       }
     },
-    [looper, rigTab],
+    [looper, pedalsOpen, rigTab],
   );
 
   const arcRef = useRef<SVGCircleElement>(null);

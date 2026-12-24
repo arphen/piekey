@@ -10,6 +10,7 @@ import {
   type FxStage,
   type SpaceSettings,
 } from "./fxBlocks";
+import { loopFromSecondPass } from "./dsp";
 import {
   clamp,
   dbToGain,
@@ -1232,7 +1233,7 @@ export async function renderPedalboardOffline(
     buildPedalboardGraph(off, src, off.destination, state, bpm, 0, true);
     src.start(0);
     const rendered = await off.startRendering();
-    return new Float32Array(rendered.getChannelData(0).subarray(n + late, n * 2 + late));
+    return loopFromSecondPass(rendered.getChannelData(0), n, late, sampleRate);
   } catch {
     return samples;
   }

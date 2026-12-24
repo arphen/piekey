@@ -5,11 +5,13 @@ import { phraseSyllables, type VocalPhrase } from "./phrases";
 const LEAD_BEATS = 4; // lamps before a line comes in after a rest
 
 /** The line being sung, each syllable filling as the music passes it, and the next line under it. */
-export function LyricLine({ timeline, phrase, next, playing, beatNow }: {
+export function LyricLine({ timeline, phrase, next, playing, counting, restingAt, beatNow }: {
   timeline: Timeline;
   phrase: VocalPhrase | null;
   next: VocalPhrase | null;
   playing: boolean;
+  counting: number; // beats left of the count-in
+  restingAt: number; // where the song waits while stopped
   beatNow(): number;
 }) {
   const syllables = useMemo(() => (phrase ? phraseSyllables(timeline, phrase) : []), [timeline, phrase]);
@@ -28,7 +30,7 @@ export function LyricLine({ timeline, phrase, next, playing, beatNow }: {
         const sung = Math.max(0, Math.min(1, (beat - s.from) / Math.max(0.05, s.to - s.from)));
         el.style.setProperty("--sung", `${(sung * 100).toFixed(1)}%`);
       });
-      const ahead = phrase ? phrase.startBeat - beat : 0;
+      const ahead = phrase ? phrase.startBeat - beat + counting : 0;
       lead.current?.childNodes.forEach((el, i) => {
         (el as HTMLElement).className = playing && ahead > 0 && ahead <= LEAD_BEATS - i ? "is-on" : "";
       });
@@ -36,7 +38,7 @@ export function LyricLine({ timeline, phrase, next, playing, beatNow }: {
     };
     draw();
     return () => window.cancelAnimationFrame(raf);
-  }, [syllables, phrase, playing, beatNow]);
+  }, [syllables, phrase, playing, counting, restingAt, beatNow]);
 
   return (
     <div className="sing-lyrics">

@@ -115,20 +115,50 @@ type RawAudioConstraints = MediaTrackConstraints & {
   voiceIsolation?: ConstrainBoolean;
 };
 
-function openStream(deviceId: string | null) {
-  const audio: RawAudioConstraints = {
-    deviceId: deviceId ? { exact: deviceId } : undefined,
+async function openStream(
+  deviceId: string | null,
+  isStale: () => boolean,
+): Promise<MediaStream | null> {
+  const withRaw = (id: string | null): RawAudioConstraints => ({
+    deviceId: id ? { exact: id } : undefined,
     echoCancellation: false,
     noiseSuppression: false,
     autoGainControl: false,
     voiceIsolation: false,
     channelCount: { ideal: 2 },
-  };
-  return navigator.mediaDevices.getUserMedia({
-    audio,
-    video: false,
   });
+  const withBasicRaw = (id: string | null): MediaTrackConstraints => ({
+    deviceId: id ? { exact: id } : undefined,
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+  });
+  const attempts: MediaStreamConstraints[] = [];
+  if (deviceId) {
+    attempts.push({ audio: withRaw(deviceId), video: false });
+    attempts.push({ audio: withBasicRaw(deviceId), video: false });
+  }
+  attempts.push({ audio: withRaw(null), video: false });
+  attempts.push({ audio: withBasicRaw(null), video: false });
+  attempts.push({ audio: { echoCancellation: false }, video: false });
+  attempts.push({ audio: true, video: false });
+
+  let lastError: unknown;
+  for (const constraints of attempts) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (err) {
+      if (isStale()) return null;
+      lastError = err;
+      const name = err instanceof DOMException || err instanceof Error ? err.name : "";
+      // Stop immediately on explicit permission denial; fall back for unsupported constraints on mobile Safari.
+      if (name === "NotAllowedError" || name === "SecurityError") throw err;
+    }
+  }
+  throw lastError;
 }
+
+const WAKE_EVENTS = ["pointerdown", "keydown", "touchend", "click"] as const;
 
 function audioContextCtor(): typeof AudioContext {
   return window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext!;
@@ -193,8 +223,7 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
     (keepContext = false) => {
       generation.current++;
       if (wakeRef.current) {
-        window.removeEventListener("pointerdown", wakeRef.current, true);
-        window.removeEventListener("keydown", wakeRef.current, true);
+        for (const evt of WAKE_EVENTS) window.removeEventListener(evt, wakeRef.current, true);
         wakeRef.current = null;
       }
       if (ctxRef.current) ctxRef.current.onstatechange = null;
@@ -285,11 +314,9 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
         setPaused(waiting);
         if (waiting && !wakeRef.current) {
           wakeRef.current = wake;
-          window.addEventListener("pointerdown", wake, true);
-          window.addEventListener("keydown", wake, true);
+          for (const evt of WAKE_EVENTS) window.addEventListener(evt, wake, true);
         } else if (!waiting && wakeRef.current === wake) {
-          window.removeEventListener("pointerdown", wake, true);
-          window.removeEventListener("keydown", wake, true);
+          for (const evt of WAKE_EVENTS) window.removeEventListener(evt, wake, true);
           wakeRef.current = null;
         }
       };
@@ -415,19 +442,20 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
       const Ctor = audioContextCtor();
       const ctx = kept ?? new Ctor({ latencyHint: "interactive" });
       ctxRef.current = ctx;
+      // Call resume() synchronously inside the tap gesture so iOS Safari unlocks audio immediately.
+      if (ctx.state === "suspended") void ctx.resume().catch(() => undefined);
+      const isStale = () => generation.current !== token || ctxRef.current !== ctx;
       let opened: MediaStream | null = null;
       try {
-        let stream: MediaStream;
-        try {
-          stream = await openStream(localWanted);
-        } catch {
-          if (generation.current !== token || ctxRef.current !== ctx) return;
-          stream = await openStream(null); // remembered device unplugged
+        let stream = await openStream(localWanted, isStale);
+        if (!stream || isStale()) {
+          stream?.getTracks().forEach((t) => t.stop());
+          return;
         }
         opened = stream;
         // Labels only show up after permission: now pick the interface if nothing was chosen yet.
         const list = await audioInputs();
-        if (generation.current !== token || ctxRef.current !== ctx) {
+        if (isStale()) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
@@ -437,11 +465,16 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
           const iface = list.find((d) => INTERFACE_LABEL.test(d.label));
           if (iface && iface.id !== openedId) {
             stream.getTracks().forEach((t) => t.stop());
-            stream = await openStream(iface.id);
+            const next = await openStream(iface.id, isStale);
+            if (!next || isStale()) {
+              next?.getTracks().forEach((t) => t.stop());
+              return;
+            }
+            stream = next;
             opened = stream;
           }
         }
-        if (generation.current !== token || ctxRef.current !== ctx) {
+        if (isStale()) {
           // stopped or restarted while waiting for the browser
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -475,7 +508,14 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
   );
 
   openRef.current = open;
-  const start = useCallback(() => open(deviceRef.current === REMOTE_MIC_DEVICE_ID ? savedDevice() : deviceRef.current), [open]);
+  const start = useCallback(async () => {
+    const ctx = ctxRef.current;
+    if (statusRef.current === "listening" && ctx && ctx.state !== "running" && ctx.state !== "closed") {
+      void ctx.resume().catch(() => undefined);
+      return;
+    }
+    await open(deviceRef.current === REMOTE_MIC_DEVICE_ID ? savedDevice() : deviceRef.current);
+  }, [open]);
 
   const autoStart = useCallback(() => {
     if (statusRef.current !== "idle" || remoteActiveRef.current) return;

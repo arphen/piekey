@@ -88,8 +88,13 @@ delivery notes there, newest first, and change this file only where a feature's 
 
 | Date | Area |
 | --- | --- |
+| 2026-12-24 | [Microphone on iPhone and iPad](CHANGELOG.md#microphone-on-iphone-and-ipad-2026-12-24) |
+| 2026-12-24 | [Playback that is not distorted](CHANGELOG.md#playback-that-is-not-distorted-2026-12-24) |
+| 2026-12-24 | [Review fixes: looper, strings, Sing](CHANGELOG.md#review-fixes-looper-strings-sing-2026-12-24) |
+| 2026-12-24 | [Looper: loops that come round on the beat, effects that no longer hold up the drums](CHANGELOG.md#looper-loops-that-come-round-on-the-beat-effects-that-no-longer-hold-up-the-drums-2026-12-24) |
 | 2026-12-24 | [Sing: fair scoring, loops with results, one-screen stage](CHANGELOG.md#sing-fair-scoring-loops-with-results-one-screen-stage-2026-12-24) |
 | 2026-12-24 | [The string is heard, and shown](CHANGELOG.md#the-string-is-heard-and-shown-2026-12-24) |
+| 2026-12-22 | [Sessions stay one session long, and learnt songs get played](CHANGELOG.md#sessions-stay-one-session-long-and-learnt-songs-get-played-2026-12-22) |
 | 2026-12-22 | [Looper: a control panel instead of labels](CHANGELOG.md#looper-a-control-panel-instead-of-labels-2026-12-22) |
 | 2026-12-22 | [Looper: rebuilt guitar effects, stereo loops](CHANGELOG.md#looper-rebuilt-guitar-effects-stereo-loops-2026-12-22) |
 | 2026-12-22 | [Looper: takes you can trust, one-row tracks](CHANGELOG.md#looper-takes-you-can-trust-one-row-tracks-2026-12-22) |

@@ -5,7 +5,7 @@ import * as Tone from "tone";
 // studio monitors and headphones each want their own level.
 //
 // Gain staging:
-// - The master bus sits between the gentle bus compressor and the brickwall limiter (-0.8 dBFS).
+// - The master bus sits between the gentle bus compressor and the limiter (-1.5 dBFS).
 // - At 100%, BASE_MAKEUP_DB (+6 dB) restores the headroom lost to per-voice attenuation and
 //   compression so Piekey sits at a comfortable level alongside other desktop apps.
 // - Below 100%, a perceptual curve (x^1.8) gives even loudness steps down to silence.

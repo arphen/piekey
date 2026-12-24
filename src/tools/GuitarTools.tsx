@@ -206,7 +206,7 @@ export function GuitarToolsRoom({ input, onClose, initialTool = "tuner", initial
     tuned.current = performance.now();
     emitPool({ kind: "tune", cents: pitch.cents, frequency: pitch.frequency });
   }, [listening, pitch, emitPool]);
-  const tunerText = !listening ? input.paused ? "Resume listening below." : "Enable listening below." : tuner.state === "quiet" ? "One string. Let it ring." : tuner.state === "uncertain" ? "One clear string at a time." : settled ? "In tune" : cents > 0 ? "A little lower" : "A little higher";
+  const tunerText = !listening ? input.paused ? "Resume listening below." : input.status === "error" && input.error ? input.error : "Enable listening below." : tuner.state === "quiet" ? "One string. Let it ring." : tuner.state === "uncertain" ? "One clear string at a time." : settled ? "In tune" : cents > 0 ? "A little lower" : "A little higher";
   const inputText = input.status === "starting" ? "Opening input…" : input.paused ? "Input paused" : listening ? "Guitar listening" : input.status === "error" ? "Reconnect guitar" : "Input off";
 
   return <main ref={room} tabIndex={-1} className={`ss guitar-tools instrument-room is-${tool} ${reading ? "is-reading" : ""} ${settled ? "is-in-tune" : ""}`} role="dialog" aria-modal="true" aria-label={tool === "tuner" ? "Tuner" : "Metronome"}>

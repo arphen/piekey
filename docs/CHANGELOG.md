@@ -6,6 +6,42 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Microphone on iPhone and iPad (2026-12-24)
+
+- **Opening the input (`src/listen/useInput.ts`)**: when the browser refuses the raw-audio settings, simpler ones are tried in turn, ending with a plain microphone; a refused permission stops at once. The audio is woken inside the tap that asks for it, and a tap or click anywhere wakes it again when the browser has paused it. The tuner shows the reason when the input fails.
+- **Verified:** `make check` with new tests in `input-lifecycle.test.tsx`. **Not verified:** a real iPhone or iPad.
+
+## Playback that is not distorted (2026-12-24)
+
+- **The output was cut off at full scale (`src/audio/context.ts`, new `ceiling.ts`).** `Tone.Limiter` keeps the browser's 30 dB knee, so it hardly limited: one loud take peaked at 1.13 times full scale, a riff doubled at 1.73 and tripled at 2.13, and the sound card clips the rest. The limiter now has no knee, its automatic make-up gain is taken back out, and a soft ceiling at 0.98 follows it. This is the shared output, so it applies to the whole app.
+- **The clean amp was not clean (`src/looper/fxBlocks.ts`).** Every guitar take passes through it unless the speaker is set to No amp. Two notes at a normal level came back with 11-30 % added tones that were not played; now 1-3 %. Loudness is the same.
+- **Verified:** `make check`; Chromium with a real electric guitar (Karoryfer Emilyguitar samples, not in the repository) recorded into the looper, one to three takes with and without drums and at 150 % volume: samples above full scale up to 22,978 per loop before, 0 after. Stacked takes were the same riff, the loudest case. **Not verified:** by ear, or with the player's own guitar and interface.
+
+## Review fixes: looper, strings, Sing (2026-12-24)
+
+From a code review; each finding was checked against the code first.
+
+- **Looper takes (`src/looper/engine.ts` capture worklet).** Chrome sometimes gives an audio block the number of the block before it. When that hit the first block of a chunk, 43 ms of the take were filed 3 ms early with a hole after them. The recorder now counts along.
+- **Looper sound**: reverb on the tracks went straight into the master, 6 dB louder than in exports and over the dry sound; it now shares the bus trim, and room has its pre-delay. Chorus and doubler work together, and chorus fades in from 0 instead of jumping at 1 %. Quick effect changes no longer restart a crossfade halfway. Stopping a count-in silences the clicks already booked.
+- **Looper workspace (`useLooper.ts`)**: New, Clear and opening another loop save first and stay put, with a message, when saving fails; asking again goes ahead. Undoing a removal is refused before anything changes if it cannot fit, and puts the track back in its song sections. A second pickup-switch flip while a take is finishing is ignored. Folding the effects panel no longer pins it to guitar or voice.
+- **Strings (`src/listen/stringDetect.ts`)**: a string whose stiffness could not be heard was filled in with a guess and counted as calibrated. It stays uncalibrated now, and a reading is only called calibrated when every string that could play the note was measured. Wound G strings are considered. A window cache that grew with every new length is gone. **Recalibrate** if a calibration was done in noise.
+- **Coach**: calibrating or opening the menu from Free play no longer restarts the paused exercise behind it. Calibration with the input off says so and offers to turn it on.
+- **Sing recordings (`src/sing/backingAudio.ts`)**: silent in the bar between two loop passes, a newly chosen file is heard at once, a slow-loading one no longer lands on the next song, and playback is 6 dB lower (it got the make-up gain meant for the band).
+- **Sing scoring and screen**: notes never sung counted as "too short to judge", so stopping after one note of a line gave it full marks. A stalled frame no longer scores the time it missed. The lead-in lamps count the count-in, Skip intro goes away when the intro is over, the song map is drawn only while playing, and a guitar part called "Melody" is no longer raised an octave. Saved tempo and key are kept within range.
+- **Left as they are**: `DRIVE_LATENCY_SAMPLES` is right at every sample rate (measured 192 samples at 44.1, 48, 88.2 and 96 kHz). The string detector's tuning constants were set on recordings and were not changed without them.
+- **Verified:** `make check`; the new tests fail on the previous version. Chromium: reverb at the master equals the export (room -3.4 dB, hall -1.5 dB), takes and repeats within 0.1 ms of where they were played, no drum hits lost during autotune, a recording under a looped section stopping for the bar and returning on the beat for five passes. **Not verified:** a real guitar, voice or interface, or Safari/Firefox.
+
+## Looper: loops that come round on the beat, effects that no longer hold up the drums (2026-12-24)
+
+- **Two recorders in one take (`src/looper/engine.ts` `attachInputStream`).** Opening the input was started twice at once, and both capture worklets wrote 46 ms slices into the same buffer. When their delays differed the take came out chopped. Seen on every start on the dev server, not in the production build. Only one can open now, and an overtaken or closed one stops.
+- **Autotune off the page (`src/looper/tuner.ts`, `tuneWorker.ts`).** It froze the page for about 1.7 s per 20 s sung, up to four times per take, while the drums are booked only a fraction of a second ahead. It runs in a worker; the track plays on until the result is ready, and export waits for it. Unchanged takes are not tuned again.
+- **The loop comes round on Beat 1 (`useLooper.ts` `followOpening`, engine `queueTakeStart`).** The end of a take arrives a round trip after it was played, so the first repeat used to miss its own downbeat. The first bars are now prepared, with effects, while recording and booked ahead; the finished take is faded in under them. Ending a take after the bar line still joins mid-bar, in time.
+- **Swapping a track's audio**: old and new now crossfade. Both used to play at full level for 12 ms and end in a click, several times after each take. A take with printed effects is also no longer heard dry in between.
+- **The loop point (`dsp.ts` `wrapLoopBuffer`)**: playing on into the next round no longer doubles the first note; a first note picked up to 45 ms early keeps its attack; the filters no longer leave a step there.
+- **Timing**: vocal takes with printed effects were 6-10 ms late (compressor and preamp delay). Drums run from the loop's real length instead of the rounded tempo shown, which let them creep away from freely timed loops. The uncalibrated round-trip estimate is a median instead of one reading.
+- **An overdub started right after a take** no longer frees the first take's audio before its final version is built.
+- **Verified:** `make check`; Chromium with a synthetic player on an exact 60 ms round trip, old and new side by side: first repeat 117 -> 0 ms late, every note of the take and of each repeat within 0.2 ms of where it was played, level during a swap 2.0x -> 1.0x, beats lost from a 16-beat take when overdubbing at once 14 -> 0, drum hits missing while a sung take was tuned 7 of 29 -> 0, printed vocals 6-10 -> 0.1 ms late. **Not verified:** a real guitar, voice or interface, by ear, or Safari/Firefox. Without a Sync Check the round trip is still a guess.
+
 ## Sing: fair scoring, loops with results, one-screen stage (2026-12-24)
 
 - **Judged where it was sung (`src/sing/useSing.ts`, `vocalPitch.ts` `pitchAgeMs`).** A pitch reading is about a tenth of a second old (input lag, analysis window, smoothing) but was judged against the note sounding now, so every note began with the last one's pitch. It is now judged and drawn at the beat it was sung on.
@@ -39,6 +75,14 @@ Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 - **Pace and cost**: flowing water draws at 30 fps (was 16 idle, 32 playing) and at 60 under a hand or a tab change (was 32). Quality starts at the middle tier and moves with GPU timer queries. Needs WebGL2 with renderable half floats; elsewhere the earlier water is drawn.
 - **Switch**: Settings → Session → **Flowing water**, next to Room (`src/components/abyssal/preference.ts`, `guitar-water-flow`, device-local, on by default). Off draws the earlier water unchanged (`ClassicWater.tsx`).
 - **Verified**: `make check` and the build; headless Chrome on a software renderer, filmed with a stepped clock against the previous water (Home at rest, Practice playing and pushing, pointer strokes, Home to Library). While playing, contrast behind the score measured lower than before. **Not verified**: frame times on a real GPU, battery use, Safari and phones.
+
+## Sessions stay one session long, and learnt songs get played (2026-12-22)
+
+- **Leftovers no longer pile up (`song/planner.ts` `planCurriculum`).** What a session did not reach was put in front of the next day's full plan, side work was then sized as a share of both, and the rest was left over again. Stopping early a few evenings running made the plan grow to over 100 exercises and several hours, with the songs behind a queue of side cards. Leftovers now take their own item's place (a song's three passages, a foundation family's variant, the side share) and still come first. A queue that is already overgrown shrinks at the next plan; no stored data is changed.
+- **The whole tune is offered once its parts are learnt.** It was only planned when no part of the song was due, which with a song's worth of cards in the box could take weeks. It now has its place beside one due part, and the run-through after it.
+- **Growing the plan leaves room for the other songs (`growthIndex`, `song/useSession.ts`).** A cleared phrase is still followed by the next one at once; further ones wait until the other songs have been played.
+- **How it was found and checked:** a simulated player (45 minutes a day, five days a week, six weeks, four songs) run through the real deck, planner, box and tempo rules, over eight random seeds: peak plan 422 → 81 estimated minutes, time on the songs 41 → 64%, passages learnt 86 → 148. The player model is an assumption, so read these as before/after comparisons, not predictions. Regression tests in `composition.test.ts`. The same overgrown saved state, opened in headless Chrome, read "116 · ~349m" on Ready before and "19 · ~51m" after. **Not verified:** a real guitar, or how a session of this shape feels.
+- **2026-12-24:** a song passage played since and not due any more is no longer owed, and a goal stays inside the song's three passages.
 
 ## Looper: a control panel instead of labels (2026-12-22)
 

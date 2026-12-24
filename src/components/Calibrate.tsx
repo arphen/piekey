@@ -137,7 +137,7 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
           const targetHz = 440 * 2 ** ((OPEN[at] - 69) / 12);
           const cents = Math.abs(1200 * Math.log2(picked.frequency / targetHz));
           if (cents < 140) {
-            const rung = stretch.newest((elapsed / 1000) * f.sampleRate); // this string alone, as the tracker will hear it
+            const rung = stretch.newestWhole((elapsed / 1000) * f.sampleRate); // this string alone, as the tracker will hear it
             const sig = extractHarmonicSignature(rung.length > f.buf.length ? rung : f.buf, f.sampleRate, picked.frequency);
             if (sig.beta !== null || sig.hiLoDb !== null) {
               timbre.push(sig);
@@ -273,7 +273,9 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
   };
 
   const say = !listening
-    ? "I can't hear you yet. Tap the circle."
+    ? input.status === "starting"
+      ? "Opening the input…"
+      : (input.error ?? "I can't hear you yet.")
     : stringCheck
       ? stringEst
         ? `${noteLabel(stringEst.midi)} · string ${STRING_NAMES[stringEst.string]} ${stringEst.fret === 0 ? "open" : `fret ${stringEst.fret}`} (${Math.round(stringEst.confidence * 100)}%)`
@@ -386,6 +388,11 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
           {listening && !stringCheck ? (
             <button type="button" className="ss-cal-skip" onClick={auditRunning ? stopAudit : runAudit}>
               {auditRunning ? "stop timing test" : "test timing pipeline"}
+            </button>
+          ) : null}
+          {!listening && input.status !== "starting" ? (
+            <button type="button" className="ss-cal-skip" onClick={() => void input.start()}>
+              turn input on
             </button>
           ) : null}
           <button type="button" className="ss-cal-skip" onClick={() => { stopAudit(); onDone(profile); }}>

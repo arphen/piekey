@@ -30,6 +30,8 @@ export interface VocalSectionMark {
 }
 
 const VOCAL_NAME_RE = /\b(vocal|vocals|voice|sing|singer|lyric|lyrics|vox|voz|canto|gesang|stimme|chant|melody)\b/i;
+/** Of those names, the ones that say voice: a guitar part is often called Melody too. */
+const VOICE_NAME_RE = /\b(vocal|vocals|voice|sing|singer|lyric|lyrics|vox|voz|canto|gesang|stimme|chant)\b/i;
 const BACKING_VOCAL_RE = /\b(backing|coro|harmony|choir|bgv|bv)\b/i;
 
 /**
@@ -82,8 +84,9 @@ export function vocalOctaveShift(xml: string, partId: string, parts: readonly Mu
     const doc = new DOMParser().parseFromString(xml, "application/xml");
     const part = [...doc.getElementsByTagName("part")].find((el) => el.getAttribute("id") === partId);
     if (!part) return 0;
-    const sung = part.getElementsByTagName("lyric").length > 0 || VOCAL_NAME_RE.test(parts.find((p) => p.id === partId)?.name ?? "");
-    const written = part.getElementsByTagName("transpose").length > 0 || part.getElementsByTagName("clef-octave-change").length > 0;
+    const sung = part.getElementsByTagName("lyric").length > 0 || VOICE_NAME_RE.test(parts.find((p) => p.id === partId)?.name ?? "");
+    // Some programs write these out even when they change nothing
+    const written = ["chromatic", "octave-change", "clef-octave-change"].some((tag) => [...part.getElementsByTagName(tag)].some((el) => Number(el.textContent) !== 0));
     return sung && !written ? 12 : 0;
   } catch {
     return 0;
