@@ -8,6 +8,7 @@ import { biquad, dcBlock } from "../audio/dsp";
 import { roomIrBuffer } from "../audio/room";
 import {
   effectiveTrimBounds,
+  mixTrim,
   needsStereoExport,
   STUDIO_TONES,
   type StudioRecordingMeta,
@@ -109,6 +110,7 @@ function renderMixPureJs(
   const right = stereo ? new Float32Array(totalSamples) : null;
 
   const active = meta.tracks.filter((t) => (soloId ? t.id === soloId : !t.muted));
+  const trim = mixTrim(active.length);
   for (const track of active) {
     const audio = trackAudio.get(track.id);
     if (!audio || audio.samples.length === 0) continue;
@@ -124,10 +126,12 @@ function renderMixPureJs(
     if (Math.abs(preset.highGainDb) > 0.05) biquad(shaped, "highshelf", preset.highFreqHz, 0.707, sr, preset.highGainDb);
 
     const trackStart = Math.round(Math.max(0, track.offsetS) * sr);
-    const gain = Math.max(0, track.volume);
-    const angle = ((Math.max(-1, Math.min(1, track.pan)) + 1) * Math.PI) / 4;
-    const gL = stereo ? gain * Math.cos(angle) : gain;
-    const gR = stereo ? gain * Math.sin(angle) : 0;
+    const gain = Math.max(0, track.volume) * trim;
+    // Playback's panning: both sides at full level in the middle
+    const pan = Math.max(-1, Math.min(1, track.pan));
+    const angle = ((pan <= 0 ? pan + 1 : pan) * Math.PI) / 2;
+    const gL = stereo ? gain * (Math.cos(angle) + (pan <= 0 ? 1 : 0)) : gain;
+    const gR = stereo ? gain * (Math.sin(angle) + (pan <= 0 ? 0 : 1)) : 0;
 
     for (let i = 0; i < totalSamples; i++) {
       const srcIdx = startSample + i - trackStart;
@@ -165,14 +169,14 @@ export async function renderProjectMix(
     const offline = new OfflineAudioContext(chCount, totalSamples, sr);
 
     const active = meta.tracks.filter((t) => (soloId ? t.id === soloId : !t.muted));
+    const trim = mixTrim(active.length);
     let conv: ConvolverNode | null = null;
     if (stereo && active.some((t) => STUDIO_TONES[t.tone].roomSend > 0.01)) {
+      // The same room as in playback (roomSend in audio/room.ts)
       conv = offline.createConvolver();
+      conv.normalize = false;
       conv.buffer = roomIrBuffer(offline);
-      const wet = offline.createGain();
-      wet.gain.value = 0.85;
-      conv.connect(wet);
-      wet.connect(offline.destination);
+      conv.connect(offline.destination);
     }
 
     for (const track of active) {
@@ -207,7 +211,7 @@ export async function renderProjectMix(
       high.gain.value = preset.highGainDb;
 
       const gain = offline.createGain();
-      gain.gain.value = Math.max(0, track.volume);
+      gain.gain.value = Math.max(0, track.volume) * trim;
 
       src.connect(hpf);
       hpf.connect(low);
@@ -217,6 +221,9 @@ export async function renderProjectMix(
 
       if (stereo && typeof offline.createStereoPanner === "function") {
         const panner = offline.createStereoPanner();
+        // As playback's panner, which always works in stereo: by itself this one takes 3 dB off a mono track
+        panner.channelCount = 2;
+        panner.channelCountMode = "explicit";
         panner.pan.value = Math.max(-1, Math.min(1, track.pan));
         gain.connect(panner);
         panner.connect(offline.destination);

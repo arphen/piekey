@@ -8,8 +8,10 @@ import { ensureAudio } from "../audio/context";
 import { inputLag, nativeContext } from "../audio/latency";
 import { roomSend } from "../audio/room";
 import { clickBuffer, OneShots } from "../audio/samples";
-import { createBus, type ManagedBus } from "../audio/volume";
+import { createBus, MAKEUP_TRIM, masterGainDb, readAudioVolume, subscribeAudioVolume, type ManagedBus } from "../audio/volume";
+import { loadLooperRoundTripMs } from "../looper/presets";
 import {
+  mixTrim,
   STUDIO_TONES,
   type InputChannelMode,
   type StudioTone,
@@ -17,7 +19,7 @@ import {
 } from "./model";
 
 const WORKLET_NAME = "piekey-studio-capture";
-const WORKLET_CODE = `
+export const WORKLET_CODE = `
 class PiekeyStudioCapture extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -25,13 +27,20 @@ class PiekeyStudioCapture extends AudioWorkletProcessor {
     this.avg0 = 0;
     this.avg1 = 0;
     this.pick = 0;
+    this.prev = 0;
+    this.mix = new Float32Array(128);
     this.buf = new Float32Array(1024);
     this.fill = 0;
+    this.startFrame = 0;
+    this.nextFrame = 0;
+    this.closed = false;
     this.port.onmessage = (e) => {
       if (e.data && typeof e.data.mode === "string") this.mode = e.data.mode;
+      if (e.data && e.data.close) this.closed = true;
     };
   }
   process(inputs) {
+    if (this.closed) return false;
     const input = inputs[0];
     if (!input || input.length === 0) return true;
     const ch0 = input[0];
@@ -43,36 +52,49 @@ class PiekeyStudioCapture extends AudioWorkletProcessor {
       for (let i = 0; i < ch0.length; i++) { s0 += ch0[i] * ch0[i]; s1 += ch1[i] * ch1[i]; }
       this.avg0 = this.avg0 * 0.92 + Math.sqrt(s0 / ch0.length) * 0.08;
       this.avg1 = this.avg1 * 0.92 + Math.sqrt(s1 / ch1.length) * 0.08;
-      if (this.avg1 > this.avg0 * 1.65) this.pick = 1;
-      else if (this.avg0 > this.avg1 * 1.65) this.pick = 0;
+      // Only a channel with a signal may take over: between notes, hiss alone would decide, and the next
+      // note's attack would be recorded from the wrong input
+      if (this.avg1 > 0.002 && this.avg1 > this.avg0 * 1.65) this.pick = 1;
+      else if (this.avg0 > 0.002 && this.avg0 > this.avg1 * 1.65) this.pick = 0;
     }
 
-    let offset = 0;
-    while (offset < ch0.length) {
-      const space = this.buf.length - this.fill;
-      const take = Math.min(space, ch0.length - offset);
-      if (this.mode === "sum" && ch1) {
-        for (let i = 0; i < take; i++) {
-          this.buf[this.fill + i] = (ch0[offset + i] + ch1[offset + i]) * 0.5;
-        }
-      } else if ((this.mode === "ch2" || (this.mode === "auto" && this.pick === 1)) && ch1) {
-        this.buf.set(ch1.subarray(offset, offset + take), this.fill);
-      } else {
-        this.buf.set(ch0.subarray(offset, offset + take), this.fill);
+    // Chrome sometimes gives a block the number of the one before it; blocks only ever follow on
+    const frame = Math.max(currentFrame, this.nextFrame);
+    this.nextFrame = frame + ch0.length;
+
+    const n = ch0.length;
+    const use = ch1 && (this.mode === "ch2" || (this.mode === "auto" && this.pick === 1)) ? 1 : 0;
+    let src = use === 1 ? ch1 : ch0;
+    if (ch1 && (this.mode === "sum" || use !== this.prev)) {
+      if (this.mix.length !== n) this.mix = new Float32Array(n);
+      const from = this.prev === 1 ? ch1 : ch0;
+      for (let i = 0; i < n; i++) {
+        const w = (i + 1) / n; // a short fade between channels, so the change is not a click
+        this.mix[i] = this.mode === "sum" ? (ch0[i] + ch1[i]) * 0.5 : from[i] * (1 - w) + src[i] * w;
       }
+      src = this.mix;
+    }
+    this.prev = use;
+
+    if (this.fill === 0) this.startFrame = frame;
+    let offset = 0;
+    while (offset < n) {
+      const take = Math.min(this.buf.length - this.fill, n - offset);
+      this.buf.set(src.subarray(offset, offset + take), this.fill);
       this.fill += take;
       offset += take;
       if (this.fill >= this.buf.length) {
         const out = this.buf;
-        this.port.postMessage({ data: out }, [out.buffer]);
+        this.port.postMessage({ startFrame: this.startFrame, data: out }, [out.buffer]);
         this.buf = new Float32Array(1024);
         this.fill = 0;
+        this.startFrame = frame + offset;
       }
     }
     return true;
   }
 }
-registerProcessor("${WORKLET_NAME}", PiekeyStudioCapture);
+try { registerProcessor("${WORKLET_NAME}", PiekeyStudioCapture); } catch (_) {}
 `;
 
 const registeredWorklets = new WeakSet<AudioContext>();
@@ -102,6 +124,18 @@ interface PlayingChannel {
   muted: boolean;
 }
 
+/** Playback is booked this far ahead: the audio thread works in bursts of up to ~25 ms. */
+const START_LEAD_S = 0.05;
+
+/**
+ * Direct monitoring skips the master chain, which would delay it by some 12 ms, so it follows the volume
+ * control here instead. Never above 1: nothing after it would stop it clipping.
+ */
+function monitorLevel(enabled: boolean): number {
+  const v = readAudioVolume();
+  return enabled ? Math.min(1, 0.78 * MAKEUP_TRIM * 10 ** (masterGainDb(v.master, v.muted) / 20)) : 0;
+}
+
 export interface LiveInputMeter {
   rms: number;
   peak: number;
@@ -112,16 +146,20 @@ export class StudioAudioEngine {
   private rawCtx: AudioContext | null = null;
   private nativeCtx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private roomGain: GainNode | null = null; // the tracks' room, turned down along with masterGain
   private clickBus: ManagedBus | null = null;
   private shots = new OneShots();
 
   // Capture graph
   private captureStream: MediaStream | null = null;
+  private captureGen = 0; // bumped by every attach and detach, so an overtaken attach can tell and give up
+  private attaching: { stream: MediaStream; done: Promise<boolean> } | null = null;
   private captureSource: MediaStreamAudioSourceNode | null = null;
   private captureNode: AudioNode | null = null;
   private captureSink: GainNode | null = null;
   private monitorGain: GainNode | null = null;
   private monitorEnabled = false;
+  private unfollowVolume: (() => void) | null = null;
   private channelMode: InputChannelMode = "auto";
   private spAvg0 = 0;
   private spAvg1 = 0;
@@ -132,6 +170,8 @@ export class StudioAudioEngine {
   private capturePaused = false;
   private capturedChunks: Float32Array[] = [];
   private capturedSamples = 0;
+  private captureStartFrame = 0; // when the take's first sample came in, on the context's clock
+  private captureAgainstS: number | null = null; // when the tracks being played along to started
   private livePeaks: WaveformPeak[] = [];
   private peakAccMin = 0;
   private peakAccMax = 0;
@@ -140,6 +180,7 @@ export class StudioAudioEngine {
 
   // Playback state
   private playing = false;
+  private playGen = 0; // bumped by every start and stop, so an overtaken start can tell and give up
   private playStartCtxTime = 0;
   private playStartProjectS = 0;
   private playEndProjectS = 0;
@@ -159,18 +200,25 @@ export class StudioAudioEngine {
     await Tone.start();
     const raw = Tone.getContext().rawContext as AudioContext;
     const native = nativeContext(raw);
-    if (raw.state === "suspended") await raw.resume();
+    // Not only "suspended": iOS leaves it "interrupted" after a call. While that lasts it refuses, no reason to give up
+    if (raw.state !== "running") await raw.resume().catch(() => undefined);
     this.rawCtx = raw;
     this.nativeCtx = native;
 
     if (!this.masterGain) {
       const g = raw.createGain();
-      g.gain.value = 0.94;
+      g.gain.value = MAKEUP_TRIM;
       Tone.connect(g, Tone.getDestination());
       this.masterGain = g;
+      const send = roomSend(raw);
+      if (send) {
+        this.roomGain = raw.createGain();
+        this.roomGain.gain.value = MAKEUP_TRIM;
+        this.roomGain.connect(send);
+      }
     }
     if (!this.clickBus) {
-      this.clickBus = createBus("band", -4);
+      this.clickBus = createBus("click", -4);
     }
     return raw.sampleRate;
   }
@@ -180,9 +228,13 @@ export class StudioAudioEngine {
   }
 
   estimatedRoundTripS(): number {
+    // Measured in the looper, which records through this same context
+    const measured = loadLooperRoundTripMs();
+    if (measured !== null) return measured / 1000;
     const native = this.nativeCtx;
     const outS = native ? (native.outputLatency || 0) + (native.baseLatency || 0) || 0.045 : 0.045;
-    return outS + inputLag() / 1000;
+    // This context's large input buffer holds the sound back longer than the listening one, see the looper
+    return outS + Math.max(inputLag(), 35) / 1000;
   }
 
   setChannelMode(mode: InputChannelMode): void {
@@ -194,8 +246,12 @@ export class StudioAudioEngine {
 
   setMonitor(enabled: boolean): void {
     this.monitorEnabled = enabled;
+    this.applyMonitorLevel();
+  }
+
+  private applyMonitorLevel(): void {
     if (this.monitorGain && this.nativeCtx) {
-      this.monitorGain.gain.setTargetAtTime(enabled ? 0.78 : 0, this.nativeCtx.currentTime, 0.015);
+      this.monitorGain.gain.setTargetAtTime(monitorLevel(this.monitorEnabled), this.nativeCtx.currentTime, 0.015);
     }
   }
 
@@ -211,16 +267,30 @@ export class StudioAudioEngine {
     return this.livePeaks;
   }
 
-  async attachInputStream(stream: MediaStream | null): Promise<boolean> {
+  attachInputStream(stream: MediaStream | null): Promise<boolean> {
     if (!stream) {
       this.detachInputStream();
-      return false;
+      return Promise.resolve(false);
     }
-    if (this.captureStream === stream && this.captureNode) return true;
+    if (this.captureStream === stream && this.captureNode) return Promise.resolve(true);
+    // Asked for by the room and again by Record: two captures at once would write alternating slices into
+    // the same take.
+    if (this.attaching?.stream === stream) return this.attaching.done;
+    const done = this.openCapture(stream);
+    const job = { stream, done };
+    this.attaching = job;
+    void done.catch(() => undefined).then(() => {
+      if (this.attaching === job) this.attaching = null;
+    });
+    return done;
+  }
+
+  private async openCapture(stream: MediaStream): Promise<boolean> {
     this.detachInputStream();
+    const gen = this.captureGen;
     await this.init();
     const native = this.nativeCtx;
-    if (!native) return false;
+    if (!native || gen !== this.captureGen) return false;
 
     this.captureStream = stream;
     const src = native.createMediaStreamSource(stream);
@@ -231,10 +301,11 @@ export class StudioAudioEngine {
     this.captureSink = sink;
 
     const mon = native.createGain();
-    mon.gain.value = this.monitorEnabled ? 0.78 : 0;
+    mon.gain.value = monitorLevel(this.monitorEnabled);
     src.connect(mon);
     mon.connect(native.destination);
     this.monitorGain = mon;
+    this.unfollowVolume = subscribeAudioVolume(() => this.applyMonitorLevel());
 
     let attachedWorklet = false;
     if (native.audioWorklet && typeof AudioWorkletNode !== "undefined") {
@@ -249,14 +320,15 @@ export class StudioAudioEngine {
             URL.revokeObjectURL(url);
           }
         }
+        if (gen !== this.captureGen) return false; // detached or replaced meanwhile
         const node = new AudioWorkletNode(native, WORKLET_NAME, {
           numberOfInputs: 1,
           numberOfOutputs: 1,
           channelCount: 2,
         });
         node.port.postMessage({ mode: this.channelMode });
-        node.port.onmessage = (event: MessageEvent<{ data: Float32Array }>) => {
-          if (event.data?.data) this.ingestChunk(event.data.data);
+        node.port.onmessage = (event: MessageEvent<{ startFrame: number; data: Float32Array }>) => {
+          if (event.data?.data) this.ingestChunk(event.data.startFrame, event.data.data);
         };
         src.connect(node);
         node.connect(sink);
@@ -267,6 +339,7 @@ export class StudioAudioEngine {
       }
     }
 
+    if (gen !== this.captureGen) return false;
     if (!attachedWorklet) {
       const sp = native.createScriptProcessor(2048, 2, 1);
       sp.onaudioprocess = (event: AudioProcessingEvent) => {
@@ -283,13 +356,13 @@ export class StudioAudioEngine {
           for (let i = 0; i < ch0.length; i++) { s0 += ch0[i] * ch0[i]; s1 += ch1[i] * ch1[i]; }
           this.spAvg0 = this.spAvg0 * 0.85 + Math.sqrt(s0 / ch0.length) * 0.15;
           this.spAvg1 = this.spAvg1 * 0.85 + Math.sqrt(s1 / ch1.length) * 0.15;
-          if (this.spAvg1 > this.spAvg0 * 1.65) this.spPick = 1;
-          else if (this.spAvg0 > this.spAvg1 * 1.65) this.spPick = 0;
+          if (this.spAvg1 > 0.002 && this.spAvg1 > this.spAvg0 * 1.65) this.spPick = 1;
+          else if (this.spAvg0 > 0.002 && this.spAvg0 > this.spAvg1 * 1.65) this.spPick = 0;
           out.set(this.spPick === 1 ? ch1 : ch0);
         } else {
           out.set(ch0);
         }
-        this.ingestChunk(out);
+        this.ingestChunk(Math.round(native.currentTime * native.sampleRate) - out.length, out);
       };
       src.connect(sp);
       sp.connect(sink);
@@ -300,6 +373,15 @@ export class StudioAudioEngine {
   }
 
   detachInputStream(): void {
+    this.captureGen++;
+    this.attaching = null;
+    this.unfollowVolume?.();
+    this.unfollowVolume = null;
+    if (this.captureNode && "port" in this.captureNode) {
+      const { port } = this.captureNode as AudioWorkletNode;
+      port.onmessage = null;
+      port.postMessage({ close: true }); // it would keep running unheard otherwise
+    }
     try { this.captureSource?.disconnect(); } catch { /* ignore */ }
     try { this.captureNode?.disconnect(); } catch { /* ignore */ }
     try { this.captureSink?.disconnect(); } catch { /* ignore */ }
@@ -315,7 +397,7 @@ export class StudioAudioEngine {
     this.meter = { rms: 0, peak: 0, clipped: false };
   }
 
-  private ingestChunk(chunk: Float32Array): void {
+  private ingestChunk(startFrame: number, chunk: Float32Array): void {
     let sumSq = 0;
     let peak = 0;
     for (let i = 0; i < chunk.length; i++) {
@@ -332,6 +414,7 @@ export class StudioAudioEngine {
     };
 
     if (!this.capturing || this.capturePaused) return;
+    if (this.capturedSamples === 0) this.captureStartFrame = startFrame;
     this.capturedChunks.push(chunk);
     this.capturedSamples += chunk.length;
 
@@ -357,6 +440,7 @@ export class StudioAudioEngine {
   beginCapture(): void {
     this.capturedChunks = [];
     this.capturedSamples = 0;
+    this.captureAgainstS = null;
     this.livePeaks = [];
     this.peakAccMin = 0;
     this.peakAccMax = 0;
@@ -369,7 +453,15 @@ export class StudioAudioEngine {
     this.capturePaused = paused;
   }
 
-  finishCapture(trimLeadingSamples = 0): { sampleRate: number; samples: Float32Array } {
+  get isCapturing(): boolean {
+    return this.capturing;
+  }
+
+  /**
+   * The finished take. An overdub is cut to start where the tracks it was played along to started: those
+   * come in a little after recording does, and what was played to them arrives a round trip later.
+   */
+  finishCapture(overdub = false): { sampleRate: number; samples: Float32Array } {
     this.capturing = false;
     this.capturePaused = false;
     const total = this.capturedSamples;
@@ -383,7 +475,10 @@ export class StudioAudioEngine {
     this.capturedSamples = 0;
     this.livePeaks = [];
 
-    const cut = Math.max(0, Math.min(Math.max(0, joined.length - 1), Math.round(trimLeadingSamples)));
+    const sr = this.sampleRate;
+    const ahead = this.captureAgainstS === null ? 0 : this.captureAgainstS * sr - this.captureStartFrame;
+    const lead = overdub ? ahead + this.estimatedRoundTripS() * sr : 0;
+    const cut = Math.max(0, Math.min(Math.max(0, joined.length - 1), Math.round(lead)));
     const trimmed = cut > 0 ? joined.subarray(cut) : joined;
     return { sampleRate: this.sampleRate, samples: new Float32Array(trimmed) };
   }
@@ -468,7 +563,9 @@ export class StudioAudioEngine {
     onEnded: () => void,
   ): Promise<void> {
     this.stopPlayback();
+    const gen = this.playGen;
     await this.init();
+    if (gen !== this.playGen) return; // stopped or started again meanwhile
     const raw = this.rawCtx;
     const master = this.masterGain;
     if (!raw || !master || endS <= fromS) {
@@ -478,13 +575,12 @@ export class StudioAudioEngine {
 
     this.soloId = soloId;
     this.onPlaybackEnded = onEnded;
-    const startAt = raw.currentTime + 0.025;
-    this.playStartCtxTime = startAt;
     this.playStartProjectS = fromS;
     this.playEndProjectS = endS;
-    this.playing = true;
 
-    const send = roomSend(raw);
+    // In between samples the browser interpolates every one of them and dulls the sound
+    const onSample = (timeS: number) => Math.round(timeS * raw.sampleRate) / raw.sampleRate;
+    const starts: ((at: number) => void)[] = [];
     for (const t of tracks) {
       if (t.samples.length === 0) continue;
       const buf = raw.createBuffer(1, t.samples.length, t.sampleRate);
@@ -534,23 +630,23 @@ export class StudioAudioEngine {
       }
 
       let roomTap: GainNode | null = null;
-      if (send) {
+      if (this.roomGain) {
         roomTap = raw.createGain();
         roomTap.gain.value = preset.roomSend;
         gain.connect(roomTap);
-        roomTap.connect(send);
+        roomTap.connect(this.roomGain);
       }
 
       const relStart = t.offsetS - fromS;
       const maxSpan = endS - fromS;
       if (relStart >= 0) {
         const dur = Math.max(0, Math.min(buf.duration, maxSpan - relStart));
-        if (dur > 0.005) src.start(startAt + relStart, 0, dur);
+        if (dur > 0.005) starts.push((at) => src.start(onSample(at + relStart), 0, dur));
       } else {
         const offsetInTrack = -relStart;
         const remaining = buf.duration - offsetInTrack;
         const dur = Math.max(0, Math.min(remaining, maxSpan));
-        if (dur > 0.005) src.start(startAt, offsetInTrack, dur);
+        if (dur > 0.005) starts.push((at) => src.start(at, Math.round(offsetInTrack * t.sampleRate) / t.sampleRate, dur));
       }
 
       this.playChannels.set(t.id, {
@@ -568,13 +664,37 @@ export class StudioAudioEngine {
       });
     }
 
-    const totalMs = Math.max(20, (endS - fromS) * 1000 + 40);
+    this.applyMixTrim(true);
+
+    // Only now that every track is built, which takes a while for long ones: they have to start together
+    const startAt = onSample(raw.currentTime + START_LEAD_S);
+    this.playStartCtxTime = startAt;
+    this.playing = true;
+    for (const start of starts) start(startAt);
+    if (this.capturing) this.captureAgainstS = startAt;
+
+    const totalMs = Math.max(20, (endS - fromS + START_LEAD_S) * 1000 + 40);
     this.playEndTimer = window.setTimeout(() => {
       this.playEndTimer = null;
       const cb = this.onPlaybackEnded;
       this.stopPlayback();
       cb?.();
     }, totalMs);
+  }
+
+  /** One track sounds at the level it was recorded; each further one turns the mix down a little, as in the looper. */
+  private applyMixTrim(now = false): void {
+    const raw = this.rawCtx;
+    if (!raw) return;
+    let audible = 0;
+    for (const ch of this.playChannels.values()) if (this.soloId ? ch.id === this.soloId : !ch.muted) audible++;
+    const level = MAKEUP_TRIM * mixTrim(audible);
+    for (const node of [this.masterGain, this.roomGain]) {
+      if (now) {
+        node?.gain.cancelScheduledValues(raw.currentTime);
+        node?.gain.setValueAtTime(level, raw.currentTime);
+      } else node?.gain.setTargetAtTime(level, raw.currentTime, 0.02);
+    }
   }
 
   updateLiveTrack(
@@ -589,6 +709,7 @@ export class StudioAudioEngine {
     if (patch.muted !== undefined) ch.muted = patch.muted;
     const audible = this.soloId ? ch.id === this.soloId : !ch.muted;
     ch.gain.gain.setTargetAtTime(audible ? Math.max(0, ch.volume) : 0, now, 0.015);
+    if (patch.muted !== undefined) this.applyMixTrim();
     if (patch.pan !== undefined && ch.panner) {
       ch.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, patch.pan)), now, 0.015);
     }
@@ -613,6 +734,7 @@ export class StudioAudioEngine {
       const audible = soloId ? ch.id === soloId : !ch.muted;
       ch.gain.gain.setTargetAtTime(audible ? Math.max(0, ch.volume) : 0, now, 0.015);
     }
+    this.applyMixTrim();
   }
 
   getPlayheadS(): number {
@@ -622,6 +744,7 @@ export class StudioAudioEngine {
   }
 
   stopPlayback(): void {
+    this.playGen++;
     this.playing = false;
     this.onPlaybackEnded = null;
     if (this.playEndTimer !== null) {
@@ -661,8 +784,10 @@ export class StudioAudioEngine {
     this.stopClick();
     this.detachInputStream();
     try { this.masterGain?.disconnect(); } catch { /* ignore */ }
+    try { this.roomGain?.disconnect(); } catch { /* ignore */ }
     try { this.clickBus?.dispose(); } catch { /* ignore */ }
     this.masterGain = null;
+    this.roomGain = null;
     this.clickBus = null;
   }
 }

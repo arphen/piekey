@@ -274,6 +274,7 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
       const { startS, endS } = effectiveTrimBounds(current);
       overdubStartSRef.current = startS;
       const audioMap = await ensureAudioLoaded(current);
+      if (!engine.isCapturing) return; // stopped while loading
       const playable: StudioTrackPlayback[] = [];
       for (const t of current.tracks) {
         const a = audioMap.get(t.id);
@@ -355,10 +356,7 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
     engine.stopClick();
 
     const mode = recordModeRef.current;
-    const compensateSamples = mode === "overdub"
-      ? Math.round(engine.estimatedRoundTripS() * engine.sampleRate)
-      : 0;
-    const { sampleRate, samples } = engine.finishCapture(compensateSamples);
+    const { sampleRate, samples } = engine.finishCapture(mode === "overdub");
     setPhase("idle");
 
     if (samples.length < Math.round(sampleRate * 0.15)) {
