@@ -6,12 +6,76 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Sing: fair scoring, loops with results, one-screen stage (2026-12-24)
+
+- **Judged where it was sung (`src/sing/useSing.ts`, `vocalPitch.ts` `pitchAgeMs`).** A pitch reading is about a tenth of a second old (input lag, analysis window, smoothing) but was judged against the note sounding now, so every note began with the last one's pitch. It is now judged and drawn at the beat it was sung on.
+- **Scoring (`src/sing/scoring.ts`)**: slides into a note, consonants up to 150 ms and vibrato around the note are no longer misses; the grace is in seconds, not beats. The 10,000 points cover the stretch being sung, so a clean take can reach them. Bars are painted where the pitch was right. Only a take from the first line counts as a best; before, singing just the last line could set the best accuracy. A run without a voice is not scored.
+- **Octaves**: a voice from a notation program was shown and played an octave too low (the importer reads everything as guitar notation); `vocalOctaveShift` raises it. Any octave now counts by default. Older saved settings are switched to it once, because they stored the old default whether or not it was chosen.
+- **Loops**: a line or section leaves a bar to breathe between passes and shows how each pass went; the result used to be thrown away when the loop came round. Loops, Skip intro and bar numbers no longer assume 4/4.
+- **Recordings never played** (connecting to the output threw). They now follow the band's schedule through `PlaybackMix.track`, so they start on the beat, come round with a loop, follow the tempo (which also moves their pitch) and can be nudged while playing.
+- **Kept per song** on this device: key, tempo, part and recording offset. Changing key no longer resets tempo, loop and place, and the song goes on from the same bar. Stop after the last line gives the result without sitting through the outro.
+- **Screen (`SingRoom`, `LyricLine`, `SongMap`, `SingSetup`, `SingResults`, `sing.css`)**: fits the window without scrolling. Lyrics fill syllable by syllable with lamps before an entry; the song map shows sections, melody and results; microphone and judging moved behind Setup; the separate tuning gauge is gone, since the highway shows the same. Buttons had lost their borders and padding to a room-wide reset.
+- **MusicXML words** split over notes are joined ("ri-ver" was "ri ver"), here and in the bar lyrics; lines also break at breaths.
+- **Verified:** `make check`; Chromium with a synthetic voice through the microphone path: the same sung take scored 7,816 before and 9,898 after, 60 cents flat 3,297 and 5,518, 250 cents flat 329 and 14. Also a loop with two passes, a key change while playing, 3/4, a recording's start, nudge and loop times, and widths 390 to 1440. **Not verified:** a real voice, microphone, 2i2 or speakers; with the guide on and no headphones, the microphone hears the guide too.
+
+## Calibrate from Settings (2026-12-24)
+
+- **Settings, under Guitar input, has a Calibrate guitar button (`src/components/coach/Drawer.tsx`).** Before, calibration could only be started by hand from the guitar menu during an exercise. It opens the existing calibration; a running session waits and resumes afterwards. Free play no longer listens while calibration is open.
+- **Verified:** `make check`; Chromium with the virtual guitar, opened from Home, during an exercise (six strings taken, string check, back to the exercise) and in Free play. **Not verified:** a real guitar.
+
+## The string is heard, and shown (2026-12-24)
+
+- **Why it was wrong.** On real recordings the first eight or nine partials of a fretted low E are covered by near-exact harmonics. The detector followed partials upwards one at a time and stopped at the 14th, so it locked onto those and read the low E as an A. Calibrating did not help.
+- **Detector (`src/listen/stringDetect.ts`)**: every spectral peak up to the 26th partial is collected, and each possible stiffness is scored by how many peaks it explains; exact harmonics from the 7th up count half. Each string is judged only near the stiffness it predicts. `createStretch` joins the input's overlapping 85 ms frames into up to 8192 samples of the note, and listening stops after 230 ms, where accuracy peaked. Uncalibrated, two stock string sets are considered side by side, measured on a solid-body with a plain G and an archtop with a wound one; the averaged set before took every plain G for a D. A look costs about 1.6 ms (0.9 before), at most every 35 ms while a note is new.
+- **Fretboard (`src/song/liveFretboard.ts`, `src/components/coach/shared.ts`)**: a clearly heard string (`clearlyHeard`) now decides the spot; the hand position only ranks what is unclear. Before, it overruled the detector whenever the hand had last been at the other string's spot. Without calibration, D to high e decide only when the runner-up is far behind (margin 0.75).
+- **Calibration (`src/components/Calibrate.tsx`, `fitStringModel`)** listens the same way. Saved calibrations keep working for E and A; calibrating again also improves the D string.
+- **Measured** on 219 single notes with two or more possible strings, from the IDMT-SMT-Guitar recordings (one solid-body, three pickup settings, frets 0-12, 44.1 kHz), through the real attack, pitch and tracker code at three frame offsets, calibrated on a different pickup setting: all strings 84 -> 100 %, low E from fret 5 65 -> 100 %. Uncalibrated 78 -> 100 %, G 0 -> 100 %. Uncalibrated E and A notes on the live fretboard with the hand last at the other string's spot: 3 of 63 -> 62 of 63; D to high e 3 of 156 -> 89 of 156 uncalibrated, 11 -> 147 calibrated (same new detector, old and new placing rule). Shifting the stock stiffness of each string at random by about 20 %, as a stand-in for other guitars, the uncalibrated best guess fell to about 50 % on G and 80 % on D and stayed at 98 % or more elsewhere; 0.3 % of the sure readings were wrong. With added noise (30 dB), a dull microphone or another string ringing, low E stayed at 92-100 % calibrated. An archtop's unlabelled samples read consistently as E and A strings. The settings were chosen on the same solid-body recordings, so expect somewhat less on another guitar. No audio is included in the repository.
+- **Verified:** `make check`, new tests in `string-detect.test.ts` that fail on the old code. **Not verified:** a live guitar, microphone or room; a flat-top acoustic; chords; notes shorter than about 100 ms. On a wound-G guitar, G and B are nearly equally stiff at the same pitch, so those two often stay undecided and the hand position places them.
+
 ## The lagoon flows (2026-12-23)
 
 - **Real current behind the shell (`src/components/AbyssalWater.tsx`, new `src/components/abyssal/`)**: the seven pond photographs were wobbled in place by fixed noise; they are now carried by a small fluid simulation, steered by the algae's own contours, and drawn out into threads. The pond regrows endlessly from new places in the photographs. The pointer drags the water and leaves it glowing, clicks turn it, notes stir it softly, and tab changes and scrolling pull the lagoon along. Colour treatment, stages, wounds, healing and moments are unchanged.
 - **Reading centre**: the light has a soft ceiling where scores and dials sit, scaled by each scene's `calmCenter`, because the current now brings bright algae through the middle.
 - **Pace and cost**: flowing water draws at 30 fps (was 16 idle, 32 playing) and at 60 under a hand or a tab change (was 32). Quality starts at the middle tier and moves with GPU timer queries. Needs WebGL2 with renderable half floats; otherwise the CSS photograph stands in (the WebGL1 path is gone).
 - **Verified**: `make check` and the build; headless Chrome on a software renderer, filmed with a stepped clock against the previous water (Home at rest, Practice playing and pushing, pointer strokes, Home to Library). While playing, contrast behind the score measured lower than before. **Not verified**: frame times on a real GPU, battery use, Safari and phones.
+
+## Looper: a control panel instead of labels (2026-12-22)
+
+- **Shared parts (`src/looper/panel.tsx`)**: `Knob` (drag up or right, arrow keys, double-click resets; the name turns into the value while in use, and a real range input underneath keeps keyboard and screen-reader use), `Lcd` (a native select styled as a display), `Pips` and one set of icons.
+- **Page (`src/looper/LooperRoom.tsx`)**: sliders are knobs, rows of word buttons are one display each, small transport and mode buttons are icons with lights. `Drums` and `Record` are two large labelled keys side by side. The full wording and shortcuts moved to tooltips and `aria-label`s. The bar setting `Dyn` is now `∞`. The dial shows one word for the state, and the main key shows what the next press does.
+- **Drums first (`src/looper/engine.ts`, `src/looper/useLooper.ts`)**: with drums already rolling, `Record` keeps them playing, counts one full bar over them and starts the take on the next 1. Before, they cut to clicks and the take could start 1.25 beats after the press. Calling off the count leaves the drums on; Stop silences them.
+- **Effects (`src/looper/EffectsPanel.tsx`)**: one key with a one-word name per preset; `Shift+1`-`8` picks one without the mouse. A preset you have adjusted stays outlined. The guitar and mic keys in the left rail choose the pedals; pressing the lit one folds them away (the separate FX button is gone).
+- **Tracks (`src/looper/TrackLane.tsx`)**: opening a track's sound shows all of it at once.
+- Dead rules removed from `src/looper/looper.css`. Effect sounds, existing shortcuts and saved loops are unchanged.
+- **Verified:** `make check`; Chromium at 1280, 1100, 820 and 390 px with a synthetic guitar as microphone (record, overdub, new part, both pedal boards, setup, library; knob drag, arrow key, double-click). Drum hits and count clicks logged while pressing Record at four points in the bar: no gap in the drums, a counted bar each time (its first click is skipped if the press lands just after the 1). **Not verified:** a touch screen, Safari or Firefox.
+
+## Looper: rebuilt guitar effects, stereo loops (2026-12-22)
+
+- **One set of effects (`src/looper/fxBlocks.ts`, `src/looper/layerFx.ts`)**: the live board, loop tracks and both WAV exports build from the same stages; before, four copies differed (the chained-song export had no chorus, ping-pong or radio filter). Native Web Audio only: levels are followed inside the graph, so the wah and compressor are sample-accurate and render offline as heard.
+- **Stereo loops**: Print FX used to render to mono, so chorus, ping-pong and reverb lost their width on playback. Tone (compressor, wah, amp, EQ, tremolo, phaser) is still baked in; chorus, echo and reverb become the track's own effects (`printedTrackFx`) and stay editable. A printed phaser is mono. The 4 ms drive delay is taken back out of printed takes.
+- **Stages, measured on a synthetic DI guitar in Chromium, before and after**:
+  - Compressor: no lookahead (was 6 ms), +1.4 dB louder at 42% (was +7.6), and rests get quieter instead of up to 20 dB noisier. At full amount it still lifts hiss by 14 dB.
+  - Amp: input stage, coupling filters and output stage, minimum-phase 1x12 and 4x12 speakers. The amp now runs without drive too: `Amp: 1x12 | 4x12 | No amp`, using the stored `drive.cab`. Each voice is level-matched across its gain range (`levelDb`, measured).
+  - Chorus: 5-20 cents of bend at any speed (was 74 at the default, up to 300).
+  - Echo: every repeat is quieter than the last (above ~60% feedback they used to grow).
+  - Phaser sweeps evenly in pitch with left and right a quarter turn apart; wah is driven by the pick, not by screen refresh; switching a pedal crossfades.
+  - Reverbs: plate and hall fade per frequency band; the spring is a dispersive two-spring tank (`src/looper/irSynth.ts`). One wet law, `reverbWetGain`, everywhere.
+  - Presets retuned: 3-8 dB above a dry guitar (were 5-24) and clear of the safety limiter.
+- **Compatibility**: printed loops keep their baked sound. Tracks that use their own effects will sound different.
+- **Verified:** `make check`; offline measurements above; Chromium run with a synthetic guitar as microphone (all presets, every pedal toggled live, record, track effects, WAV export). **Not verified:** by ear, on a real guitar or interface, or in Safari/Firefox. Vocal board effects are unchanged and still print in mono.
+
+## Looper: takes you can trust, one-row tracks (2026-12-22)
+
+- **No lost takes (`src/looper/useLooper.ts`, `src/looper/parts.ts`)**:
+  - `Lock` / Space during an overdub keeps it whatever the bar setting. With a fixed length it used to cancel the take. A second tap while a take is finishing is ignored; Stop (`S`) still cancels.
+  - A removed track or part can be brought back with `Restore` (`R`), in its place, with its mix. The last 8 removals are kept in memory until the loop is cleared or another one is loaded; a new first take drops those it makes unusable. `restoredPartBars` picks the length at which every track repeats whole.
+  - `Clear` finishes a pending auto-save first, and auto-resume survives StrictMode's double mount on the dev server.
+- **Page (`src/looper/LooperRoom.tsx`, `src/looper/looper.css`)**:
+  - Each track is one row (name, wave, level, mute, solo, sound); tone, pan, timing and FX open from its sound button.
+  - Shortcuts keep working after a slider is dragged. A fixed-length first take now labels its Space action `Cancel`. The current part is renamed in the transport card; repeats, chain drums and delete appear on parts once there are two.
+  - The right column no longer changes width with the transport state, tracks and FX fit a phone screen, and the turret icons draw at full size.
+- **Header (`src/shell.css`)**: the compact topbar starts at 1540 px, because eleven labelled tabs overlapped the brand and settings below that.
+- **Verified:** `make check`, plus a Chromium run with a synthetic microphone: record, two locked overdubs, delete, undo, restore, reload, clear, at 390, 820, 1100, 1280 and 1440 px. **Runtime-unverified:** a real guitar, interface or pickup switch, and Safari/Firefox.
 
 ## Compact single-screen Guitar-first Looper hardware deck (2026-12-21)
 

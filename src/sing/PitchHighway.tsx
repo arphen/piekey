@@ -1,7 +1,7 @@
 import { useEffect, useRef, type MutableRefObject } from "react";
 import type { Timeline } from "../tunes/order";
 import type { VocalChordMark, VocalPhrase, VocalSectionMark } from "./phrases";
-import type { NoteProgress, PhraseScore } from "./scoring";
+import { classifyCents, type NoteProgress, type PhraseScore, type SingTolerance } from "./scoring";
 import { formatMidiNote, type TracePoint, type VocalSample } from "./vocalPitch";
 
 export interface VerdictBanner {
@@ -18,10 +18,11 @@ export interface PitchHighwayData {
   chords: readonly VocalChordMark[];
   sections: readonly VocalSectionMark[];
   playing: boolean;
-  beatAt(continuous?: boolean): number | null;
-  idleBeat: number;
+  beatNow(): number;
+  counting: number; // count-in beats left
   loopRange: { from: number; to: number } | null;
   octaveFree: boolean;
+  tolerance: SingTolerance;
   /** Mutable high-frequency refs written on every 25ms audio frame (zero React re-renders). */
   liveSampleRef: MutableRefObject<VocalSample | null>;
   traceRef: MutableRefObject<TracePoint[]>;
@@ -42,13 +43,16 @@ interface Sparkle {
   hue: string;
 }
 
-const PAST_BEATS = 3.2;
-const FUTURE_BEATS = 9.8;
-const TOTAL_BEATS = PAST_BEATS + FUTURE_BEATS;
-const NOW_FRAC = PAST_BEATS / TOTAL_BEATS; // ~0.246 from left edge
+const NOW_FRAC = 0.25; // the now-line, from the left edge
 const TOP_RULER_PX = 42;
-const BOTTOM_PAD_PX = 34;
-const LEFT_RAIL_PX = 52;
+const BOTTOM_PAD_PX = 26;
+const LEFT_RAIL_PX = 44;
+const MIN_SPAN = 13; // semitones shown at least
+const MAX_SPAN = 26;
+/** Beats across the plot: as many as leave room for a syllable under a quarter note. */
+const beatsAcross = (plotWidth: number) => Math.max(5, Math.min(13, plotWidth / 88));
+/** Move a sung pitch to the octave nearest `near`, so voice and notes share the screen. */
+const foldTo = (midi: number, near: number) => midi + Math.round((near - midi) / 12) * 12;
 
 const COLOR_PERFECT = "#f3c969";
 const COLOR_GREAT = "#56d69a";
@@ -120,7 +124,7 @@ export function PitchHighway({
       }
       camRef.current = {
         mid: (lo + hi) / 2,
-        span: Math.max(14, Math.min(24, hi - lo + 6)),
+        span: Math.max(MIN_SPAN, Math.min(MAX_SPAN, hi - lo + 5)),
         initialized: true,
       };
     }
@@ -158,13 +162,15 @@ export function PitchHighway({
       lastFrameRef.current = ts;
 
       const d = dataRef.current;
-      const liveBeat = d.playing ? d.beatAt(true) : null;
-      const beat = liveBeat !== null ? liveBeat : d.idleBeat;
+      const beat = d.beatNow();
 
       const plotLeft = LEFT_RAIL_PX;
       const plotWidth = Math.max(120, width - plotLeft);
       const nowX = plotLeft + plotWidth * NOW_FRAC;
-      const pxPerBeat = plotWidth / TOTAL_BEATS;
+      const across = beatsAcross(plotWidth);
+      const pastBeats = across * NOW_FRAC;
+      const futureBeats = across - pastBeats;
+      const pxPerBeat = plotWidth / across;
       const beatToX = (b: number) => nowX + (b - beat) * pxPerBeat;
 
       const plotTop = TOP_RULER_PX;
@@ -177,8 +183,8 @@ export function PitchHighway({
       let visMax = -Infinity;
       for (let i = 0; i < targets.length; i++) {
         const t = targets[i];
-        if (t.t + t.dur < beat - PAST_BEATS - 1) continue;
-        if (t.t > beat + FUTURE_BEATS + 4) break;
+        if (t.t + t.dur < beat - pastBeats - 1) continue;
+        if (t.t > beat + futureBeats + 4) break;
         if (t.midi < visMin) visMin = t.midi;
         if (t.midi > visMax) visMax = t.midi;
       }
@@ -197,7 +203,7 @@ export function PitchHighway({
       }
       if (Number.isFinite(visMin) && Number.isFinite(visMax)) {
         const desiredMid = (visMin + visMax) / 2;
-        const desiredSpan = Math.max(14, Math.min(24, visMax - visMin + 6));
+        const desiredSpan = Math.max(MIN_SPAN, Math.min(MAX_SPAN, visMax - visMin + 5));
         if (!camRef.current.initialized) {
           camRef.current = { mid: desiredMid, span: desiredSpan, initialized: true };
         } else {
@@ -217,14 +223,6 @@ export function PitchHighway({
       ctx.save();
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, width, height);
-
-      // Soft translucent highway backdrop
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
-      bgGrad.addColorStop(0, "rgba(6, 15, 22, 0.72)");
-      bgGrad.addColorStop(0.5, "rgba(8, 21, 30, 0.62)");
-      bgGrad.addColorStop(1, "rgba(6, 15, 22, 0.78)");
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, width, height);
 
       // Top ruler backdrop
       ctx.fillStyle = "rgba(4, 11, 17, 0.56)";
@@ -358,7 +356,9 @@ export function PitchHighway({
       // Target Pitch Bars (SingStar capsules)
       const noteStates = d.noteStatesRef.current;
       const barH = Math.max(14, Math.min(24, semitonePx * 0.84));
-      const barR = barH / 2;
+      const barR = Math.min(7, barH / 2);
+      let labelY = NaN; // the last syllable drawn: the next on the same height waits for room
+      let labelEnd = 0;
 
       for (let i = 0; i < targets.length; i++) {
         const t = targets[i];
@@ -383,19 +383,22 @@ export function PitchHighway({
             : "rgba(148, 198, 224, 0.22)";
         ctx.fill();
 
-        // Glowing fill for sung accuracy
-        if (st && (st.fill > 0.01 || st.quality === "miss")) {
-          const fillW = st.quality === "miss" && st.fill < 0.05 ? Math.min(w, Math.max(0, nowX - x0)) : w * st.fill;
-          if (fillW > 1) {
-            ctx.save();
-            roundRect(ctx, x0, top, w, barH, barR);
-            ctx.clip();
-            const col = tierColor(st.quality);
-            ctx.fillStyle = st.quality === "miss" ? "rgba(224, 113, 113, 0.34)" : col;
-            ctx.globalAlpha = st.quality === "miss" ? 0.75 : 0.88;
-            ctx.fillRect(x0, top, fillW, barH);
-            ctx.restore();
+        // Painted exactly where it was sung on pitch
+        if (st && (st.spans.length || st.quality === "miss")) {
+          ctx.save();
+          roundRect(ctx, x0, top, w, barH, barR);
+          ctx.clip();
+          if (st.quality === "miss") {
+            ctx.fillStyle = "rgba(224, 113, 113, 0.2)";
+            ctx.fillRect(x0, top, Math.min(w, Math.max(0, nowX - x0)), barH);
           }
+          ctx.globalAlpha = 0.92;
+          for (const span of st.spans) {
+            ctx.fillStyle = tierColor(span.tier);
+            const from = x0 + span.from * pxPerBeat;
+            ctx.fillRect(from, top, Math.max(1.5, (span.to - span.from) * pxPerBeat + 0.5), barH);
+          }
+          ctx.restore();
         }
 
         // Crisp border
@@ -408,18 +411,12 @@ export function PitchHighway({
         ctx.lineWidth = isCurrent ? 1.8 : 1;
         ctx.stroke();
 
-        // Note pitch name inside wide capsules
-        if (w >= 34) {
-          ctx.font = "600 10px 'JetBrains Mono', ui-monospace, monospace";
-          ctx.textAlign = "left";
-          ctx.textBaseline = "middle";
-          ctx.fillStyle = st && st.fill > 0.35 && st.quality !== "miss" ? "rgba(10, 22, 28, 0.92)" : "rgba(232, 245, 250, 0.85)";
-          ctx.fillText(formatMidiNote(t.midi), x0 + 7, y + 0.5);
-        }
-
         // Note-aligned lyric syllable beneath the capsule
-        if (t.lyric) {
-          ctx.font = isCurrent ? "700 12px 'Inter', system-ui, sans-serif" : "500 11px 'Inter', system-ui, sans-serif";
+        const syllable = t.lyric?.replace(/-$/, "");
+        if (syllable && (y !== labelY || x0 >= labelEnd)) {
+          ctx.font = isCurrent ? "700 13px 'Inter', system-ui, sans-serif" : "500 13px 'Inter', system-ui, sans-serif";
+          labelY = y;
+          labelEnd = x0 + ctx.measureText(syllable).width + 5;
           ctx.textAlign = "left";
           ctx.textBaseline = "top";
           ctx.fillStyle = isCurrent
@@ -427,13 +424,23 @@ export function PitchHighway({
             : isPast
               ? "rgba(182, 210, 222, 0.48)"
               : "rgba(226, 242, 248, 0.88)";
-          const cleanSyllable = t.lyric.replace(/-$/, "");
-          ctx.fillText(cleanSyllable, x0 + 2, top + barH + 5);
+          ctx.fillText(syllable, x0 + 2, top + barH + 5);
         }
       }
 
       // Live Singer Pitch Ribbon (continuous contour trail)
       const trace = d.traceRef.current;
+      // The note being sung, or the closest one: the octave the voice is drawn in
+      const nearMidi = (at: number, hint: number): number => {
+        let k = hint;
+        while (k + 1 < targets.length && targets[k + 1].t <= at) k++;
+        const cur = targets[k];
+        const next = targets[k + 1];
+        return cur && next && at > cur.t + cur.dur && next.t - at < at - cur.t - cur.dur ? next.midi : cur ? cur.midi : camMid;
+      };
+      let traceNote = 0;
+      while (traceNote + 1 < targets.length && targets[traceNote + 1].t <= beat - pastBeats - 2) traceNote++;
+      const drawn = (midi: number, at: number) => (d.octaveFree ? foldTo(midi, nearMidi(at, traceNote)) : midi);
       if (trace.length > 1) {
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
@@ -449,13 +456,13 @@ export function PitchHighway({
             prevPt = null;
             continue;
           }
-          const y = midiToY(pt.midiFloat);
+          const y = midiToY(drawn(pt.midiFloat, pt.beat));
           if (prevPt && pt.beat - prevPt.beat < 0.35 && Math.abs(y - prevPt.y) < plotHeight * 0.45) {
             const col = tierColor(pt.quality);
             // Soft outer glow
             ctx.strokeStyle = col;
-            ctx.globalAlpha = 0.28;
-            ctx.lineWidth = 9;
+            ctx.globalAlpha = 0.2;
+            ctx.lineWidth = 8;
             ctx.beginPath();
             ctx.moveTo(prevPt.x, prevPt.y);
             ctx.lineTo(x, y);
@@ -463,7 +470,7 @@ export function PitchHighway({
 
             // Core pitch line
             ctx.globalAlpha = 0.96;
-            ctx.lineWidth = 3.2;
+            ctx.lineWidth = 2.6;
             ctx.beginPath();
             ctx.moveTo(prevPt.x, prevPt.y);
             ctx.lineTo(x, y);
@@ -490,22 +497,11 @@ export function PitchHighway({
       const live = d.liveSampleRef.current;
       const centsErr = d.liveCentsErrRef.current;
       if (live && live.voiced && live.midiFloat !== null) {
-        let displayMidi = live.midiFloat;
-        if (d.octaveFree && activeTarget) {
-          // Fold display orb to the target's octave so the singer visually aligns with the bar
-          const oct = Math.round((activeTarget.midi - displayMidi) / 12);
-          displayMidi += oct * 12;
-        }
+        const displayMidi = activeTarget && d.octaveFree ? foldTo(live.midiFloat, activeTarget.midi) : drawn(live.midiFloat, beat);
         const clampedY = Math.max(plotTop + 10, Math.min(plotBottom - 10, midiToY(displayMidi)));
-        const isAligned = centsErr !== null && Math.abs(centsErr) <= 44;
-        const isPerfect = centsErr !== null && Math.abs(centsErr) <= 24;
-        const orbCol = activeTarget
-          ? isPerfect
-            ? COLOR_PERFECT
-            : isAligned
-              ? COLOR_GREAT
-              : COLOR_MISS
-          : COLOR_FREE;
+        const tier = centsErr !== null && activeTarget ? classifyCents(Math.abs(centsErr), d.tolerance) : "free";
+        const isPerfect = tier === "perfect";
+        const orbCol = tierColor(tier);
 
         // Emit subtle golden sparkles while nailing a target note
         if (d.playing && activeTarget && isPerfect && sparklesRef.current.length < 36) {
@@ -541,33 +537,17 @@ export function PitchHighway({
         ctx.fill();
         ctx.stroke();
 
-        // Directional flat/sharp guide arrow toward the active target
-        if (activeTarget && centsErr !== null && Math.abs(centsErr) > 28) {
-          const targetY = midiToY(activeTarget.midi);
-          const needUp = centsErr < 0; // flat -> sing higher (smaller Y)
-          ctx.strokeStyle = "rgba(224, 113, 113, 0.85)";
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.moveTo(nowX, clampedY);
-          ctx.lineTo(nowX, targetY);
-          ctx.stroke();
-
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        if (activeTarget && tier === "miss") {
+          // Which way to go
           ctx.fillStyle = "#f29b9b";
-          ctx.font = "700 10px 'Inter', system-ui, sans-serif";
-          ctx.textAlign = "left";
-          ctx.textBaseline = "middle";
-          ctx.fillText(needUp ? "▲ higher" : "▼ lower", nowX + 13, clampedY);
-        } else {
-          // Crisp live pitch pill next to orb
+          ctx.font = "700 15px 'Inter', system-ui, sans-serif";
+          ctx.fillText((centsErr ?? 0) < 0 ? "▲" : "▼", nowX + 14, clampedY);
+        } else if (!activeTarget) {
           ctx.font = "600 11px 'JetBrains Mono', ui-monospace, monospace";
-          ctx.textAlign = "left";
-          ctx.textBaseline = "middle";
           ctx.fillStyle = orbCol;
-          const label =
-            centsErr !== null
-              ? `${formatMidiNote(live.midiFloat)} ${centsErr >= 0 ? "+" : ""}${Math.round(centsErr)}¢`
-              : formatMidiNote(live.midiFloat);
-          ctx.fillText(label, nowX + 13, clampedY);
+          ctx.fillText(formatMidiNote(live.midiFloat), nowX + 14, clampedY);
         }
       }
 
@@ -603,13 +583,13 @@ export function PitchHighway({
           ctx.globalAlpha = alpha;
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.font = "800 17px 'Fraunces', 'Sora', Georgia, serif";
+          ctx.font = "700 26px 'Fraunces', 'Sora', Georgia, serif";
           ctx.fillStyle = col;
-          ctx.fillText(verdict.text, nowX, plotTop + 34 - lift * 0.5);
+          ctx.fillText(verdict.text, nowX, plotTop + 36 - lift * 0.5);
           if (verdict.sub) {
             ctx.font = "600 11px 'JetBrains Mono', ui-monospace, monospace";
             ctx.fillStyle = "rgba(232, 245, 250, 0.9)";
-            ctx.fillText(verdict.sub, nowX, plotTop + 52 - lift * 0.5);
+            ctx.fillText(verdict.sub, nowX, plotTop + 59 - lift * 0.5);
           }
           ctx.restore();
         }
@@ -633,8 +613,8 @@ export function PitchHighway({
     if (x < LEFT_RAIL_PX) return;
     const plotWidth = Math.max(120, rect.width - LEFT_RAIL_PX);
     const nowX = LEFT_RAIL_PX + plotWidth * NOW_FRAC;
-    const pxPerBeat = plotWidth / TOTAL_BEATS;
-    const cur = dataRef.current.playing ? (dataRef.current.beatAt(true) ?? dataRef.current.idleBeat) : dataRef.current.idleBeat;
+    const pxPerBeat = plotWidth / beatsAcross(plotWidth);
+    const cur = dataRef.current.beatNow();
     const clickedBeat = Math.max(0, Math.min(dataRef.current.timeline.total, cur + (x - nowX) / pxPerBeat));
     onSeekBeat(clickedBeat);
   };
@@ -647,21 +627,19 @@ export function PitchHighway({
         onClick={handleClick}
         aria-label="Vocal pitch highway"
       />
+      {data.playing && data.counting > 0 ? <span key={data.counting} className="sing-count" aria-hidden="true">{data.counting}</span> : null}
     </div>
   );
 }
 
 export function verdictFromPhraseScore(ps: PhraseScore): VerdictBanner {
   const labels: Record<PhraseScore["verdict"], string> = {
-    perfect: "PERFECT!",
-    great: "GREAT!",
-    good: "GOOD",
-    miss: "OFF PITCH",
+    perfect: "Perfect",
+    great: "Great",
+    good: "Good",
+    miss: "Off",
   };
-  const sub =
-    ps.verdict === "miss"
-      ? `${Math.round(ps.accuracy * 100)}% pitch`
-      : `+${ps.points} pts${ps.multiplier > 1 ? ` · ×${ps.multiplier}` : ""}`;
+  const sub = `${Math.round(ps.accuracy * 100)}%${ps.multiplier > 1 ? ` ×${ps.multiplier}` : ""}`;
   return {
     id: ps.phraseIndex,
     text: labels[ps.verdict],

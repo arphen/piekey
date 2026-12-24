@@ -43,8 +43,12 @@ export interface PlaybackMix {
   breath?: boolean | number; // looping: a musical turnaround bar (or exact beat count) between passes; can tighten dynamically mid-loop
   shadow?: Support | null; // with `melody` off: the melody under the player, as loud as they need it
   gap?: { on: number; off: number } | null; // beats with the band, then beats without it (still scored): the player keeps the time
+  track?: ((chunk: TrackChunk) => void) | null; // a recording that plays along: told where the music is as each stretch is scheduled
   tempoOnLoop?: boolean; // looping: a tempo change lands where the loop comes round (its turnaround, else bar 1), never mid-phrase
 }
+
+/** A stretch of music about to sound: `beat` is heard at context time `time`, at `spb` seconds a beat, in loop pass `pass`. */
+export interface TrackChunk { beat: number; time: number; spb: number; pass: number }
 
 export interface PassScore {
   hit: number;
@@ -511,6 +515,7 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
         }
         hi = Math.min(hi, end);
         if (lo >= hi - 1e-9) return;
+        m.track?.({ beat: lo, time: at(lo), spb, pass });
         // in a gap the band and the click leave the player alone; the notes are still judged
         const cycle = m.gap ? m.gap.on + m.gap.off : 0;
         const quiet = (beat: number) => cycle > 0 && ((((pass * s.length + beat - s.from) % cycle) + cycle) % cycle) >= m.gap!.on - 1e-9; // counted across loops, breaths left out

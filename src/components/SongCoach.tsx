@@ -830,6 +830,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
       pausedByMenu.current = true;
     }
     setPad(null);
+    setMenu(false); // from Settings: the session stays held until the guitar has been heard
     setCalib(true);
   };
   const keyPcs = Object.values(noteKeys)
@@ -1159,7 +1160,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
       ) : null}
       <div style={{ display: choosingTune || tools ? "none" : "contents" }} aria-hidden={choosingTune || Boolean(tools) || undefined}>
       {free ? (
-        <FreePlay input={input} deck={deck} onClose={closeFree} onPractise={practise} active={!choosingTune && !tools} onChooseTune={onTune ? openTunePicker : undefined} onToolsChange={setFreeInstruments} />
+        <FreePlay input={input} deck={deck} onClose={closeFree} onPractise={practise} active={!choosingTune && !tools && !calib} onChooseTune={onTune ? openTunePicker : undefined} onToolsChange={setFreeInstruments} />
       ) : !running ? (
         <Ready
           deck={deck}
@@ -1262,6 +1263,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
           tones={switchTones}
           tapped={tapped}
           onClose={closeMenu}
+          onCalibrate={openCalib}
           mix={mixable.length ? mix : null}
           onMix={toggleMix}
         />

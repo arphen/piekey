@@ -36,9 +36,7 @@ export interface VocalSample {
 export interface TracePoint {
   beat: number;
   midiFloat: number | null;
-  centsErr: number | null;
   quality: "perfect" | "great" | "good" | "miss" | "free";
-  rms: number;
 }
 
 export function formatMidiNote(midi: number): string {
@@ -62,6 +60,16 @@ export function selectChannelBuffer(
   }
   return { buf: frame.buf, rms: frame.rms, ch1Rms, ch2Rms };
 }
+
+/**
+ * How long ago the pitch in a frame was sung, in ms: the input's lag, half the analysis window (its
+ * reading is of the middle of it) and the tracker's smoothing. A tenth of a second is a whole
+ * short note at speed, so a voice is judged against where the music was then, not where it is now.
+ */
+export function pitchAgeMs(frame: Pick<InputFrame, "buf" | "sampleRate">, inputLagMs: number): number {
+  return inputLagMs + (frame.buf.length / 2 / frame.sampleRate) * 1000 + TRACKER_LAG_MS;
+}
+const TRACKER_LAG_MS = 25; // the median and the glide hold the contour back about a frame
 
 /** Detect raw vocal pitch for one audio frame using voice-specific thresholds (ignoring guitar calibration). */
 export function detectVocalPitch(

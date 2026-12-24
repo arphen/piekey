@@ -606,11 +606,11 @@ that it does not nag. Also consider exposing tempo history (T3).
 
 **Original intent.** Try to find the correct string for a note; current behavior is "so-so".
 
-**Status: SHIPPED (v1, 2026-12-15).**
+**Status: SHIPPED (v2, 2026-12-24).**
 
-**Evidence.** `src/listen/stringDetect.ts` extracts string inharmonicity ($\beta$) via zero-padded Blackman FFT harmonic peak tracking and Theil-Sen + Huber IRLS regression alongside upper-to-lower harmonic tilt (`hiLoDb`). `calibration.ts` / `Calibrate.tsx` automatically fit per-string baselines ($\beta_0(s)$, `hiLoDb0(s)`) during open-string calibration (handling both wound-G acoustics and plain-G electrics) and provide a live **Check string detection** tester. `liveFretboard.ts` (`resolveLiveSpot`, `refineLiveSpot`) and `coach/shared.ts` (`ghostSpot`) fuse confident acoustic posteriors with hand-position continuity so sustained notes and unisons snap to the plucked string while fast/noisy passages fall back smoothly.
+**Evidence.** `src/listen/stringDetect.ts` extracts string inharmonicity ($\beta$) by scoring every stiffness against all spectral peaks up to the 26th partial, refined by Theil-Sen + Huber IRLS regression, alongside upper-to-lower harmonic tilt (`hiLoDb`). `calibration.ts` / `Calibrate.tsx` automatically fit per-string baselines ($\beta_0(s)$, `hiLoDb0(s)`) during open-string calibration (handling both wound-G acoustics and plain-G electrics) and provide a live **Check string detection** tester. `liveFretboard.ts` (`resolveLiveSpot`, `refineLiveSpot`) and `coach/shared.ts` (`ghostSpot`) let a clearly heard string decide the spot, and fall back to hand-position continuity on fast or unclear notes.
 
-**What remains.** Tune confidence thresholds and `fretSlope` on real acoustic/electric guitars via Calibration → Check string detection; optionally add an explicit "wrong string" indicator on strict CAGED/position drills once real-guitar accuracy is validated.
+**What remains.** Check on a live guitar via Calibration → Check string detection; optionally add an explicit "wrong string" indicator on strict CAGED/position drills once real-guitar accuracy is validated.
 
 ### T23 — Ear as call-and-response (v1 built)
 

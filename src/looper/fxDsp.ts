@@ -1,10 +1,11 @@
-import { biquad, dcBlock, mulberry32 } from "../audio/dsp";
+import { biquad } from "../audio/dsp";
 import { roomIrBuffer } from "../audio/room";
+import { bandedTail, minimumPhaseIr, springResponse, type ResponseCurve } from "./irSynth";
 
 // Shared studio-grade deterministic Web Audio DSP primitives for Piekey's looper:
 // - Multi-mode stereo convolution reverbs (Room, Plate, Spring, Hall)
 // - Synthesized guitar speaker cabinet IRs (1x12 Combo, 4x12 Stack)
-// - High-resolution analog waveshaping curves (Amp Drive, Tube Preamp, Tape Saturation, Transparent Soft Limiter)
+// - Waveshaping curves (tube stages, fuzz, vocal preamp, tape saturation, transparent soft limiter)
 //
 // Pure Web Audio + typed-array math (no React, no DOM); safe on both live AudioContext
 // and OfflineAudioContext so live headphone tone matches printed/exported audio 1:1.
@@ -21,9 +22,9 @@ export const REVERB_TYPES: readonly { id: ReverbType; label: string; hint: strin
 ];
 
 export const CAB_TYPES: readonly { id: CabType; label: string; hint: string }[] = [
-  { id: "combo", label: "1×12", hint: "Warm open-back 1×12 combo cabinet with close mic presence" },
-  { id: "stack", label: "4×12", hint: "Punchy closed-back 4×12 British rock cabinet" },
-  { id: "direct", label: "Direct", hint: "No speaker cabinet convolution (for acoustic / direct DI)" },
+  { id: "combo", label: "1×12", hint: "Open-back combo amp: airy and clear" },
+  { id: "stack", label: "4×12", hint: "Closed 4×12 cabinet: tighter lows, more push" },
+  { id: "direct", label: "No amp", hint: "Straight signal, for acoustic guitar or a microphone" },
 ];
 
 export function clamp(v: number, lo: number, hi: number): number {
@@ -61,176 +62,109 @@ function normalizeStereoIr(left: Float32Array, right: Float32Array, targetEnergy
   }
 }
 
-function renderPlateIr(ctx: BaseAudioContext): AudioBuffer {
-  const sr = ctx.sampleRate;
-  const seconds = 2.35;
-  const len = Math.ceil(sr * seconds);
-  const buf = ctx.createBuffer(2, len, sr);
-  const left = buf.getChannelData(0);
-  const right = buf.getChannelData(1);
+type StereoIr = [Float32Array, Float32Array];
 
-  const fillChannel = (ch: Float32Array, seed: number) => {
-    const rng = mulberry32(seed);
-    let lp = 0;
-    for (let i = 0; i < len; i++) {
-      const t = i / sr;
-      // Classic studio plate: almost instantaneous dense metallic-silky buildup (4 ms)
-      const attack = t < 0.004 ? t / 0.004 : 1;
-      const decay = 0.56 * Math.exp(-t / 0.44) + 0.44 * Math.exp(-t / 1.02);
-      // Progressive high-frequency absorption so plate starts airy and finishes silky warm
-      const damp = 0.28 + 0.56 * Math.exp(-t / 0.55);
-      const w = rng() * 2 - 1;
-      lp += damp * (w - lp);
-      ch[i] = lp * attack * decay;
-    }
-    biquad(ch, "highpass", 185, 0.707, sr);
-    biquad(ch, "peaking", 2900, 0.85, sr, 1.8);
-    biquad(ch, "lowpass", 7600, 0.7, sr);
-    const fade = Math.min(len, Math.floor(sr * 0.14));
-    for (let i = len - fade; i < len; i++) ch[i] *= (len - i) / fade;
-  };
-
-  fillChannel(left, 0x7a1e5c21);
-  fillChannel(right, 0xc93b214d);
-
-  // Add subtle cross-channel stereo early plate reflections for luxurious headphone width
-  const taps: readonly [number, number, number][] = [
-    [6.2, 0.24, -0.18],
-    [11.8, -0.2, 0.25],
-    [17.4, 0.17, 0.14],
-    [24.9, -0.14, -0.17],
-    [33.1, 0.12, -0.11],
-  ];
-  for (const [ms, gl, gr] of taps) {
-    const idx = Math.floor((ms / 1000) * sr);
-    if (idx > 1 && idx < len - 2) {
-      left[idx] += gl * 0.28;
-      right[idx] += gr * 0.28;
-    }
-  }
-
-  normalizeStereoIr(left, right, 0.62);
-  return buf;
+function fadeEnd(ch: Float32Array, samples: number): void {
+  const fade = Math.min(ch.length, samples);
+  for (let i = ch.length - fade; i < ch.length; i++) ch[i] *= (ch.length - i) / fade;
 }
 
-function renderSpringIr(ctx: BaseAudioContext): AudioBuffer {
-  const sr = ctx.sampleRate;
-  const seconds = 2.0;
-  const len = Math.ceil(sr * seconds);
-  const buf = ctx.createBuffer(2, len, sr);
-  const left = buf.getChannelData(0);
-  const right = buf.getChannelData(1);
-
-  // Iconic Fender-style dual-spring dispersive chirp cluster + warm bouncy decay
-  const springTaps: readonly [number, number, number][] = [
-    [14.2, 0.42, -0.28],
-    [26.8, -0.38, 0.36],
-    [39.5, 0.34, -0.34],
-    [53.1, -0.3, 0.32],
-    [68.4, 0.25, -0.26],
-    [84.9, -0.21, 0.22],
-    [102.3, 0.17, -0.18],
-  ];
-
-  const fillSpring = (ch: Float32Array, seed: number, isRight: boolean) => {
-    const rng = mulberry32(seed);
-    // Dispersive spring "boing" reflections
-    for (const [ms, gl, gr] of springTaps) {
-      const g = isRight ? gr : gl;
-      const baseIdx = Math.floor(((ms + (isRight ? 2.4 : 0)) / 1000) * sr);
-      const chirpLen = Math.round(sr * 0.008);
-      for (let k = 0; k < chirpLen; k++) {
-        const idx = baseIdx + k;
-        if (idx < 0 || idx >= len) continue;
-        const frac = k / chirpLen;
-        const env = Math.sin(Math.PI * frac);
-        // Downward frequency dispersion characteristic of coiled steel springs
-        const f = 2600 - frac * 1700;
-        ch[idx] += Math.sin(2 * Math.PI * f * (k / sr)) * env * g * 0.28;
-      }
-    }
-
-    // Resonant spring tank tail with slight flutter modulation
-    let lp = 0;
-    for (let i = 0; i < len; i++) {
-      const t = i / sr;
-      if (t < 0.012) continue;
-      const env = 0.6 * Math.exp(-(t - 0.012) / 0.34) + 0.4 * Math.exp(-(t - 0.012) / 0.72);
-      const flutter = 1 + 0.14 * Math.sin(2 * Math.PI * (isRight ? 6.3 : 5.7) * t);
-      const damp = 0.22 + 0.34 * Math.exp(-t / 0.42);
-      const w = rng() * 2 - 1;
-      lp += damp * (w - lp);
-      ch[i] += lp * env * flutter * 0.42;
-    }
-
-    biquad(ch, "highpass", 215, 0.85, sr);
-    biquad(ch, "peaking", 1180, 1.35, sr, 3.6);
-    biquad(ch, "peaking", 2600, 1.1, sr, 1.8);
-    biquad(ch, "lowpass", 4300, 0.78, sr);
-    const fade = Math.min(len, Math.floor(sr * 0.12));
-    for (let i = len - fade; i < len; i++) ch[i] *= (len - i) / fade;
+/** Studio plate: dense from the first millisecond, bright, with highs that fade well before the body. */
+function plateIr(sr: number): StereoIr {
+  const len = Math.ceil(sr * 2.35);
+  const side = (seed: number) => {
+    const ch = bandedTail(
+      len,
+      sr,
+      [
+        { toHz: 250, t60: 1.5, db: -9 },
+        { toHz: 1000, t60: 2.2, db: -3 },
+        { toHz: 3200, t60: 2.0, db: 0 },
+        { toHz: 7000, t60: 1.25, db: -2 },
+        { toHz: sr / 2, t60: 0.6, db: -9 },
+      ],
+      0,
+      0.003,
+      seed,
+    );
+    biquad(ch, "highpass", 190, 0.707, sr);
+    biquad(ch, "lowpass", 9500, 0.707, sr);
+    fadeEnd(ch, Math.floor(sr * 0.3));
+    return ch;
   };
-
-  fillSpring(left, 0x319a8f07, false);
-  fillSpring(right, 0x82e41d55, true);
-  normalizeStereoIr(left, right, 0.6);
-  return buf;
+  return [side(0x7a1e5c21), side(0xc93b214d)];
 }
 
-function renderHallIr(ctx: BaseAudioContext): AudioBuffer {
-  const sr = ctx.sampleRate;
-  const seconds = 3.65;
-  const len = Math.ceil(sr * seconds);
-  const buf = ctx.createBuffer(2, len, sr);
-  const left = buf.getChannelData(0);
-  const right = buf.getChannelData(1);
-
-  // Spacious gallery early reflections
-  const hallTaps: readonly [number, number, number][] = [
-    [19.5, 0.34, 0.18],
-    [29.4, -0.2, 0.32],
-    [43.8, 0.27, -0.23],
-    [58.1, -0.22, -0.25],
-    [74.6, 0.21, 0.19],
-    [93.2, -0.17, 0.2],
-    [114.5, 0.15, -0.15],
-  ];
-
-  for (const [ms, gl, gr] of hallTaps) {
-    const idx = Math.floor((ms / 1000) * sr);
-    if (idx <= 2 || idx >= len - 3) continue;
-    for (let k = -2; k <= 2; k++) {
-      const w = 1 - Math.abs(k) / 3;
-      left[idx + k] += gl * w * 0.16;
-      right[idx + k] += gr * w * 0.16;
-    }
-  }
-
-  const fillHall = (ch: Float32Array, seed: number) => {
-    const rng = mulberry32(seed);
-    let lp = 0;
-    for (let i = 0; i < len; i++) {
-      const t = i / sr;
-      if (t < 0.016) continue;
-      // Soft blooming concert-hall swell so vocals & picked attacks sit cleanly in front
-      const bloom = Math.min(1, Math.pow((t - 0.016) / 0.095, 1.15));
-      const decay = 0.52 * Math.exp(-(t - 0.016) / 0.88) + 0.48 * Math.exp(-(t - 0.016) / 1.85);
-      const damp = 0.14 + 0.42 * Math.exp(-t / 0.72);
-      const w = rng() * 2 - 1;
-      lp += damp * (w - lp);
-      ch[i] += lp * bloom * decay * 0.44;
-    }
-    biquad(ch, "highpass", 130, 0.707, sr);
-    biquad(ch, "lowshelf", 280, 0.7, sr, 1.4);
-    biquad(ch, "lowpass", 5400, 0.68, sr);
-    const fade = Math.min(len, Math.floor(sr * 0.25));
-    for (let i = len - fade; i < len; i++) ch[i] *= (len - i) / fade;
+/** Two-spring amp tank, heard from both ends, with a little diffuse wash to bind the drips together. */
+function springIr(sr: number): StereoIr {
+  const len = Math.ceil(sr * 2.0);
+  const a = springResponse(len, sr, { delayS: 0.0332, t60: 2.1, cutoffHz: 4300, dispersion: 0.82, seed: 0x319a8f07 });
+  const b = springResponse(len, sr, { delayS: 0.0411, t60: 1.9, cutoffHz: 3900, dispersion: 0.94, seed: 0x82e41d55 });
+  const side = (ga: number, gb: number, seed: number) => {
+    const ch = new Float32Array(len);
+    for (let i = 0; i < len; i++) ch[i] = a[i] * ga + b[i] * gb;
+    let e = 0;
+    for (let i = 0; i < len; i++) e += ch[i] * ch[i];
+    const wash = bandedTail(
+      len,
+      sr,
+      [
+        { toHz: 400, t60: 1.1, db: -6 },
+        { toHz: 2200, t60: 1.5, db: 0 },
+        { toHz: sr / 2, t60: 0.8, db: -8 },
+      ],
+      0.03,
+      0.03,
+      seed,
+    );
+    let w = 0;
+    for (let i = 0; i < len; i++) w += wash[i] * wash[i];
+    const g = 0.3 * Math.sqrt(e / Math.max(1e-12, w));
+    for (let i = 0; i < len; i++) ch[i] += wash[i] * g;
+    biquad(ch, "highpass", 170, 0.707, sr);
+    biquad(ch, "highpass", 120, 0.707, sr);
+    biquad(ch, "highshelf", 1800, 0.7, sr, 2.5);
+    fadeEnd(ch, Math.floor(sr * 0.2));
+    return ch;
   };
+  return [side(1, 0.55, 0x5b7a11c3), side(0.55, -1, 0x1c4de297)];
+}
 
-  fillHall(left, 0x4b12f9a3);
-  fillHall(right, 0xd804c617);
-  normalizeStereoIr(left, right, 0.66);
-  return buf;
+/** Concert hall: a few early walls, then a tail that swells in behind the note and darkens as it goes. */
+function hallIr(sr: number): StereoIr {
+  const len = Math.ceil(sr * 3.65);
+  const side = (seed: number, walls: readonly (readonly [number, number])[]) => {
+    const ch = bandedTail(
+      len,
+      sr,
+      [
+        { toHz: 250, t60: 2.7, db: -6 },
+        { toHz: 1000, t60: 2.9, db: 0 },
+        { toHz: 3000, t60: 2.2, db: -2 },
+        { toHz: 6500, t60: 1.2, db: -8 },
+        { toHz: sr / 2, t60: 0.5, db: -18 },
+      ],
+      0.014,
+      0.075,
+      seed,
+    );
+    let peak = 0;
+    for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(ch[i]));
+    // Each wall answers as a 4 ms cluster, never a single click
+    walls.forEach(([ms, gain], index) => {
+      const cluster = bandedTail(Math.floor(sr * 0.004), sr, [{ toHz: 4500, t60: 0.02, db: 0 }, { toHz: sr / 2, t60: 0.01, db: -12 }], 0, 0.0004, seed + 77 * (index + 1));
+      const at = Math.floor((ms / 1000) * sr);
+      for (let i = 0; i < cluster.length; i++) ch[at + i] += cluster[i] * gain * peak * 0.3;
+    });
+    biquad(ch, "highpass", 140, 0.707, sr);
+    biquad(ch, "lowpass", 7000, 0.707, sr);
+    fadeEnd(ch, Math.floor(sr * 0.5));
+    return ch;
+  };
+  return [
+    side(0x4b12f9a3, [[17.3, 0.8], [31.9, 0.55], [47.2, 0.6], [69.8, 0.4]]),
+    side(0xd804c617, [[21.6, 0.7], [27.4, 0.6], [53.9, 0.5], [76.1, 0.4]]),
+  ];
 }
 
 /** Deterministic stereo reverb impulse response cached per `(sampleRate, type)`. */
@@ -240,19 +174,44 @@ export function reverbIrBuffer(ctx: BaseAudioContext, type: ReverbType): AudioBu
   const cached = reverbCache.get(key);
   if (cached) return cached;
 
-  const buf = type === "plate" ? renderPlateIr(ctx) : type === "spring" ? renderSpringIr(ctx) : renderHallIr(ctx);
+  const [left, right] = type === "plate" ? plateIr(ctx.sampleRate) : type === "spring" ? springIr(ctx.sampleRate) : hallIr(ctx.sampleRate);
+  normalizeStereoIr(left, right, 0.62);
+  const buf = ctx.createBuffer(2, left.length, ctx.sampleRate);
+  buf.getChannelData(0).set(left);
+  buf.getChannelData(1).set(right);
   reverbCache.set(key, buf);
   return buf;
+}
+
+/** Gap before each space answers: keeps the pick attack clear of the tail. */
+export const REVERB_PREDELAY_S: Record<ReverbType, number> = { room: 0.004, plate: 0.016, spring: 0.004, hall: 0.026 };
+
+/** Wet gain for a 0..100 reverb setting: the one law shared by the pedalboard, loop tracks and WAV export. */
+export function reverbWetGain(mixPct: number): number {
+  return (clamp(mixPct, 0, 100) / 100) * 1.4;
 }
 
 // ---------- Deterministic Guitar Speaker Cabinet IRs ----------
 
 const cabCache = new Map<string, AudioBuffer>();
 
-/**
- * Ultra-short (~21 ms) deterministic guitar speaker cabinet + close-mic impulse response.
- * Eliminates harsh direct-in fizz and imparts authentic wooden speaker cone warmth and punch.
- */
+// Close-miked guitar speakers. A guitar speaker is a filter first: thump near 100 Hz, a scoop in the
+// low mids, a vocal peak around 2-3 kHz, and almost nothing above 5-6 kHz. That steep top is what turns
+// clipping from fizz into tone.
+const CAB_RESPONSE: Record<"combo" | "stack", ResponseCurve> = {
+  combo: [
+    [45, -16], [75, -5], [105, 1.5], [160, 1.5], [260, 0], [420, -2.5], [650, -2], [950, -0.5], [1400, 0.8],
+    [1900, 1.8], [2500, 2.8], [3100, 2.4], [3700, 0], [4200, 0.4], [4900, -4.5], [5700, -11], [7200, -21],
+    [9500, -36], [13000, -55], [20000, -75],
+  ],
+  stack: [
+    [40, -16], [65, -5], [92, 3.2], [135, 3], [200, 0.5], [330, -2.8], [520, -3.2], [820, -1.2], [1250, 1.2],
+    [1700, 2.4], [2300, 3.8], [2900, 2.6], [3400, -0.6], [3900, 0], [4600, -5], [5400, -12], [6800, -25],
+    [9000, -40], [13000, -60], [20000, -78],
+  ],
+};
+
+/** Short (~21 ms) deterministic speaker + close-mic impulse response, minimum phase so it adds no lag. */
 export function guitarCabIrBuffer(ctx: BaseAudioContext, cab: "combo" | "stack"): AudioBuffer {
   const sr = ctx.sampleRate;
   const key = `${sr}:${cab}`;
@@ -260,149 +219,52 @@ export function guitarCabIrBuffer(ctx: BaseAudioContext, cab: "combo" | "stack")
   if (cached) return cached;
 
   const len = Math.max(512, Math.min(2048, Math.round(sr * 0.022)));
-  const buf = ctx.createBuffer(1, len, sr);
-  const data = buf.getChannelData(0);
-
-  // Direct cone impulse + tight wooden cabinet internal reflections
-  data[2] = 1.0;
-  const rng = mulberry32(cab === "combo" ? 0x1122c0b0 : 0x441257ac);
-  const boxTaps: readonly [number, number][] =
-    cab === "combo"
-      ? [
-          [1.3, -0.16],
-          [2.7, 0.11],
-          [4.5, -0.07],
-          [6.9, 0.045],
-          [9.8, -0.025],
-        ]
-      : [
-          [1.1, 0.18],
-          [2.2, -0.13],
-          [3.6, 0.09],
-          [5.4, -0.055],
-          [7.8, 0.03],
-        ];
-
-  for (const [ms, g] of boxTaps) {
-    const idx = Math.floor((ms / 1000) * sr);
-    if (idx > 2 && idx < len - 2) {
-      data[idx - 1] += g * 0.25;
-      data[idx] += g * 0.5;
-      data[idx + 1] += g * 0.25;
-    }
-  }
-  // Tiny damped speaker-box air tail
-  for (let i = Math.round(sr * 0.0015); i < len; i++) {
-    const t = i / sr;
-    data[i] += (rng() * 2 - 1) * Math.exp(-t / 0.0042) * 0.018;
-  }
-
-  if (cab === "combo") {
-    // Warm open-back 1x12 American combo with close dynamic mic
-    biquad(data, "highpass", 82, 0.82, sr);
-    biquad(data, "peaking", 118, 1.5, sr, 3.2);
-    biquad(data, "peaking", 420, 1.15, sr, -1.8);
-    biquad(data, "peaking", 2350, 1.3, sr, 3.8);
-    biquad(data, "peaking", 3900, 2.3, sr, -5.5);
-    biquad(data, "lowpass", 4950, 0.85, sr);
-    biquad(data, "lowpass", 6200, 0.707, sr);
-  } else {
-    // Closed-back 4x12 British rock cabinet
-    biquad(data, "highpass", 76, 0.9, sr);
-    biquad(data, "peaking", 104, 1.6, sr, 3.9);
-    biquad(data, "peaking", 360, 1.1, sr, -2.6);
-    biquad(data, "peaking", 1850, 1.35, sr, 4.5);
-    biquad(data, "peaking", 3650, 2.1, sr, -5.2);
-    biquad(data, "lowpass", 4550, 0.9, sr);
-    biquad(data, "lowpass", 5800, 0.707, sr);
-  }
-
-  dcBlock(data);
-  const fade = Math.min(len, Math.floor(sr * 0.003));
-  for (let i = len - fade; i < len; i++) data[i] *= (len - i) / fade;
-
-  // Normalize L2 energy cleanly to ~1.0 so cab switching stays unity-gain
+  const data = minimumPhaseIr(CAB_RESPONSE[cab], sr, len);
   let energy = 0;
   for (let i = 0; i < len; i++) energy += data[i] * data[i];
-  const rms = Math.sqrt(energy);
-  const scale = rms > 1e-9 ? 0.92 / rms : 1;
-  for (let i = 0; i < len; i++) data[i] *= scale;
-
+  const scale = 0.92 / Math.sqrt(Math.max(1e-12, energy));
+  const buf = ctx.createBuffer(1, len, sr);
+  const ch = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) ch[i] = data[i] * scale;
   cabCache.set(key, buf);
   return buf;
 }
 
 // ---------- High-Resolution Waveshaper Curves ----------
 
-const ampDriveCurveCache = new Map<string, Float32Array<ArrayBuffer>>();
+/** Shaper curves cover inputs of ±STAGE_RANGE, so a stage's gain node carries `gain / STAGE_RANGE`. */
+export const STAGE_RANGE = 8;
+
+export type StageCurve = "triode" | "power" | "diode" | "fuzz";
+const stageCurves = new Map<StageCurve, Float32Array<ArrayBuffer>>();
 
 /**
- * High-resolution (2049-point) unity-loudness analog amp saturation curves.
- *
- * Calibrated for real DI guitar/mic signal levels (~0.05–0.28 peak):
- * - Saturation knee sits at realistic guitar headroom (~0.24–0.36), NOT full-scale 1.0,
- *   so turning Drive ON adds rich tube harmonics & sustain WITHOUT a +20 dB loudness explosion
- *   or harsh full-scale clipping!
- * - Always zero-centered (`curve(0) === 0`) so asymmetric tube warmth never injects DC offset.
+ * Clipping stages with a slope of 1 for quiet playing and a ceiling near 1. The gain in front of a stage
+ * decides how far it is pushed, so turning a knob moves an AudioParam and never swaps a curve mid-note.
+ * All are zero at zero.
  */
-export function makeAmpDriveCurve(type: DriveType, gainPct: number): Float32Array<ArrayBuffer> {
-  const g = Math.max(0, Math.min(100, Math.round(gainPct)));
-  const key = `${type}:${g}`;
-  const cached = ampDriveCurveCache.get(key);
+export function stageCurve(kind: StageCurve): Float32Array<ArrayBuffer> {
+  const cached = stageCurves.get(kind);
   if (cached) return cached;
-
-  const n = 2049;
+  const n = 8193;
   const curve = new Float32Array(new ArrayBuffer(n * 4));
-  const amt = g / 100;
-
-  if (type === "warm") {
-    // Edge-of-breakup Class-A triode warmth (silky 2nd harmonics, unity loudness)
-    const drive = 1.05 + amt * 2.4;
-    const ceiling = 0.38;
-    const asym = 0.05 + amt * 0.08;
-    const zeroOff = Math.tanh(asym);
-    for (let i = 0; i < n; i++) {
-      const x = (i * 2) / (n - 1) - 1;
-      const y = ceiling * (Math.tanh((drive * x) / ceiling + asym) - zeroOff);
-      curve[i] = clamp(y, -0.96, 0.96);
-    }
-  } else if (type === "od") {
-    // Touch-sensitive asymmetric diode tube overdrive (Tube Screamer / Bluesbreaker)
-    const drive = 1.35 + amt * 6.4;
-    const ceiling = 0.28;
-    const asym = 0.09 + amt * 0.12;
-    const zeroOff = Math.tanh(asym);
-    for (let i = 0; i < n; i++) {
-      const x = (i * 2) / (n - 1) - 1;
-      const y = ceiling * (Math.tanh((drive * x) / ceiling + asym) - zeroOff);
-      curve[i] = clamp(y, -0.96, 0.96);
-    }
-  } else if (type === "crunch") {
-    // Punchy cascaded British rock crunch with tight power-tube compression
-    const drive = 2.0 + amt * 10.5;
-    const ceiling = 0.27;
-    const asym = 0.12;
-    const zeroOff = Math.tanh(asym);
-    for (let i = 0; i < n; i++) {
-      const x = (i * 2) / (n - 1) - 1;
-      const s1 = Math.tanh((drive * x) / ceiling + asym) - zeroOff;
-      const s2 = Math.tanh(s1 * (1.25 + amt * 0.65)) / Math.tanh(1.25 + amt * 0.65);
-      curve[i] = clamp(ceiling * s2, -0.96, 0.96);
-    }
-  } else {
-    // Thick, singing vintage Fuzz with velvety octave-harmonic sustain (never ear-splitting!)
-    const drive = 3.8 + amt * 21.0;
-    const ceiling = 0.25;
-    for (let i = 0; i < n; i++) {
-      const x = (i * 2) / (n - 1) - 1;
-      const s1 = Math.tanh((drive * x) / ceiling);
-      const asym = x >= 0 ? s1 : s1 * 0.88 - 0.08 * s1 * s1;
-      const s2 = Math.tanh(asym * 1.35) / Math.tanh(1.35);
-      curve[i] = clamp(ceiling * s2, -0.96, 0.96);
-    }
+  // Smooth knee: the larger p is, the later and the harder it clips
+  const knee = (u: number, p: number, top: number) => u / Math.pow(1 + Math.pow(Math.abs(u) / top, p), 1 / p);
+  const bias = 0.32;
+  const b0 = Math.tanh(bias);
+  const slope = 1 - b0 * b0;
+  for (let i = 0; i < n; i++) {
+    const u = ((i * 2) / (n - 1) - 1) * STAGE_RANGE;
+    curve[i] =
+      kind === "triode"
+        ? (Math.tanh(u + bias) - b0) / slope // uneven halves: warm even harmonics
+        : kind === "power"
+          ? knee(u, 2.4, 1) // push-pull output tubes
+          : kind === "diode"
+            ? knee(u, 1.7, u >= 0 ? 1 : 0.86) // overdrive pedal: soft, slightly lopsided
+            : knee(u, 4, u >= 0 ? 1 : 0.7); // fuzz: flat top, lopsided
   }
-
-  ampDriveCurveCache.set(key, curve);
+  stageCurves.set(kind, curve);
   return curve;
 }
 
@@ -435,15 +297,17 @@ export function makeVocalWarmthCurve(amountPct: number): Float32Array<ArrayBuffe
 }
 
 let cachedTapeSat: Float32Array<ArrayBuffer> | null = null;
-/** Gentle magnetic-tape compression curve for organic tape-echo feedback repeats. */
+/**
+ * Tape saturation for echo repeats. Quiet signals pass at exactly unity: inside a feedback loop any gain
+ * here would make repeats grow instead of fade.
+ */
 export function makeTapeSatCurve(): Float32Array<ArrayBuffer> {
   if (cachedTapeSat) return cachedTapeSat;
-  const n = 513;
+  const n = 2049;
   const curve = new Float32Array(new ArrayBuffer(n * 4));
-  const norm = Math.tanh(1.65);
   for (let i = 0; i < n; i++) {
     const x = (i * 2) / (n - 1) - 1;
-    curve[i] = Math.tanh(x * 1.65) / norm;
+    curve[i] = Math.tanh(x * 1.4) / 1.4;
   }
   cachedTapeSat = curve;
   return curve;

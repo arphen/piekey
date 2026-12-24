@@ -277,7 +277,8 @@
   .app.dir-left > .room-host:not([hidden]) { animation: none; }
 }
 
-@media (max-width: 1180px) {
+/* Eleven tabs with labels need about 1540px before the centred row runs into the brand and settings. */
+@media (max-width: 1540px) {
   .app .topbar {
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 6px;

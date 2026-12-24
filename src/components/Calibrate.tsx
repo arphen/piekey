@@ -7,6 +7,7 @@ import { fitProfile, saveProfile, soundsLike, type Profile, type StringTake } fr
 import { createAttacks } from "../listen/attacks";
 import { midiOf, pitchOf } from "../listen/pitch";
 import {
+  createStretch,
   createStringTracker,
   extractHarmonicSignature,
   getActiveStringModel,
@@ -100,11 +101,13 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
     let frames: StringTake["frames"] | null = null; // recording
     let timbre: HarmonicSignature[] = [];
     let lastTimbreAt = 0;
+    const stretch = createStretch();
     let ringFrom = 0;
     const recent: number[] = [];
     const show = (i: number, p: number) => fill.current[i]?.style.setProperty("--p", p.toFixed(3));
     return subscribe((f) => {
       if (at > 5) return;
+      stretch.push(f.buf);
       if (at === -1) {
         began ||= f.now;
         quiet.push(f.rms);
@@ -134,7 +137,8 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
           const targetHz = 440 * 2 ** ((OPEN[at] - 69) / 12);
           const cents = Math.abs(1200 * Math.log2(picked.frequency / targetHz));
           if (cents < 140) {
-            const sig = extractHarmonicSignature(f.buf, f.sampleRate, picked.frequency);
+            const rung = stretch.newest((elapsed / 1000) * f.sampleRate); // this string alone, as the tracker will hear it
+            const sig = extractHarmonicSignature(rung.length > f.buf.length ? rung : f.buf, f.sampleRate, picked.frequency);
             if (sig.beta !== null || sig.hiLoDb !== null) {
               timbre.push(sig);
               lastTimbreAt = f.now;

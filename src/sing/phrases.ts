@@ -70,6 +70,26 @@ export function findVocalPartId(xml: string, parts: readonly MusicXmlPart[]): st
   return null;
 }
 
+/**
+ * How far a vocal part's notes have to be raised to sound as sung. The importer reads every part as
+ * guitar music, which sounds an octave below where it is written; Piekey's own Guitar Pro conversion
+ * and hand-made guitar scores are written that way too. A notation program writes a voice where it
+ * sounds, unless its clef or transposition says otherwise.
+ */
+export function vocalOctaveShift(xml: string, partId: string, parts: readonly MusicXmlPart[]): number {
+  if (!/<software>/i.test(xml)) return 0;
+  try {
+    const doc = new DOMParser().parseFromString(xml, "application/xml");
+    const part = [...doc.getElementsByTagName("part")].find((el) => el.getAttribute("id") === partId);
+    if (!part) return 0;
+    const sung = part.getElementsByTagName("lyric").length > 0 || VOCAL_NAME_RE.test(parts.find((p) => p.id === partId)?.name ?? "");
+    const written = part.getElementsByTagName("transpose").length > 0 || part.getElementsByTagName("clef-octave-change").length > 0;
+    return sung && !written ? 12 : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /** Join per-note lyric tokens into a readable phrase line ("Hel-" + "lo" -> "Hello"). */
 export function joinSyllables(tokens: readonly (string | undefined)[]): string {
   let out = "";
@@ -83,7 +103,36 @@ export function joinSyllables(tokens: readonly (string | undefined)[]): string {
   return out.replace(/-$/, "");
 }
 
+export interface LyricSyllable {
+  text: string;
+  wordEnd: boolean; // a space follows
+  from: number; // beats: lights up from here
+  to: number; // to here, held through any notes that carry no syllable of their own
+}
+
+/** The line's syllables with when each is sung, for lighting them as the music passes. Empty without per-note lyrics. */
+export function phraseSyllables(tl: Pick<Timeline, "targets">, phrase: VocalPhrase): LyricSyllable[] {
+  const out: LyricSyllable[] = [];
+  for (const i of phrase.noteIndices) {
+    const t = tl.targets[i];
+    const token = t.lyric?.trim();
+    const last = out[out.length - 1];
+    if (!token) {
+      if (last) last.to = t.t + t.dur;
+      continue;
+    }
+    const joins = token.length > 1 && token.endsWith("-");
+    out.push({ text: joins ? token.slice(0, -1) : token, wordEnd: !joins, from: t.t, to: t.t + t.dur });
+  }
+  if (out.length) out[out.length - 1].wordEnd = true;
+  return out;
+}
+
 const PHRASE_REST_GAP_BEATS = 1.5;
+/** A shorter breath also ends a line once the line is long enough to be one. */
+const BREATH_GAP_BEATS = 0.45;
+const LINE_BEATS = 6;
+const LINE_NOTES = 5;
 const MAX_PHRASE_NOTES = 18;
 const MAX_PHRASE_BEATS = 14;
 
@@ -151,12 +200,13 @@ export function buildVocalPhrases(sheet: LeadSheet, tl: Timeline): VocalPhrase[]
       const first = tl.targets[group[0]];
       const gap = cur.t - (prev.t + prev.dur);
       const enteredNewSection = cur.bar !== prev.bar && barSection.has(cur.bar);
-      const spanBeats = cur.t + cur.dur - first.t;
+      const sungBeats = prev.t + prev.dur - first.t;
+      const midWord = Boolean(prev.lyric?.endsWith("-"));
       if (
         gap >= PHRASE_REST_GAP_BEATS ||
         enteredNewSection ||
-        group.length >= MAX_PHRASE_NOTES ||
-        (spanBeats > MAX_PHRASE_BEATS && gap >= 0.45)
+        (gap >= BREATH_GAP_BEATS && sungBeats >= LINE_BEATS && group.length >= LINE_NOTES) ||
+        ((group.length >= MAX_PHRASE_NOTES || sungBeats >= MAX_PHRASE_BEATS) && !midWord)
       ) {
         flush();
       }
@@ -202,11 +252,12 @@ export function buildSectionMarks(sheet: LeadSheet, tl: Timeline): VocalSectionM
 
 /**
  * Build a sing-ready Timeline from a LeadSheet + raw Timeline:
+ * - Raises the melody alone by `melodyShift` (see `vocalOctaveShift`).
  * - Applies optional semitone transposition across melody, comping, and bass together.
  * - Synthesizes guitar comping voicings & warm root bass from chord symbols whenever the file lacks them,
  *   so every tune has a rich musical backing track to sing over.
  */
-export function buildSingTimeline(sheet: LeadSheet, rawTl: Timeline, transposeSemitones = 0): Timeline {
+export function buildSingTimeline(sheet: LeadSheet, rawTl: Timeline, transposeSemitones = 0, melodyShift = 0): Timeline {
   const shift = Math.round(transposeSemitones);
 
   // Build fallback comping + root bass from chord symbols if needed
@@ -251,7 +302,7 @@ export function buildSingTimeline(sheet: LeadSheet, rawTl: Timeline, transposeSe
 
   return {
     slots: rawTl.slots,
-    targets: rawTl.targets.map((t) => ({ ...t, midi: t.midi + shift })),
+    targets: rawTl.targets.map((t) => ({ ...t, midi: t.midi + shift + melodyShift })),
     comp,
     total: rawTl.total,
     ...(bass ? { bass } : {}),

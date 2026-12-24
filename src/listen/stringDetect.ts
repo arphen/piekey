@@ -16,22 +16,50 @@ import { fft } from "./spectrum";
 //      breaks ties between wound and plain strings (e.g. acoustic wound G vs plain B).
 //
 // Measuring each open string once during guitar calibration fits beta_0(s) and hiLoDb_0(s) to the
-// player's exact instrument and gauges. When a note is sustained (~50–200 ms), multiple frames are
-// aggregated and turned into a posterior distribution over valid (string, fret) spots.
+// player's exact instrument and gauges.
+//
+// How beta is read matters most on the low E. Its first eight or so partials often arrive doubled by
+// near-exact harmonics (pickup and preamp distortion, phantom partials), and following partials one
+// by one from the bottom locks onto those and reads the string as far too flexible: a low E sounds
+// like an A. So nothing is followed. Every spectral peak is collected, and each beta on a grid is
+// scored by how many peaks land where it says they should, up to the 26th partial, where a stiff
+// string is unmistakable. Each (string, fret) spot is then judged by the evidence near the beta it
+// predicts, so exact harmonics, which no real spot predicts, cannot win by themselves.
+//
+// Low partials lie close together, so the tracker also joins overlapping input frames back into one
+// longer stretch of the note: twice the length separates them twice as well.
 
 export const STRING_NAMES = ["e", "B", "G", "D", "A", "E"] as const;
 export const MAX_DETECT_FRET = 20;
 
 const MIN_HARMONICS = 4;
-const MAX_HARMONICS = 14;
+const MAX_HARMONICS = 26;
 const MAX_ANALYSIS_HZ = 7600;
 const MIN_BETA = 3e-6;
 const MAX_BETA = 5e-3;
 const DEFAULT_FRET_SLOPE = 0.96; // slight fretting tension rise softens pure 1.0 slightly
 const FRET_ROLLOFF_DB = 0.45; // upper harmonic attenuation per fret (dB)
-const SIGMA_LOG_BETA = 0.30; // ~±35% tolerance in beta around model curve
+const SIGMA_LOG_BETA = 0.3; // a single beta without evidence: ~±35% tolerance around the model curve
+const SIGMA_LOG_BETA_STOCK = 0.22; // evidence judged against the stock string sets
+const SIGMA_LOG_BETA_FITTED = 0.17; // measured on this guitar's own open strings
 const SIGMA_HILO_DB = 5.8; // gentle weight on spectral tilt so pick position never overrides beta
 const HUBER_CENTS = 3.5;
+
+// Evidence grid: how well each beta explains the peaks heard (see `gatherEvidence`).
+const GRID = 72;
+const GRID_LO = Math.log(6e-6);
+const GRID_STEP = (Math.log(2.4e-3) - GRID_LO) / (GRID - 1);
+const EVIDENCE_WEIGHT = 1; // log-odds one more explained partial is worth
+const FIT_WEIGHT = 0.5;
+const PEAK_SNR_DB = 8;
+const PEAK_RANGE_DB = 64; // weaker than this below the loudest peak is the window, not the string
+const PEAK_FULL_DB = 16; // this far above the local floor a peak counts in full
+const GHOST_FROM_K = 7; // from here up an exact harmonic and a stiff string's partial can be told apart
+const GHOST_WEIGHT = 0.5;
+const PEAK_TOL_HZ = 5; // how far from its predicted place a partial may lie
+const F0_CENTS_LO = -30; // the periodicity pitch sits a little above the string's own f0
+const F0_CENTS_HI = 12;
+const F0_CENTS_STEP = 2;
 
 export interface HarmonicSignature {
   f0: number;
@@ -41,6 +69,8 @@ export interface HarmonicSignature {
   hiLoDb: number | null;
   centroidK: number | null;
   rms: number;
+  /** Partials explained by each beta on the shared log grid; null when too few peaks were heard. */
+  evidence: Float32Array | null;
 }
 
 export interface StringBaseline {
@@ -79,20 +109,29 @@ export interface StringEstimate {
   candidates: StringCandidate[];
 }
 
-/** Stock priors for a typical steel-string guitar before per-instrument calibration. */
+/**
+ * Stock priors for a steel-string guitar before per-instrument calibration, as measured on a
+ * solid-body with a plain G. Uncalibrated, `WOUND_G_BETAS` is always considered beside them.
+ */
 export const STOCK_STRING_MODEL: StringModel = {
   v: 1,
   calibrated: false,
   fretSlope: DEFAULT_FRET_SLOPE,
   strings: [
-    { string: 0, midi: OPEN_MIDI[0], beta0: 2.2e-5, hiLoDb0: -11, samples: 0 },
-    { string: 1, midi: OPEN_MIDI[1], beta0: 5.5e-5, hiLoDb0: -13, samples: 0 },
-    { string: 2, midi: OPEN_MIDI[2], beta0: 6.5e-5, hiLoDb0: -15, samples: 0 },
-    { string: 3, midi: OPEN_MIDI[3], beta0: 6.8e-5, hiLoDb0: -16, samples: 0 },
-    { string: 4, midi: OPEN_MIDI[4], beta0: 9.5e-5, hiLoDb0: -17, samples: 0 },
-    { string: 5, midi: OPEN_MIDI[5], beta0: 1.45e-4, hiLoDb0: -18, samples: 0 },
+    { string: 0, midi: OPEN_MIDI[0], beta0: 1.05e-5, hiLoDb0: -11, samples: 0 },
+    { string: 1, midi: OPEN_MIDI[1], beta0: 3e-5, hiLoDb0: -13, samples: 0 },
+    { string: 2, midi: OPEN_MIDI[2], beta0: 1.03e-4, hiLoDb0: -15, samples: 0 },
+    { string: 3, midi: OPEN_MIDI[3], beta0: 7.7e-5, hiLoDb0: -16, samples: 0 },
+    { string: 4, midi: OPEN_MIDI[4], beta0: 1.15e-4, hiLoDb0: -17, samples: 0 },
+    { string: 5, midi: OPEN_MIDI[5], beta0: 2.1e-4, hiLoDb0: -18, samples: 0 },
   ],
 };
+
+/**
+ * The other common kind of string set, as measured on an archtop: a wound G, and heavier plain
+ * strings. One averaged set would fit neither guitar and take every plain G for a D.
+ */
+const WOUND_G_BETAS = [2.2e-5, 6.8e-5, 4.3e-5, 4.4e-5, 1.15e-4, 2.1e-4];
 
 let activeModel: StringModel = STOCK_STRING_MODEL;
 
@@ -152,8 +191,8 @@ function nextPow2(n: number): number {
 
 function paddedSpectrumDb(buf: Float32Array): { db: Float32Array; fftLen: number; rms: number } {
   const n = buf.length;
-  // 4x zero-padding for 4096-sample frames (16384-pt FFT -> 2.93 Hz bins at 48 kHz)
-  const fftLen = Math.min(16384, Math.max(8192, nextPow2(n * 4)));
+  // At least 2x zero-padding (4096-sample frames: 16384-pt FFT -> 2.93 Hz bins at 48 kHz)
+  const fftLen = Math.max(16384, nextPow2(n * 2));
   let s = fftScratch.get(fftLen);
   if (!s) {
     s = {
@@ -198,19 +237,6 @@ function median(xs: readonly number[]): number {
   return sorted.length % 2 === 1 ? sorted[mid] : 0.5 * (sorted[mid - 1] + sorted[mid]);
 }
 
-function localFloorDb(db: Float32Array, centerBin: number, halfSpanBins: number, excludeBins: number): number {
-  const lo = Math.max(2, centerBin - halfSpanBins);
-  const hi = Math.min(db.length - 3, centerBin + halfSpanBins);
-  const vals: number[] = [];
-  for (let b = lo; b <= hi; b++) {
-    if (Math.abs(b - centerBin) <= excludeBins) continue;
-    vals.push(db[b]);
-  }
-  if (!vals.length) return -120;
-  vals.sort((a, b) => a - b);
-  return vals[vals.length >> 1];
-}
-
 interface MatchedHarmonic {
   k: number;
   freq: number;
@@ -218,40 +244,98 @@ interface MatchedHarmonic {
   snr: number;
 }
 
-function findPeakInRange(
-  db: Float32Array,
-  binHz: number,
-  loHz: number,
-  hiHz: number,
-  f0Hz: number,
-): { freq: number; db: number; snr: number } | null {
-  const lo = Math.max(2, Math.floor(loHz / binHz));
-  const hi = Math.min(db.length - 3, Math.ceil(hiHz / binHz));
-  if (hi <= lo) return null;
+type Peak = Omit<MatchedHarmonic, "k">;
 
-  let bestBin = -1;
-  let bestVal = -Infinity;
-  for (let b = lo; b <= hi; b++) {
-    const v = db[b];
-    if (v > bestVal && v >= db[b - 1] && v >= db[b + 1]) {
-      bestVal = v;
-      bestBin = b;
+/** Every spectral peak that stands clear of its surroundings, low to high. */
+function findPeaks(db: Float32Array, binHz: number, f0: number, maxHz: number): Peak[] {
+  const halfBand = (0.5 * f0) / binHz;
+  const floors: number[] = [];
+  const floorAt = (bin: number) => {
+    const band = Math.round(bin / halfBand);
+    if (floors[band] === undefined) {
+      const center = band * halfBand;
+      const around = db.slice(Math.max(1, Math.floor(center - halfBand)), Math.min(db.length, Math.ceil(center + halfBand))).sort();
+      floors[band] = around.length ? around[around.length >> 1] : 0;
+    }
+    return floors[band];
+  };
+  let loudest = -Infinity;
+  for (let i = 2; i < db.length; i++) if (db[i] > loudest) loudest = db[i];
+  const peaks: Peak[] = [];
+  const top = Math.min(db.length - 2, Math.floor(maxHz / binHz));
+  for (let i = Math.max(2, Math.ceil((0.7 * f0) / binHz)); i < top; i++) {
+    const v = db[i];
+    if (v <= db[i - 1] || v < db[i + 1]) continue;
+    const snr = v - floorAt(i);
+    if (snr < PEAK_SNR_DB || v < loudest - PEAK_RANGE_DB) continue;
+    const den = db[i - 1] - 2 * v + db[i + 1];
+    const shift = den < -1e-9 ? clamp((0.5 * (db[i - 1] - db[i + 1])) / den, -0.5, 0.5) : 0;
+    peaks.push({ freq: (i + shift) * binHz, db: v, snr });
+  }
+  return peaks;
+}
+
+const gridBeta = (i: number) => Math.exp(GRID_LO + GRID_STEP * i);
+
+const PLACE_HZ = 0.5; // resolution of the "is there a peak here" map
+
+/** For every beta on the grid, how many partials have a peak where that stiffness puts them. */
+function gatherEvidence(peaks: readonly Peak[], f0Hint: number, maxK: number, maxHz: number): { evidence: Float32Array; bestBeta: number; bestF0: number } {
+  // How strongly each place in the spectrum is backed by a peak within tolerance
+  const places = new Float32Array(Math.ceil(maxHz / PLACE_HZ) + 1);
+  const reach = Math.ceil((3.2 * PEAK_TOL_HZ) / PLACE_HZ);
+  for (const p of peaks) {
+    const full = Math.min(1, (p.snr - PEAK_SNR_DB / 2) / (PEAK_FULL_DB - PEAK_SNR_DB / 2));
+    const center = Math.round(p.freq / PLACE_HZ);
+    for (let i = Math.max(0, center - reach); i <= Math.min(places.length - 1, center + reach); i++) {
+      const d = (i * PLACE_HZ - p.freq) / PEAK_TOL_HZ;
+      const v = full * Math.exp(-0.5 * d * d);
+      if (v > places[i]) places[i] = v;
     }
   }
-  if (bestBin < 0) return null;
+  // Upper peaks sitting on exact multiples of the pitch may be distortion rather than the string:
+  // find that series from the low partials and let it count for less.
+  let pure = f0Hint;
+  let pureSum = -1;
+  for (let cents = F0_CENTS_LO; cents <= F0_CENTS_HI; cents += F0_CENTS_STEP) {
+    const f0 = f0Hint * 2 ** (cents / 1200);
+    let sum = 0;
+    for (let k = 1; k <= Math.min(maxK, 10); k++) sum += places[Math.round((k * f0) / PLACE_HZ)] ?? 0;
+    if (sum > pureSum) {
+      pureSum = sum;
+      pure = f0;
+    }
+  }
+  for (let k = GHOST_FROM_K; k <= maxK; k++) {
+    const center = (k * pure) / PLACE_HZ;
+    for (let i = Math.floor(center - reach / 2); i <= Math.min(places.length - 1, center + reach / 2); i++) places[i] *= GHOST_WEIGHT;
+  }
 
-  const halfSpan = Math.max(8, Math.round((0.42 * f0Hz) / binHz));
-  const exclude = Math.max(4, Math.round(18 / binHz));
-  const floor = localFloorDb(db, bestBin, halfSpan, exclude);
-  const snr = bestVal - floor;
-  if (snr < 9) return null;
-
-  const a = db[bestBin - 1];
-  const v = db[bestBin];
-  const c = db[bestBin + 1];
-  const den = a - 2 * v + c;
-  const shift = den < -1e-9 ? clamp((0.5 * (a - c)) / den, -0.5, 0.5) : 0;
-  return { freq: (bestBin + shift) * binHz, db: v, snr };
+  const evidence = new Float32Array(GRID);
+  const ratios = new Float64Array(maxK);
+  let best = -1;
+  let bestBeta = 0;
+  let bestF0 = f0Hint;
+  for (let b = 0; b < GRID; b++) {
+    const beta = gridBeta(b);
+    for (let k = 1; k <= maxK; k++) ratios[k - 1] = k * Math.sqrt(1 + beta * k * k);
+    for (let cents = F0_CENTS_LO; cents <= F0_CENTS_HI; cents += F0_CENTS_STEP) {
+      const f0 = f0Hint * 2 ** (cents / 1200);
+      const scale = f0 / PLACE_HZ;
+      let sum = 0;
+      for (let k = 0; k < maxK; k++) {
+        const at = Math.round(ratios[k] * scale);
+        if (at < places.length) sum += places[at];
+      }
+      if (sum > evidence[b]) evidence[b] = sum;
+      if (sum > best) {
+        best = sum;
+        bestBeta = beta;
+        bestF0 = f0;
+      }
+    }
+  }
+  return { evidence, bestBeta, bestF0 };
 }
 
 interface RegressionFit {
@@ -345,10 +429,11 @@ function fitInharmonicity(peaks: readonly MatchedHarmonic[]): RegressionFit | nu
 }
 
 /**
- * Extract harmonic inharmonicity (beta) and spectral brightness from one audio frame around `f0Hint`.
+ * Extract harmonic inharmonicity (beta) and spectral brightness from a stretch of one note around
+ * `f0Hint`. Longer stretches (up to ~200 ms) resolve the low strings' partials better.
  */
 export function extractHarmonicSignature(buf: Float32Array, sampleRate: number, f0Hint: number): HarmonicSignature {
-  const empty: HarmonicSignature = { f0: f0Hint, beta: null, betaQuality: 0, harmonics: 0, hiLoDb: null, centroidK: null, rms: 0 };
+  const empty: HarmonicSignature = { f0: f0Hint, beta: null, betaQuality: 0, harmonics: 0, hiLoDb: null, centroidK: null, rms: 0, evidence: null };
   if (!Number.isFinite(f0Hint) || f0Hint < 65 || f0Hint > 1400 || buf.length < 512) return empty;
 
   const { db, fftLen, rms } = paddedSpectrumDb(buf);
@@ -359,56 +444,22 @@ export function extractHarmonicSignature(buf: Float32Array, sampleRate: number, 
   const maxK = Math.min(MAX_HARMONICS, Math.floor(maxHz / f0Hint));
   if (maxK < 3) return { ...empty, rms };
 
+  const topHz = Math.min(maxHz * 1.15, sampleRate * 0.45);
+  const peaks = findPeaks(db, binHz, f0Hint, topHz);
+  const { evidence, bestBeta, bestF0 } = gatherEvidence(peaks, f0Hint, maxK, topHz);
+
+  // The partials the best explanation accounts for: the strongest peak near each predicted place.
   const matched: MatchedHarmonic[] = [];
-  let estF0 = f0Hint;
-  let estBeta = 0;
   let refDb = -Infinity;
-
   for (let k = 1; k <= maxK; k++) {
-    let predHz: number;
-    let loCents: number;
-    let hiCents: number;
-
-    if (k <= 3) {
-      predHz = k * estF0;
-      loCents = -38;
-      hiCents = 48;
-    } else if (matched.length >= 3) {
-      const prelim = fitInharmonicity(matched);
-      if (prelim && prelim.beta >= 0 && prelim.beta <= MAX_BETA * 1.5 && prelim.madCents < 15) {
-        estF0 = prelim.f0;
-        estBeta = prelim.beta;
-        predHz = k * estF0 * Math.sqrt(1 + estBeta * k * k);
-        loCents = -30;
-        hiCents = 38;
-      } else {
-        predHz = k * estF0;
-        loCents = -25;
-        hiCents = Math.min(140, 35 + k * 9);
-      }
-    } else {
-      predHz = k * estF0;
-      loCents = -25;
-      hiCents = Math.min(140, 35 + k * 9);
-    }
-
-    let loHz = predHz * 2 ** (loCents / 1200);
-    if (k <= 7) {
-      // Keep the lower bound open down to pure harmonic k*estF0 so an early body-mode outlier never hides later partials
-      loHz = Math.min(loHz, k * estF0 * 2 ** (-28 / 1200));
-    }
-    const hiHz = Math.min(maxHz, predHz * 2 ** (hiCents / 1200));
-    const peak = findPeakInRange(db, binHz, loHz, hiHz, estF0);
-    if (!peak) continue;
-    if (k <= 4 && peak.db > refDb) refDb = peak.db;
-    if (refDb > -Infinity && peak.db < refDb - 40) continue;
-
-    matched.push({ k, freq: peak.freq, db: peak.db, snr: peak.snr });
-    if (k <= 2) {
-      // Gently anchor f0 on the first clean low harmonic
-      estF0 = peak.freq / k;
-    }
+    const at = k * bestF0 * Math.sqrt(1 + bestBeta * k * k);
+    let found: Peak | null = null;
+    for (const p of peaks) if (Math.abs(p.freq - at) <= 2.4 * PEAK_TOL_HZ && (!found || p.db > found.db)) found = p;
+    if (!found) continue;
+    if (k <= 4 && found.db > refDb) refDb = found.db;
+    matched.push({ k, ...found });
   }
+  const estF0 = bestF0;
 
   // Compute harmonic brightness features from matched harmonics
   const lowPeaks = matched.filter((p) => p.k >= 1 && p.k <= 3);
@@ -431,12 +482,12 @@ export function extractHarmonicSignature(buf: Float32Array, sampleRate: number, 
   const maxMatchedK = matched.length ? matched[matched.length - 1].k : 0;
   const minNeeded = f0Hint >= 520 ? 3 : MIN_HARMONICS;
   if (matched.length < minNeeded || maxMatchedK < 4) {
-    return { f0: estF0, beta: null, betaQuality: 0, harmonics: matched.length, hiLoDb, centroidK, rms };
+    return { f0: estF0, beta: null, betaQuality: 0, harmonics: matched.length, hiLoDb, centroidK, rms, evidence: null };
   }
 
   const fit = fitInharmonicity(matched);
   if (!fit || !Number.isFinite(fit.beta) || fit.beta < MIN_BETA || fit.beta > MAX_BETA) {
-    return { f0: fit?.f0 ?? estF0, beta: null, betaQuality: 0, harmonics: matched.length, hiLoDb, centroidK, rms };
+    return { f0: fit?.f0 ?? estF0, beta: null, betaQuality: 0, harmonics: matched.length, hiLoDb, centroidK, rms, evidence };
   }
 
   const fitScore = clamp(1 - fit.madCents / 11, 0, 1);
@@ -452,6 +503,7 @@ export function extractHarmonicSignature(buf: Float32Array, sampleRate: number, 
     hiLoDb,
     centroidK,
     rms,
+    evidence,
   };
 }
 
@@ -467,16 +519,55 @@ export function predictHiLoDb(string: number, fret: number, model: StringModel =
   return base.hiLoDb0 - FRET_ROLLOFF_DB * fret;
 }
 
+/** Log-odds that a string of exactly this beta made the sound, up to a constant. */
+function explains(sig: Pick<HarmonicSignature, "beta" | "betaQuality" | "evidence">, logBeta: number, sigma: number): number {
+  const at = clamp(Math.round((logBeta - GRID_LO) / GRID_STEP), 0, GRID - 1);
+  return EVIDENCE_WEIGHT * (sig.evidence?.[at] ?? 0) - fitPenalty(sig, logBeta, sigma);
+}
+
+/**
+ * A clean fit places beta finer than the evidence grid's tolerance. Capped, because a fit to the
+ * wrong peaks is just as sure of itself.
+ */
+function fitPenalty(sig: Pick<HarmonicSignature, "beta" | "betaQuality">, logBeta: number, sigma: number): number {
+  if (sig.beta === null) return 0;
+  const z = (Math.log(sig.beta) - logBeta) / sigma;
+  return 0.5 * FIT_WEIGHT * sig.betaQuality * Math.min(4, z * z);
+}
+
+const SIGMA_LOG_GAUGE = 0.6; // how far string sets and scale lengths spread around the stock model
+
+/** The beta the frames of one known string agree on, or null when they carry no evidence. */
+function likelyBeta(signatures: readonly HarmonicSignature[], stockBeta: number): number | null {
+  const heard = signatures.filter((s) => s.evidence !== null);
+  if (heard.length < 2) return null;
+  let best = -Infinity;
+  let beta = stockBeta;
+  for (let i = 0; i < GRID; i++) {
+    const z = (Math.log(gridBeta(i)) - Math.log(stockBeta)) / SIGMA_LOG_GAUGE;
+    const score = heard.reduce((sum, s) => sum + explains(s, GRID_LO + GRID_STEP * i, SIGMA_LOG_BETA_FITTED), 0) / heard.length - 0.5 * z * z;
+    if (score > best) {
+      best = score;
+      beta = gridBeta(i);
+    }
+  }
+  return beta;
+}
+
 /** Fit a per-guitar StringModel from open-string calibration signatures. */
 export function fitStringModel(takes: readonly { midi: number; signatures: readonly HarmonicSignature[] }[]): StringModel {
   let calibratedCount = 0;
-  const strings: StringBaseline[] = STOCK_STRING_MODEL.strings.map((stock) => {
+  const strings: StringBaseline[] = STOCK_STRING_MODEL.strings.map((stock): StringBaseline => {
     const take = takes.find((t) => t.midi === stock.midi);
     if (!take || !take.signatures.length) return { ...stock };
 
+    // Knowing which string this is, look for its beta only where such a string can be; then let the
+    // frames that read it there settle the exact value.
+    const center = likelyBeta(take.signatures, stock.beta0);
     const goodBetas = take.signatures
-      .filter((s) => s.beta !== null && s.betaQuality >= 0.2)
+      .filter((s) => s.beta !== null && s.betaQuality >= 0.2 && (center === null || Math.abs(Math.log(s.beta / center)) < 0.25))
       .map((s) => s.beta as number);
+    if (center !== null && goodBetas.length < 2) goodBetas.splice(0, goodBetas.length, center, center);
     const goodHiLo = take.signatures
       .filter((s) => s.hiLoDb !== null)
       .map((s) => s.hiLoDb as number);
@@ -517,11 +608,21 @@ export function candidatesForMidi(midi: number, maxFret = MAX_DETECT_FRET): { st
   return out;
 }
 
+/** How badly a spot that should have this beta explains the sound: its best reading of the peaks. */
+function spotEnergy(sig: Pick<HarmonicSignature, "beta" | "betaQuality">, evidence: Float32Array, logBeta: number, sigma: number): number {
+  let energy = Infinity;
+  for (let i = 0; i < GRID; i++) {
+    const z = (GRID_LO + GRID_STEP * i - logBeta) / sigma;
+    energy = Math.min(energy, 0.5 * z * z - EVIDENCE_WEIGHT * evidence[i]);
+  }
+  return energy + fitPenalty(sig, logBeta, sigma);
+}
+
 /**
  * Score all valid `(string, fret)` candidates for `midi` given an extracted harmonic signature.
  */
 export function classifyString(
-  sig: Pick<HarmonicSignature, "beta" | "betaQuality" | "hiLoDb">,
+  sig: Pick<HarmonicSignature, "beta" | "betaQuality" | "hiLoDb"> & { evidence?: Float32Array | null },
   midi: number,
   model: StringModel = activeModel,
   frames = 1,
@@ -553,7 +654,8 @@ export function classifyString(
     };
   }
 
-  const hasBeta = sig.beta !== null && sig.beta >= MIN_BETA && sig.beta <= MAX_BETA && sig.betaQuality > 0.08;
+  const evidence = sig.evidence ?? null;
+  const hasBeta = evidence !== null || sig.beta !== null && sig.beta >= MIN_BETA && sig.beta <= MAX_BETA && sig.betaQuality > 0.08;
   const hasHiLo = sig.hiLoDb !== null && Number.isFinite(sig.hiLoDb);
   const wBeta = hasBeta ? clamp(0.45 + 0.75 * sig.betaQuality, 0.45, 1.2) : 0;
   const wHiLo = hasHiLo ? (model.calibrated ? 0.32 : 0.14) : 0;
@@ -580,11 +682,22 @@ export function classifyString(
     };
   }
 
-  const logBeta = hasBeta ? Math.log(sig.beta as number) : 0;
+  const logBeta = sig.beta !== null ? Math.log(sig.beta) : 0;
+  const sigma = model.calibrated ? SIGMA_LOG_BETA_FITTED : SIGMA_LOG_BETA_STOCK;
   const raw = spots.map((sp) => {
-    const expectedBeta = predictBeta(sp.string, sp.fret, model);
+    let expectedBeta = predictBeta(sp.string, sp.fret, model);
     let energy = 0;
-    if (wBeta > 0) {
+    if (evidence) {
+      energy = spotEnergy(sig, evidence, Math.log(expectedBeta), sigma);
+      if (!model.calibrated && model.strings[sp.string].samples < 2) {
+        // Not measured on this guitar: it may as well carry the other kind of string set
+        const woundBeta = (expectedBeta * WOUND_G_BETAS[sp.string]) / model.strings[sp.string].beta0;
+        const other = spotEnergy(sig, evidence, Math.log(woundBeta), sigma);
+        if (other < energy) expectedBeta = woundBeta;
+        const least = Math.min(energy, other);
+        energy = least - Math.log((Math.exp(least - energy) + Math.exp(least - other)) / 2);
+      }
+    } else if (wBeta > 0) {
       const z = (logBeta - Math.log(expectedBeta)) / SIGMA_LOG_BETA;
       energy += 0.5 * wBeta * z * z;
     }
@@ -632,6 +745,40 @@ export function classifyString(
   };
 }
 
+const CLEAR_CONFIDENCE = 0.42;
+const CLEAR_MARGIN_STOCK = 0.75;
+
+/**
+ * Is this estimate clear enough to settle the string on its own, whatever the hand position suggests?
+ * Uncalibrated, the low E and A qualify like any other: their stiffness hardly varies between
+ * guitars. The other strings vary with the string set, so there the runner-up must be far behind.
+ */
+export function clearlyHeard(est: StringEstimate): boolean {
+  return est.confidence >= CLEAR_CONFIDENCE && (est.calibrated || est.string >= 4 || est.margin >= CLEAR_MARGIN_STOCK);
+}
+
+function combineSignatures(signatures: readonly HarmonicSignature[]): Pick<HarmonicSignature, "beta" | "betaQuality" | "hiLoDb" | "evidence"> {
+  const read = signatures.filter((s) => s.beta !== null);
+  const betas = read.map((s) => s.beta as number);
+  const qualities = read.map((s) => s.betaQuality);
+  const hiLos = signatures.filter((s) => s.hiLoDb !== null).map((s) => s.hiLoDb as number);
+  const beta = betas.length ? median(betas) : null;
+  // Consistency across looks boosts quality when several agree closely on beta
+  let betaQuality = qualities.length ? Math.max(...qualities) : 0;
+  if (betas.length >= 2 && beta !== null) {
+    const spread = median(betas.map((b) => Math.abs(Math.log(b / beta))));
+    const stability = clamp(1 - spread / 0.35, 0.45, 1.0);
+    betaQuality = clamp((median(qualities) * 0.65 + Math.max(...qualities) * 0.35) * stability, 0, 1);
+  }
+  const heard = signatures.filter((s) => s.evidence !== null);
+  let evidence: Float32Array | null = null;
+  if (heard.length) {
+    evidence = new Float32Array(GRID);
+    for (const s of heard) for (let i = 0; i < GRID; i++) evidence[i] += s.evidence![i] / heard.length;
+  }
+  return { beta, betaQuality, hiLoDb: hiLos.length ? median(hiLos) : null, evidence };
+}
+
 export interface StringTracker {
   /** Feed one audio frame; returns a fresh/refined StringEstimate when a pitched note is sounding. */
   push(frame: { buf: Float32Array; sampleRate: number; now: number; rms: number }, midi: number | null, frequency: number | null, freshAttack?: boolean): StringEstimate | null;
@@ -641,31 +788,81 @@ export interface StringTracker {
 }
 
 const SETTLE_MS = 24; // skip the noisy pick impact before locking sustain harmonics
-const WINDOW_MS = 260; // collect golden sustain frames before high partials decay away
-const MAX_NOTE_SAMPLES = 6;
+const WINDOW_MS = 230; // listen this long: on real strings later looks get worse, as high partials decay
+const LOOK_EVERY_MS = 35;
+const STRETCH = 8192; // samples of one note analysed together once that many have sounded
+const MATCH = 48; // samples that must agree exactly to join two frames
 
 /**
- * Stateful per-note harmonic aggregator.
- * Accumulates up to 6 clean sustain frames after a note onset and returns a stabilized StringEstimate.
+ * Joins the input's overlapping frames (the newest ~85 ms, handed over every ~25 ms) back into one
+ * continuous signal. The overlap is found by matching samples, not by the clock, so a late timer
+ * cannot misplace it; when nothing matches (a gap, another channel) it starts again from that frame.
+ */
+export function createStretch(capacity = STRETCH) {
+  let held = new Float32Array(0);
+  return {
+    push(buf: Float32Array): void {
+      const n = buf.length;
+      let fresh = -1; // new samples in `buf` beyond what is held
+      if (held.length >= MATCH && n > MATCH) {
+        const end = held.length;
+        for (let shift = 0; shift <= n - MATCH; shift++) {
+          const from = n - shift - MATCH;
+          let i = MATCH - 1;
+          while (i >= 0 && buf[from + i] === held[end - MATCH + i]) i--;
+          if (i < 0) {
+            fresh = shift;
+            break;
+          }
+        }
+        // Digital silence matches itself anywhere: nothing worth joining.
+        if (fresh >= 0 && held.subarray(end - MATCH).every((x) => x === held[end - 1])) fresh = -1;
+      }
+      if (fresh === 0) return;
+      if (fresh < 0) {
+        held = buf.slice(Math.max(0, n - capacity));
+        return;
+      }
+      const keep = Math.min(held.length, capacity - Math.min(fresh, capacity));
+      const next = new Float32Array(keep + fresh);
+      next.set(held.subarray(held.length - keep));
+      next.set(buf.subarray(n - fresh), keep);
+      held = next;
+    },
+    /** The newest `samples` samples, or all that is held. */
+    newest: (samples: number): Float32Array => held.subarray(Math.max(0, held.length - Math.max(0, Math.floor(samples)))),
+    reset() {
+      held = new Float32Array(0);
+    },
+  };
+}
+
+/**
+ * Stateful per-note listener. From the onset on it looks again every ~35 ms at a longer stretch of
+ * the note and returns the sharpened StringEstimate, until the listening window closes.
  */
 export function createStringTracker(getModel: () => StringModel = getActiveStringModel): StringTracker {
   let noteMidi: number | null = null;
   let startedAt = 0;
   let lastHeardAt = 0;
+  let lastLookAt = -Infinity;
   let signatures: HarmonicSignature[] = [];
   let latest: StringEstimate | null = null;
+  const stretch = createStretch();
 
-  const reset = () => {
+  const forget = () => {
     noteMidi = null;
     startedAt = 0;
     lastHeardAt = 0;
+    lastLookAt = -Infinity;
     signatures = [];
     latest = null;
   };
 
   const push: StringTracker["push"] = (frame, midi, frequency, freshAttack = false) => {
+    stretch.push(frame.buf);
     if (midi === null || frequency === null || frame.rms < 0.002) {
-      if (noteMidi !== null && frame.now - lastHeardAt > 180) reset();
+      if (noteMidi !== null && frame.now - lastHeardAt > 180) forget();
       return null;
     }
 
@@ -673,61 +870,40 @@ export function createStringTracker(getModel: () => StringModel = getActiveStrin
     if (isNewNote) {
       noteMidi = midi;
       startedAt = frame.now;
+      lastLookAt = -Infinity;
       signatures = [];
       latest = null;
     }
     lastHeardAt = frame.now;
 
-    const elapsed = frame.now - startedAt;
-    // Once we have enough clean frames or passed the sustain window, keep returning the locked estimate
-    if (signatures.length >= MAX_NOTE_SAMPLES || (elapsed > WINDOW_MS && latest !== null)) {
-      return latest;
-    }
-
-    // On the very first attack frame (< SETTLE_MS), wait one frame if we can so pick noise clears,
-    // unless only one string can physically play this pitch (instant certainty!).
-    const possible = candidatesForMidi(midi);
-    if (possible.length === 1) {
+    // Only one string can physically play this pitch: instant certainty.
+    if (candidatesForMidi(midi).length === 1) {
       latest = classifyString({ beta: null, betaQuality: 0, hiLoDb: null }, midi, getModel(), 1);
       return latest;
     }
-    if (elapsed < SETTLE_MS && signatures.length === 0 && !freshAttack) {
-      // Allow immediate single-frame check when the note was already ringing; skip only initial pick impact
-    } else if (freshAttack && elapsed < SETTLE_MS) {
-      return latest;
-    }
 
-    const sig = extractHarmonicSignature(frame.buf, frame.sampleRate, frequency);
-    if (sig.beta !== null || sig.hiLoDb !== null) {
-      signatures.push(sig);
-    }
+    const elapsed = frame.now - startedAt;
+    if (elapsed > WINDOW_MS && latest !== null) return latest;
+    if (freshAttack && elapsed < SETTLE_MS) return latest;
+    if (frame.now - lastLookAt < LOOK_EVERY_MS - 1) return latest;
+    lastLookAt = frame.now;
+
+    // Once the note alone fills more than a frame, analyse all of it that has sounded.
+    const sounded = stretch.newest((elapsed / 1000) * frame.sampleRate);
+    const sig = extractHarmonicSignature(sounded.length > frame.buf.length ? sounded : frame.buf, frame.sampleRate, frequency);
+    if (sig.beta !== null || sig.hiLoDb !== null) signatures.push(sig);
     if (!signatures.length) return latest;
 
-    const betas = signatures.filter((s) => s.beta !== null).map((s) => s.beta as number);
-    const qualities = signatures.filter((s) => s.beta !== null).map((s) => s.betaQuality);
-    const hiLos = signatures.filter((s) => s.hiLoDb !== null).map((s) => s.hiLoDb as number);
-    const aggBeta = betas.length ? median(betas) : null;
-    // Consistency across frames boosts quality when multiple frames agree closely on beta
-    let aggQuality = qualities.length ? Math.max(...qualities) : 0;
-    if (betas.length >= 2 && aggBeta !== null) {
-      const spread = median(betas.map((b) => Math.abs(Math.log(b / aggBeta))));
-      const stability = clamp(1 - spread / 0.35, 0.45, 1.0);
-      aggQuality = clamp((median(qualities) * 0.65 + Math.max(...qualities) * 0.35) * stability, 0, 1);
-    }
-    const aggHiLo = hiLos.length ? median(hiLos) : null;
-
-    latest = classifyString(
-      { beta: aggBeta, betaQuality: aggQuality, hiLoDb: aggHiLo },
-      midi,
-      getModel(),
-      signatures.length,
-    );
+    latest = classifyString(combineSignatures(signatures), midi, getModel(), signatures.length);
     return latest;
   };
 
   return {
     push,
     current: () => latest,
-    reset,
+    reset() {
+      forget();
+      stretch.reset();
+    },
   };
 }

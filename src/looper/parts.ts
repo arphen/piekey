@@ -141,3 +141,19 @@ export function requiredPartBars(
   }
   return maxBars;
 }
+
+/**
+ * Shortest loop length (from `currentBars` up) that repeats every track a whole number of times,
+ * or null when none fits: used when a removed track returns to a part that has changed since.
+ */
+export function restoredPartBars(
+  layers: readonly { nativeBars: number }[],
+  currentBars: number,
+  maxBars: number,
+): number | null {
+  const start = requiredPartBars(layers, currentBars);
+  for (let bars = Math.max(start, Math.round(currentBars)); bars <= maxBars; bars++) {
+    if (layers.every((l) => bars % Math.max(1, Math.round(l.nativeBars)) === 0)) return bars;
+  }
+  return null;
+}

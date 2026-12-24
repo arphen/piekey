@@ -75,6 +75,7 @@ export function Drawer({
   tones,
   tapped,
   onClose,
+  onCalibrate,
   mix,
   onMix,
 }: {
@@ -94,6 +95,7 @@ export function Drawer({
   tones: number[];
   tapped: number | null;
   onClose(): void;
+  onCalibrate(): void;
   mix: boolean | null; // null: there are no other tunes
   onMix(): void;
 }) {
@@ -146,6 +148,11 @@ export function Drawer({
               </select>
             </label>
           ) : null}
+          <div className="ss-actions">
+            <button type="button" onClick={onCalibrate} title="Play each open string once: tuning, string detection and timing for this input">
+              Calibrate guitar
+            </button>
+          </div>
           <RemoteMicControl input={input} variant="drawer" />
           {outputs.supported ? (
             <label className="ss-select">

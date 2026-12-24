@@ -1,6 +1,6 @@
 import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
-import { nativeContext } from "../audio/latency";
+import type { TrackChunk } from "../tunes/usePlayback";
 
 /**
  * Optional external backing audio track (MP3 / WAV / M4A / OGG) synchronized to Sing mode's
@@ -13,95 +13,113 @@ export interface LoadedBackingAudio {
   buffer: AudioBuffer;
 }
 
+const audioContext = () => Tone.getContext().rawContext as AudioContext;
+
 export async function decodeBackingAudioFile(file: File): Promise<LoadedBackingAudio> {
   if (file.size > 120 * 1024 * 1024) {
     throw new Error("Choose an audio file smaller than 120 MB.");
   }
   ensureAudio();
-  const ctx = nativeContext(Tone.getContext().rawContext as AudioContext);
+  const ctx = audioContext();
   if (!ctx) throw new Error("Audio engine is unavailable in this browser.");
   const arrayBuf = await file.arrayBuffer();
   const buffer = await ctx.decodeAudioData(arrayBuf.slice(0));
-  return {
-    name: file.name,
-    durationS: buffer.duration,
-    buffer,
-  };
+  return { name: file.name, durationS: buffer.duration, buffer };
 }
 
+/**
+ * Where in the recording a chart beat sits, in seconds. The chart runs at its own tempo; a positive
+ * offset means the recording has that much before the chart's first bar.
+ */
+export function trackPosition(beat: number, baseBpm: number, offsetMs: number): number {
+  return (beat * 60) / Math.max(20, baseBpm) + offsetMs / 1000;
+}
+
+const rateFor = (spb: number, baseBpm: number) => Math.max(0.25, Math.min(4, 60 / spb / Math.max(20, baseBpm)));
+
+/**
+ * Follows the band's own schedule (`PlaybackMix.track`) instead of starting beside it, so the
+ * recording lands on the same clock, comes round with a loop and follows a tempo change.
+ */
 export class BackingAudioPlayer {
   private source: AudioBufferSourceNode | null = null;
   private gain: GainNode | null = null;
   private volume = 0.85;
+  private track: { buffer: AudioBuffer; baseBpm: number; offsetMs: number } | null = null;
+  private anchor: TrackChunk | null = null;
 
   setVolume(vol: number): void {
     this.volume = Math.max(0, Math.min(1.2, vol));
     if (this.gain) this.gain.gain.value = this.volume;
   }
 
-  /**
-   * Start playback aligned to `beatPos` at `bpm`, respecting an optional count-in delay (`delaySec`)
-   * and user alignment offset (`offsetMs`, positive = audio starts earlier relative to the chart).
-   */
-  start(
-    buffer: AudioBuffer,
-    opts: { beatPos: number; bpm: number; baseBpm: number; delaySec: number; offsetMs: number },
-  ): void {
-    this.stop();
-    ensureAudio();
-    const ctx = nativeContext(Tone.getContext().rawContext as AudioContext);
-    if (!ctx) return;
+  /** The recording and how it sits against the chart. A change of offset is heard at once. */
+  setTrack(track: { buffer: AudioBuffer; baseBpm: number; offsetMs: number } | null): void {
+    const moved = Boolean(track && this.track && track.buffer === this.track.buffer && track.offsetMs !== this.track.offsetMs);
+    this.track = track;
+    if (!track) this.stop();
+    else if (moved && this.anchor && this.source) {
+      const ctx = audioContext();
+      if (!ctx) return;
+      const a = this.anchor;
+      // Before the chart is under way the first start simply moves; after that, cut across just ahead of now.
+      const time = Math.max(a.time, ctx.currentTime + 0.03);
+      this.begin({ ...a, beat: a.beat + (time - a.time) / a.spb, time });
+    }
+  }
 
+  follow = (chunk: TrackChunk): void => {
+    if (!this.track) return;
+    if (!this.anchor || !this.source || this.anchor.pass !== chunk.pass) return this.begin(chunk);
+    if (Math.abs(this.anchor.spb - chunk.spb) > 1e-6) {
+      this.source.playbackRate.setValueAtTime(rateFor(chunk.spb, this.track.baseBpm), chunk.time);
+      this.anchor = chunk;
+    }
+  };
+
+  private begin(chunk: TrackChunk): void {
+    const ctx = audioContext();
+    const track = this.track;
+    if (!ctx || !track) return;
+    this.release(chunk.time);
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    const rate = opts.baseBpm > 0 ? Math.max(0.5, Math.min(1.5, opts.bpm / opts.baseBpm)) : 1;
+    src.buffer = track.buffer;
+    const rate = rateFor(chunk.spb, track.baseBpm);
     src.playbackRate.value = rate;
-
     const gain = ctx.createGain();
     gain.gain.value = this.volume;
     src.connect(gain);
-
-    // Connect through Tone's master destination so volume control & output device work automatically
-    const dest = (Tone.getDestination() as unknown as { input?: AudioNode })?.input ?? ctx.destination;
-    gain.connect(dest);
-
-    const chartSec = opts.beatPos * (60 / Math.max(20, opts.baseBpm));
-    const trackOffsetSec = chartSec + opts.offsetMs / 1000;
-    const when = ctx.currentTime + Math.max(0, opts.delaySec);
-
-    if (trackOffsetSec >= 0) {
-      if (trackOffsetSec < buffer.duration) {
-        src.start(when, trackOffsetSec);
-      }
-    } else {
-      src.start(when + Math.abs(trackOffsetSec) / rate, 0);
-    }
-
+    // Through Tone's master destination, so volume control and output device work automatically
+    Tone.connect(gain, Tone.getDestination());
+    const at = trackPosition(chunk.beat, track.baseBpm, track.offsetMs);
+    if (at < 0) src.start(chunk.time - at / rate, 0);
+    else if (at < track.buffer.duration) src.start(chunk.time, at);
     this.source = src;
     this.gain = gain;
+    this.anchor = chunk;
+  }
+
+  /** Let go of the current source, at context time `at` or now. */
+  private release(at?: number): void {
+    const { source, gain } = this;
+    this.source = null;
+    this.gain = null;
+    if (!source) return;
+    source.onended = () => {
+      source.disconnect();
+      gain?.disconnect();
+    };
+    try {
+      if (at === undefined) source.stop();
+      else source.stop(at);
+    } catch {
+      source.disconnect(); // never started: past the end of the recording
+      gain?.disconnect();
+    }
   }
 
   stop(): void {
-    if (this.source) {
-      try {
-        this.source.stop();
-      } catch {
-        // already stopped
-      }
-      try {
-        this.source.disconnect();
-      } catch {
-        // ignore
-      }
-      this.source = null;
-    }
-    if (this.gain) {
-      try {
-        this.gain.disconnect();
-      } catch {
-        // ignore
-      }
-      this.gain = null;
-    }
+    this.release();
+    this.anchor = null;
   }
 }
