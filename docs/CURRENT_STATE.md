@@ -520,6 +520,7 @@ configurable axis model and shared-scale archive browser remain absent.
 | `guitar-freeplay-log-v1` | `song/freeSession.ts` | Synced Free Play exercise chapters (`FreeSessionBook`: scales, foundations, chord loops, custom exercises, neck-zone counts, tempo & pocket stats). |
 | `guitar-freeplay-prefs` | `song/useFreePlay.ts` | Band on/off, Kokoro whispers on/off, click mode. |
 | `guitar-room-render` | `pool/mode.ts` | Room mode `still`/`water`/`living`/`living-power`, default living-power (water on battery); device-local, excluded from sync/backup. |
+| `guitar-water-flow` | `components/abyssal/preference.ts` | `on`/`off`: flowing water or the earlier water behind the shell, default on; device-local, excluded from sync/backup. |
 | `guitar-pool-tier` | `pool/host.ts` | Living pool's last quality tier (0–3); device-local, excluded from sync/backup. |
 | `guitar-score-zoom` | `song/scoreZoom.ts` | The score's size/closeness across flowing, melody, and line cards (via `− / +` buttons, `Z`/`X`, trackpad pinch on flow, or Settings → Score size), as an offset from the box's automatic level; device-local, excluded from sync/backup. |
 | `guitar-rendered-room` | (none) | Earlier on/off rendered-water switch; read only to carry "on" over as Water. |

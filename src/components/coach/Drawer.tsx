@@ -11,6 +11,7 @@ import { Ear } from "../Ear";
 import { ToneTag } from "../GuitarPad";
 import { type LabelMode } from "../Fretboard";
 import { RecordingRecovery } from "../RecordingStatus";
+import { useFlowingWater } from "../abyssal/preference";
 import { ROOM_MODES, useRoomRender, type RoomMode } from "../../pool/mode";
 import { ZOOM_NAMES, useScoreZoom } from "../../song/scoreZoom";
 import { MAX_NAV_SILENCE_S, MIN_NAV_SILENCE_S, useNavSilence } from "../../nav/silence";
@@ -104,6 +105,7 @@ export function Drawer({
   const targetAcc = clampTargetAccuracy(settings.targetAccuracy);
   const accMode = targetAcc >= 0.94 ? "precision" : targetAcc <= 0.85 ? "stretch" : "balanced";
   const room = useRoomRender();
+  const flowing = useFlowingWater();
   const scoreZoom = useScoreZoom(s.box);
   const navSilence = useNavSilence();
   const live = s.running && !s.finished;
@@ -335,6 +337,9 @@ export function Drawer({
             Full screen
           </Switch>
           <Seg label="Room" value={room.mode} options={ROOM_MODES.map((mode): { value: RoomMode; label: string; title?: string } => ({ value: mode, label: ROOM_LABEL[mode], title: mode === room.mode ? room.value : undefined }))} onChange={room.set} />
+          <Switch on={flowing.on} onChange={flowing.set}>
+            Flowing water
+          </Switch>
         </section>
 
         <section>

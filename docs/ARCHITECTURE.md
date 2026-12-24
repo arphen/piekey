@@ -339,8 +339,12 @@ at 1,000 pixels on the long edge and rendering at 30 fps; inactive/hidden/reduce
 stop the animation. Resource cleanup, context-loss fallback and capability guards keep it
 independent from practice.
 
-**The lagoon** behind the whole shell is `components/AbyssalWater.tsx` (scenes, playing state, hands,
-quality) over `components/abyssal/` (`renderer.ts`, `shaders.ts`, `flowClock.ts`: raw WebGL2, no DOM).
+**The lagoon** behind the whole shell is `components/AbyssalWater.tsx`, which draws one of two waters
+from `components/abyssal/`: `FlowingWater` (default) or `ClassicWater`, the earlier single-pass WebGL1
+shader, chosen by the device-local "Flowing water" switch in Settings (`preference.ts`) and used
+wherever WebGL2 with renderable half floats is missing. Both share `scenes.ts` (stations, photographs)
+and `drive.ts` (what the rooms publish). `FlowingWater` holds playing state, hands and quality over
+`renderer.ts`, `shaders.ts` and `flowClock.ts` (raw WebGL2, no DOM).
 A 96-row stable-fluids current steps at a fixed 30 Hz and the picture glides between steps, so pace
 does not depend on frame rate. The current wants to follow drifting noise and, chiefly, the contours
 of the algae on screen (the curl of their blurred height), so the photographs steer the water that
@@ -352,8 +356,8 @@ the change-over follows a noise front with height blending, never a crossfade. T
 the established colour treatment and adds a shadow and glow in the water, a deep second layer, wet
 light along strands, and a luminance ceiling at the reading centre scaled by each scene's
 `calmCenter`. Water runs at 30 fps, at 60 while a hand or a tab change moves it; resolution starts at
-the middle tier and follows GPU timer queries and late frames. Without WebGL2 and renderable half
-floats, or when the lowest tier is too slow, the CSS photograph (`.abyssal-water-fallback`) stands in.
+the middle tier and follows GPU timer queries and late frames. When the lowest tier is too slow, or
+the context is lost, the CSS photograph (`.abyssal-water-fallback`) stands in.
 
 **Living pool** (`src/pool/`). `pool/mode.ts` stores one device-local room mode in
 `guitar-room-render` — Still, Water (`RenderedWater`), Living, or Living on power (default) — and

@@ -209,7 +209,7 @@ every push to `main`, then deploys Pages; `make check` is the same gate locally.
   Devices mount their own boundary. Changes and Reading launch into the Play room.
   Modal suspension blocks scoring, playback and automatic wake/reconnect until the modal closes;
   resume only a pause owned by that modal. Renderer preferences are device-local
-  (`guitar-room-render`, `guitar-pool-tier`, `guitar-score-zoom`); with nothing chosen the room is Living on power
+  (`guitar-room-render`, `guitar-water-flow`, `guitar-pool-tier`, `guitar-score-zoom`); with nothing chosen the room is Living on power
   (water on battery or a weak GPU); the pool uses the shared input and `pitchOf` cache,
   never its own detector, and `[data-pool]` marks rocks, calm lenses and glass on room elements.
 - Outside sessions the shell is played too (`src/nav/`, notes from fret 12 up, gated by device-local
