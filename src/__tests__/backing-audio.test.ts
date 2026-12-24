@@ -60,6 +60,35 @@ describe("a recording that plays along", () => {
     expect(last()).toMatchObject({ started: [18, 0.5], stopped: null });
   });
 
+  it("moves the start when the tempo changes before the recording's first sample", () => {
+    const p = new BackingAudioPlayer();
+    p.setTrack({ buffer: song(300), baseBpm: 60, offsetMs: -2000 });
+    p.follow(pass(0));
+    expect(last().started).toEqual([12, 0]);
+    audio.now = 10.9;
+    p.follow({ beat: 1, time: 11, spb: 0.5, pass: 0 }); // two beats in is now half a second away
+    expect(audio.sources[0].stopped).toBeLessThan(12);
+    expect(last().started).toEqual([11.5, 0]);
+  });
+
+  it("goes quiet at once when stopped, also with the next pass already booked", () => {
+    const p = player();
+    p.follow(pass(0));
+    audio.now = 17.8;
+    p.follow(pass(1));
+    expect(audio.sources.map((s) => s.stopped)).toEqual([18, null]);
+    p.stop();
+    expect(audio.sources.map((s) => s.stopped)).toEqual([17.8, 17.8]);
+  });
+
+  it("does not play on through a short turnaround once the next pass is booked", () => {
+    const p = player();
+    p.follow({ ...pass(0), until: 14 });
+    audio.now = 13.9;
+    p.follow({ beat: 0, time: 14.1, spb: 1, pass: 1 });
+    expect(audio.sources[0].stopped).toBe(14);
+  });
+
   it("changes to another recording while playing, at the place the music has reached", () => {
     const p = player();
     p.follow(pass(0));

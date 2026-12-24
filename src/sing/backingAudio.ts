@@ -44,6 +44,7 @@ const rateFor = (spb: number, baseBpm: number) => Math.max(0.25, Math.min(4, 60 
  */
 export class BackingAudioPlayer {
   private source: AudioBufferSourceNode | null = null;
+  private sounding = new Map<AudioBufferSourceNode, number>(); // every source not yet over, and when it is due to stop
   private gain: GainNode | null = null;
   private volume = 0.85;
   private track: { buffer: AudioBuffer; baseBpm: number; offsetMs: number } | null = null;
@@ -78,12 +79,14 @@ export class BackingAudioPlayer {
       this.until = null;
       this.begin(chunk);
     } else if (Math.abs(this.anchor.spb - chunk.spb) > 1e-6) {
+      // Still ahead of the recording's first sample: the new tempo moves its start as well
+      if (trackPosition(chunk.beat, this.track.baseBpm, this.track.offsetMs) < 0) this.begin(chunk);
       this.source?.playbackRate.setValueAtTime(rateFor(chunk.spb, this.track.baseBpm), chunk.time);
       this.anchor = chunk;
     }
     if (chunk.until !== undefined) {
       this.until = chunk.until;
-      this.source?.stop(chunk.until);
+      if (this.source) this.stopAt(this.source, chunk.until);
     }
   };
 
@@ -105,26 +108,37 @@ export class BackingAudioPlayer {
     // Through Tone's master destination, so volume control and output device work automatically
     Tone.connect(gain, Tone.getDestination());
     src.onended = () => {
+      this.sounding.delete(src);
       src.disconnect();
       gain.disconnect();
     };
     src.start(at < 0 ? chunk.time - at / rate : chunk.time, Math.max(0, at));
-    if (this.until !== null) src.stop(this.until);
+    this.sounding.set(src, Infinity);
+    if (this.until !== null) this.stopAt(src, this.until);
     this.source = src;
     this.gain = gain;
   }
 
-  /** Let go of the current source, at context time `at` or now. */
-  private release(at?: number): void {
+  private stopAt(source: AudioBufferSourceNode, time: number): void {
+    this.sounding.set(source, time);
+    source.stop(time);
+  }
+
+  /** Let go of the current source at context time `at`, or earlier where it was to fall silent already. */
+  private release(at: number): void {
     const { source } = this;
     this.source = null;
     this.gain = null;
-    if (at === undefined) source?.stop();
-    else source?.stop(at);
+    const due = source && this.sounding.get(source);
+    if (source && due != null) this.stopAt(source, Math.min(at, due));
   }
 
   stop(): void {
-    this.release();
+    // Also one that was let go of but plays on until the next pass
+    for (const source of this.sounding.keys()) source.stop();
+    this.sounding.clear();
+    this.source = null;
+    this.gain = null;
     this.anchor = null;
     this.until = null;
   }
