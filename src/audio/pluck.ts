@@ -156,7 +156,8 @@ function bufferFor(ctx: BaseAudioContext, midi: number): AudioBuffer {
 }
 
 export class BufferPluck {
-  private last: { src: AudioBufferSourceNode; g: GainNode; nodes: AudioNode[] } | null = null;
+  private last: { src: AudioBufferSourceNode; g: GainNode; start: number } | null = null;
+  private active = new Set<NonNullable<BufferPluck["last"]>>();
   private seq = 0;
 
   /**
@@ -223,7 +224,9 @@ export class BufferPluck {
       }
     }
 
+    const voice = { src, g, start: time };
     src.onended = () => {
+      this.active.delete(voice);
       for (const n of nodes) {
         try {
           n.disconnect();
@@ -233,7 +236,20 @@ export class BufferPluck {
       }
     };
     src.start(time);
-    this.last = { src, g, nodes };
+    this.last = voice;
+    this.active.add(voice);
+  }
+
+  /** Silences what sounds, and what is booked but has not begun. */
+  stopAll(): void {
+    const now = Tone.getContext().rawContext.currentTime;
+    for (const { src, g, start } of this.active) {
+      g.gain.cancelScheduledValues(now);
+      if (start <= now) g.gain.setTargetAtTime(0, now, 0.015);
+      src.stop(start > now ? now : now + 0.1);
+    }
+    this.active.clear();
+    this.last = null;
   }
 }
 

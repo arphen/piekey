@@ -88,7 +88,7 @@ export function categoryOffsetDb(level: number): number {
 export function categoryRoomScale(category: AudioCategory): number {
   const l = readAudioVolume()[category];
   if (l <= 0) return 0;
-  return Math.min(1.5, Math.pow(l / 100, 1.6));
+  return 10 ** (categoryOffsetDb(l) / 20);
 }
 
 /** SpeechSynthesis utterance volume (0..1), honoring master volume, mute and cues balance. */
@@ -181,15 +181,26 @@ export function subscribeAudioVolume(listener: () => void): () => void {
   };
 }
 
-function applyVolumeDb(vol: Tone.Volume, db: number, immediate = false): void {
+/**
+ * Moves a fader without a click. It approaches the level (setTarget) instead of ramping to it: Chrome forgets
+ * a ramp that ends while nothing sounds through the node and keeps the old gain, so a bus brought back up
+ * just as the music stopped stayed silent.
+ */
+export function applyVolumeDb(vol: Tone.Volume, db: number, immediate = false): void {
   try {
     const param = vol.volume as unknown as {
       value?: number;
+      setRampPoint?: (t: number) => void;
+      setTargetAtTime?: (v: number, t: number, constant: number) => void;
       linearRampTo?: (v: number, t: number) => void;
       rampTo?: (v: number, t: number) => void;
     };
     if (!param) return;
-    if (!immediate && typeof param.linearRampTo === "function") {
+    if (!immediate && typeof param.setTargetAtTime === "function" && typeof param.setRampPoint === "function") {
+      const now = vol.immediate();
+      param.setRampPoint(now);
+      param.setTargetAtTime(db, now, 0.01);
+    } else if (!immediate && typeof param.linearRampTo === "function") {
       param.linearRampTo(db, 0.025);
     } else if (!immediate && Number.isFinite(db) && typeof param.rampTo === "function") {
       param.rampTo(db, 0.025);
@@ -205,12 +216,6 @@ function applyVolumeDb(vol: Tone.Volume, db: number, immediate = false): void {
 export function attachMasterVolume(masterNode: Tone.Volume): () => void {
   const sync = (immediate: boolean) => {
     const s = readAudioVolume();
-    const silent = s.muted || s.master <= 0;
-    try {
-      Tone.getDestination().mute = silent;
-    } catch {
-      /* ignore in tests */
-    }
     applyVolumeDb(masterNode, masterGainDb(s.master, s.muted), immediate);
   };
   sync(true);

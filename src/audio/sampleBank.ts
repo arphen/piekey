@@ -37,7 +37,9 @@ interface DecodedBank {
 }
 
 const statuses = new Map<SpriteBankId, BankStatus>();
-const inflight = new Map<SpriteBankId, Promise<boolean>>();
+let inflight = new WeakMap<BaseAudioContext, Map<SpriteBankId, Promise<boolean>>>(); // a bank belongs to one context
+const failedAt = new Map<SpriteBankId, number>();
+const RETRY_MS = 10_000; // every note asks for its bank, so a failed download must not start again on each
 const banks = new WeakMap<BaseAudioContext, Map<SpriteBankId, DecodedBank>>();
 const bankListeners = new Set<() => void>();
 
@@ -182,9 +184,14 @@ export function ensureSampleBank(bank: SpriteBankId): Promise<boolean> {
     setStatus(bank, "ready");
     return Promise.resolve(true);
   }
-  const existing = inflight.get(bank);
+  let loads = inflight.get(ctx);
+  if (!loads) inflight.set(ctx, (loads = new Map()));
+  const existing = loads.get(bank);
   if (existing) return existing;
+  const failed = failedAt.get(bank);
+  if (failed !== undefined && Date.now() - failed < RETRY_MS) return Promise.resolve(false);
 
+  const current = () => rawContext() === ctx; // a context replaced meanwhile no longer speaks for the bank
   setStatus(bank, "loading");
   const promise = (async () => {
     try {
@@ -193,16 +200,18 @@ export function ensureSampleBank(bank: SpriteBankId): Promise<boolean> {
       const arr = await resp.arrayBuffer();
       const sprite = await ctx.decodeAudioData(arr);
       ctxBanks(ctx).set(bank, decodeBankClips(ctx, bank, sprite));
-      setStatus(bank, "ready");
+      failedAt.delete(bank);
+      if (current()) setStatus(bank, "ready");
       return true;
     } catch {
-      setStatus(bank, "error");
+      failedAt.set(bank, Date.now());
+      if (current()) setStatus(bank, "error");
       return false;
     } finally {
-      inflight.delete(bank);
+      loads.delete(bank);
     }
   })();
-  inflight.set(bank, promise);
+  loads.set(bank, promise);
   return promise;
 }
 
@@ -401,7 +410,8 @@ export function useToneBankStatus(tone: GuitarTone): BankStatus {
 /** Test-only helper to clear cached status/counters. */
 export function resetSampleBankForTests(): void {
   statuses.clear();
-  inflight.clear();
+  inflight = new WeakMap();
+  failedAt.clear();
   guitarHitSeq = 0;
   pianoHitSeq = 0;
   bassHitSeq = 0;

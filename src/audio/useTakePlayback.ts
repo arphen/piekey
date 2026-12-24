@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Tone from "tone";
 import { ensureAudio } from "./context";
+import { MAKEUP_TRIM } from "./volume";
 
 type Phase = "stopped" | "starting" | "playing" | "paused" | "ended" | "error";
 interface PlaybackState {
@@ -22,20 +23,21 @@ function seekEnd(audio: HTMLAudioElement): number | null {
 /** One read-only media player for a comparison, routed through the app's shared output. */
 export function useTakePlayback() {
   const [state, setState] = useState<PlaybackState>(EMPTY);
-  const player = useRef<{ audio: HTMLAudioElement; source: MediaElementAudioSourceNode; removeListeners(): void }>();
+  const player = useRef<{ audio: HTMLAudioElement; source: MediaElementAudioSourceNode; gain: GainNode; removeListeners(): void }>();
   const current = useRef<{ id: string; url: string }>();
   const generation = useRef(0);
   const alive = useRef(true);
   const update = useCallback((phase?: Phase, error: string | null = null) => {
     const audio = player.current?.audio;
     if (!alive.current || !audio || !current.current) return;
-    setState((previous) => ({
+    // The pause that follows a failure must not cover it up.
+    setState((previous) => phase === "paused" && previous.phase === "error" ? previous : ({
       id: current.current?.id ?? null,
       phase: phase ?? previous.phase,
       position: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
       duration: Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : null,
       seekEnd: seekEnd(audio),
-      error,
+      error: error ?? (phase === undefined && previous.phase === "error" ? previous.error : null),
     }));
   }, []);
   const stop = useCallback(() => {
@@ -52,6 +54,7 @@ export function useTakePlayback() {
       stop();
       player.current?.removeListeners();
       player.current?.source.disconnect();
+      player.current?.gain.disconnect();
       player.current = undefined;
     };
   }, [stop]);
@@ -63,8 +66,12 @@ export function useTakePlayback() {
       if (!player.current) {
         const audio = document.createElement("audio");
         audio.preload = "metadata";
-        const source = (Tone.getContext().rawContext as AudioContext).createMediaElementSource(audio);
-        Tone.connect(source, Tone.getDestination());
+        const ctx = Tone.getContext().rawContext as AudioContext;
+        const source = ctx.createMediaElementSource(audio);
+        const gain = ctx.createGain();
+        gain.gain.value = MAKEUP_TRIM;
+        source.connect(gain);
+        Tone.connect(gain, Tone.getDestination());
         const refresh = () => update();
         const playing = () => update("playing");
         const paused = () => update(audio.ended ? "ended" : "paused");
@@ -75,7 +82,7 @@ export function useTakePlayback() {
         audio.addEventListener("pause", paused);
         audio.addEventListener("ended", ended);
         audio.addEventListener("error", failed);
-        player.current = { audio, source, removeListeners() {
+        player.current = { audio, source, gain, removeListeners() {
           for (const event of ["timeupdate", "durationchange", "loadedmetadata", "seeked"]) audio.removeEventListener(event, refresh);
           audio.removeEventListener("playing", playing);
           audio.removeEventListener("pause", paused);
