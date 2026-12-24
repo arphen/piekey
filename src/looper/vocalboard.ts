@@ -1,25 +1,29 @@
 import type { AutotuneScale } from "./autotune";
 import { loopFromSecondPass } from "./dsp";
+import { buildSpace, chorusSwingS, type FxStage, type SpaceSettings } from "./fxBlocks";
 import {
   clamp,
+  dbToGain,
   makeSoftLimiterCurve,
-  makeTapeSatCurve,
   makeVocalWarmthCurve,
   reverbIrBuffer,
+  reverbWetGain,
   smoothParam,
+  STAGE_RANGE,
   type ReverbType,
 } from "./fxDsp";
-import { delayDivisionBeats, type DelayDivision } from "./presets";
+import { defaultLayerFx, delayDivisionBeats, TONE_PRESETS, type DelayDivision, type LayerFx } from "./presets";
 
 // Dedicated real-time & offline studio vocal effects rig for Piekey's looper.
 // Signal chain:
 //   Plosive HPF (95 Hz) -> Noise Gate -> Vocal Sculpt EQ (Warmth / Presence / Air / De-Ess)
 //   -> Optical Vocal Comp -> Tube Preamp Warmth / Radio Filter
-//   -> Parallel Stereo Doubler + Slap/Ping-Pong Vocal Echo + Pre-Delayed Studio Plate/Room/Hall Reverb
+//   -> Stereo Doubler -> Slap/Ping-Pong Vocal Echo -> Pre-Delayed Studio Plate/Room/Hall Reverb
 //   -> Transparent Soft Ceiling Limiter.
 //
-// Supports smooth, click-free live AudioParam updates (zero graph rebuild while dragging knobs)
-// and identical offline rendering when Print FX is enabled on recorded vocal tracks.
+// Supports smooth, click-free live AudioParam updates (zero graph rebuild while dragging knobs).
+// Printing splits the rack as the pedalboard does: the tone is baked into the mono take, while doubler,
+// echo and reverb become the track's own effects (`printedVocalFx`) and so stay in stereo.
 
 export type VocalDelayDivision = "slap" | DelayDivision;
 
@@ -301,15 +305,115 @@ export function vocalTopologyKey(s: VocalBoardState): string {
 }
 
 export interface BuiltVocalGraph {
-  gateGain: GainNode | null;
   update(state: VocalBoardState, bpm: number): void;
+  /** Fades in over a graph that is being released, once the first sound is through (`lateS`). */
+  enter(lateS: number): void;
+  /** Fades out, then lets go of the nodes, so a module can be switched mid-phrase. */
+  release(lateS: number): void;
   dispose(): void;
+}
+
+const SWITCH_FADE_S = 0.012;
+
+/** Old and new chain overlap while one is swapped for the other; the two fades add up to 1. */
+export function enterFade(ctx: BaseAudioContext, gain: AudioParam, lateS: number): void {
+  gain.value = 0;
+  smoothParam(gain, 1, ctx.currentTime + lateS, SWITCH_FADE_S);
+}
+
+export function releaseFade(ctx: BaseAudioContext, gain: AudioParam, lateS: number, done: () => void): void {
+  smoothParam(gain, 0, ctx.currentTime + lateS, SWITCH_FADE_S);
+  window.setTimeout(done, lateS * 1000 + SWITCH_FADE_S * 8000);
+}
+
+/** A dry rack's reverb goes further than a track's reverb slider: 62 % here is 100 % there. */
+const VOCAL_REVERB_LIFT = 1.607;
+const DOUBLER_LEVEL = 0.85;
+
+/** A slap is one quick answer, so its repeats fade about three times faster. */
+const SLAP_FEEDBACK = 0.33;
+
+/** Voice and spaces share the headroom: a deep reverb or echo setting sets the voice itself back. */
+function voiceShare(s: VocalBoardState): number {
+  const revDip = s.reverb.on ? Math.max(0, s.reverb.mix / 100 - 0.35) * 0.78 : 0;
+  const delayDip = s.delay.on ? Math.max(0, s.delay.mix / 100 - 0.55) * 0.45 : 0;
+  return clamp(1 - revDip - delayDip, 0.3, 1);
+}
+
+/** Reverb amount on the track's scale. It also hears the doubles and repeats, so it takes back what they add. */
+function reverbAmount(s: VocalBoardState): number {
+  const doubles = s.doubler.on ? (s.doubler.mix / 100) * DOUBLER_LEVEL : 0;
+  const repeats = s.delay.on ? s.delay.mix / 100 : 0;
+  return (s.reverb.mix * VOCAL_REVERB_LIFT) / Math.sqrt(voiceShare(s) ** 2 + doubles ** 2 + repeats ** 2);
+}
+
+/** `inMono`: each ping-pong repeat sounds in one ear only; folded to the middle it needs 3 dB to stay as loud. */
+function echoSettings(s: VocalBoardState, bpm: number, inMono: boolean): SpaceSettings {
+  return {
+    chorus: null,
+    echo: {
+      seconds: vocalDelaySeconds(s.delay.div, bpm),
+      feedback: s.delay.feedback * (s.delay.div === "slap" ? SLAP_FEEDBACK : 1),
+      mix: (s.delay.mix / voiceShare(s)) * (inMono && s.delay.pingPong ? Math.SQRT2 : 1),
+      pingPong: s.delay.pingPong,
+    },
+  };
+}
+
+/**
+ * The rack's doubler, echo and reverb as effects of the recorded track (`share` 0..1 = monitor FX mix). The
+ * slap has no tempo division, so it is printed into the take instead.
+ */
+export function printedVocalFx(s: VocalBoardState, share = 1): LayerFx {
+  const fx = defaultLayerFx("clean");
+  if (!s.enabled) return fx;
+  const amount = (pct: number) => Math.min(100, Math.round(pct * clamp(share, 0, 1)));
+  if (s.doubler.on) fx.doubler = amount(s.doubler.mix / voiceShare(s));
+  if (s.delay.on && s.delay.div !== "slap") {
+    fx.delay = amount(s.delay.mix / voiceShare(s));
+    fx.delayFeedback = s.delay.feedback;
+    fx.delayDiv = s.delay.div;
+    fx.pingPong = s.delay.pingPong;
+  }
+  if (s.reverb.on) {
+    fx.reverb = amount(reverbAmount(s));
+    fx.reverbType = s.reverb.type;
+  }
+  return fx;
+}
+
+const GATE_FLOOR_DB = -28;
+/** Level the gate's fixed curve opens at; the threshold knob brings the voice to it. */
+const GATE_REF_DB = -30;
+
+/** Reads the follower as the RMS level of a sung vowel. */
+const GATE_LEVEL_SCALE = 1.2;
+
+const curveOf = (n: number, f: (x: number) => number): Float32Array<ArrayBuffer> => {
+  const curve = new Float32Array(new ArrayBuffer(n * 4));
+  for (let i = 0; i < n; i++) curve[i] = f((i * 2) / (n - 1) - 1);
+  return curve;
+};
+let gateCurves: { level: Float32Array<ArrayBuffer>; positive: Float32Array<ArrayBuffer>; law: Float32Array<ArrayBuffer> } | null = null;
+
+/** The follower works on the square root of loudness, so quiet detail survives the curve lookup. */
+function voiceGateCurves() {
+  gateCurves ??= {
+    level: curveOf(4097, (x) => Math.sqrt(Math.abs(x))),
+    positive: curveOf(3, (x) => Math.max(0, x)),
+    law: curveOf(4097, (e) => {
+      const db = 40 * Math.log10(Math.max(1e-4, e * GATE_LEVEL_SCALE)) - GATE_REF_DB;
+      return dbToGain(clamp(db * 2.5, GATE_FLOOR_DB, 0));
+    }),
+  };
+  return gateCurves;
 }
 
 /**
  * Build a studio-grade stereo Vocal FX graph on any BaseAudioContext (live interactive monitor
  * or OfflineAudioContext). Returns a smooth `.update(state, bpm)` handle so dragging any slider
- * adjusts AudioParams click-free without tearing down delay lines or reverb tails.
+ * adjusts AudioParams click-free without tearing down delay lines or reverb tails. `toneOnly` leaves
+ * out what `printedVocalFx` hands to the track.
  */
 export function buildVocalBoardGraph(
   ctx: BaseAudioContext,
@@ -318,350 +422,279 @@ export function buildVocalBoardGraph(
   initialState: VocalBoardState,
   initialBpm: number,
   startAt = 0,
+  toneOnly = false,
 ): BuiltVocalGraph {
   const nodes: AudioNode[] = [];
   const oscs: OscillatorNode[] = [];
+  const updates: ((state: VocalBoardState, bpm: number) => void)[] = [];
+  let echo: FxStage<SpaceSettings> | null = null;
+  let settled = false;
   const track = <T extends AudioNode>(n: T): T => {
     nodes.push(n);
     return n;
   };
+  const gain = (value = 1): GainNode => {
+    const g = track(ctx.createGain());
+    g.gain.value = value;
+    return g;
+  };
+  const filter = (type: BiquadFilterType, hz: number, q?: number, db?: number): BiquadFilterNode => {
+    const f = track(ctx.createBiquadFilter());
+    f.type = type;
+    f.frequency.value = hz;
+    if (q !== undefined) f.Q.value = q;
+    if (db !== undefined) f.gain.value = db;
+    return f;
+  };
+  const shaper = (curve: Float32Array<ArrayBuffer>, oversample: OverSampleType = "none"): WaveShaperNode => {
+    const w = track(ctx.createWaveShaper());
+    w.curve = curve;
+    w.oversample = oversample;
+    return w;
+  };
+  const chain = (...path: AudioNode[]): AudioNode => {
+    for (let i = 1; i < path.length; i++) path[i - 1].connect(path[i]);
+    return path[path.length - 1];
+  };
+  /** Jumps to its setting when the graph is built, glides afterwards. */
+  const move = (param: AudioParam, value: number, glideS = 0.015) => {
+    if (settled) smoothParam(param, value, ctx.currentTime, glideS);
+    else param.value = value;
+  };
 
   // Plosive / mic-stand rumble high-pass (always active, transparent 92 Hz)
-  const hpf = track(ctx.createBiquadFilter());
-  hpf.type = "highpass";
-  hpf.frequency.value = 92;
-  hpf.Q.value = 0.707;
+  const hpf = filter("highpass", 92, -3.01); // Q in dB: flat down to the corner
   inputMono.connect(hpf);
   let cur: AudioNode = hpf;
 
-  // Dynamic pointers updated smoothly in `update()`
-  let gateGain: GainNode | null = null;
-  let warmEq: BiquadFilterNode | null = null;
-  let presEq: BiquadFilterNode | null = null;
-  let airEq: BiquadFilterNode | null = null;
-  let deEssEq: BiquadFilterNode | null = null;
-  let compNode: DynamicsCompressorNode | null = null;
-  let compMakeup: GainNode | null = null;
-  let drivePre: GainNode | null = null;
-  let driveShaper: WaveShaperNode | null = null;
-  let drivePost: GainNode | null = null;
-  let radioHp: BiquadFilterNode | null = null;
-  let radioLp: BiquadFilterNode | null = null;
-  let lastDriveCurve = -1;
-  let dblWetL: GainNode | null = null;
-  let dblWetR: GainNode | null = null;
-  let dblModL: GainNode | null = null;
-  let dblModR: GainNode | null = null;
-  let delayL: DelayNode | null = null;
-  let delayR: DelayNode | null = null;
-  let delayFb: GainNode | null = null;
-  let delayWet: GainNode | null = null;
-  let revPreDelay: DelayNode | null = null;
-  let revWet: GainNode | null = null;
-  let dryVocalGain: GainNode | null = null;
-
   if (initialState.enabled) {
-    // 1. Optional smooth Noise Gate (driven by live envelope follower or offline envelope schedule)
+    // 1. Noise gate, followed in the audio graph itself: the same live, printed and on any display
     if (initialState.gate.on) {
-      gateGain = track(ctx.createGain());
-      gateGain.gain.value = 1;
-      cur.connect(gateGain);
-      cur = gateGain;
+      const curves = voiceGateCurves();
+      const sense = gain();
+      const fast = chain(hpf, sense, shaper(curves.level), filter("lowpass", 22, -6), filter("lowpass", 55, -6));
+      // Opens with the fast follower, closes with the slow one: word endings are not clipped off
+      const slow = filter("lowpass", 3, -6);
+      const env = gain();
+      const rise = gain();
+      const minusSlow = gain(-1);
+      chain(fast, slow, env);
+      chain(slow, minusSlow, rise);
+      chain(fast, rise, shaper(curves.positive), env);
+      const gate = gain(0);
+      chain(env, shaper(curves.law)).connect(gate.gain);
+      cur = chain(cur, gate);
+      updates.push((s) => move(sense.gain, dbToGain(GATE_REF_DB - (-60 + (s.gate.threshold / 100) * 34))));
     }
 
     // 2. Always-wired 4-band Studio Vocal Tone Sculpt (zero rebuild on EQ/de-ess drag!)
-    warmEq = track(ctx.createBiquadFilter());
-    warmEq.type = "lowshelf";
-    warmEq.frequency.value = 215;
-
-    presEq = track(ctx.createBiquadFilter());
-    presEq.type = "peaking";
-    presEq.frequency.value = 3200;
-    presEq.Q.value = 1.05;
-
-    airEq = track(ctx.createBiquadFilter());
-    airEq.type = "highshelf";
-    airEq.frequency.value = 9800;
-
-    deEssEq = track(ctx.createBiquadFilter());
-    deEssEq.type = "peaking";
-    deEssEq.frequency.value = 6850;
-    deEssEq.Q.value = 2.6;
-
-    cur.connect(warmEq);
-    warmEq.connect(presEq);
-    presEq.connect(airEq);
-    airEq.connect(deEssEq);
-    cur = deEssEq;
+    const warmEq = filter("lowshelf", 215);
+    const presEq = filter("peaking", 3200, 1.05);
+    const airEq = filter("highshelf", 9800);
+    const deEssEq = filter("peaking", 6850, 2.6);
+    cur = chain(cur, warmEq, presEq, airEq, deEssEq);
+    updates.push((s) => {
+      move(warmEq.gain, s.tone.warmth);
+      move(presEq.gain, s.tone.presence);
+      move(airEq.gain, s.tone.air);
+      move(deEssEq.gain, -(s.tone.deEss / 100) * 9.5);
+    });
 
     // 3. LA-2A Style Smooth Optical Vocal Compressor
     if (initialState.comp.on && typeof ctx.createDynamicsCompressor === "function") {
-      compNode = track(ctx.createDynamicsCompressor());
-      compNode.knee.value = 18;
-      compNode.attack.value = 0.012;
-      compNode.release.value = 0.17;
-      compMakeup = track(ctx.createGain());
-      cur.connect(compNode);
-      compNode.connect(compMakeup);
-      cur = compMakeup;
+      const comp = track(ctx.createDynamicsCompressor());
+      comp.knee.value = 18;
+      comp.attack.value = 0.012;
+      comp.release.value = 0.17;
+      const makeup = gain();
+      cur = chain(cur, comp, makeup);
+      updates.push((s) => {
+        const amt = s.comp.amount / 100;
+        move(comp.threshold, -14 - amt * 24, 0.02);
+        move(comp.ratio, 2.0 + amt * 5.5, 0.02);
+        move(makeup.gain, 1 + amt * 0.42, 0.02);
+      });
     }
 
     // 4. Analog Tube Preamp Warmth + Vintage Radio/Megaphone Bandpass
     if (initialState.warmthFx.on) {
-      if (typeof ctx.createWaveShaper === "function") {
-        drivePre = track(ctx.createGain());
-        driveShaper = track(ctx.createWaveShaper());
-        driveShaper.oversample = "4x";
-        const dcHpf = track(ctx.createBiquadFilter());
-        dcHpf.type = "highpass";
-        dcHpf.frequency.value = 32;
-        drivePost = track(ctx.createGain());
-        cur.connect(drivePre);
-        drivePre.connect(driveShaper);
-        driveShaper.connect(dcHpf);
-        dcHpf.connect(drivePost);
-        cur = drivePost;
-      }
-      radioHp = track(ctx.createBiquadFilter());
-      radioHp.type = "highpass";
-      radioHp.Q.value = 0.85;
-      radioLp = track(ctx.createBiquadFilter());
-      radioLp.type = "lowpass";
-      radioLp.Q.value = 0.95;
-      cur.connect(radioHp);
-      radioHp.connect(radioLp);
-      cur = radioLp;
+      const pre = gain();
+      const post = gain();
+      cur = chain(cur, pre, shaper(makeVocalWarmthCurve(), "4x"), filter("highpass", 32), post);
+      updates.push(warmthDrive(ctx, pre.gain, post.gain));
+
+      const radioHp = filter("highpass", 25, 0.85);
+      const radioLp = filter("lowpass", 19500, 0.95);
+      cur = chain(cur, radioHp, radioLp);
+      updates.push((s) => {
+        const [lowHz, highHz] = radioBand(s.warmthFx.radio);
+        move(radioHp.frequency, lowHz, 0.02);
+        move(radioLp.frequency, highHz, 0.02);
+      });
     }
 
-    // 5. Stereo Parallel FX Bus (Dry Center + Wide Stereo Doubler + Ping-Pong/Slap Echo + Pre-Delayed Reverb)
-    const stereoMerger = typeof ctx.createChannelMerger === "function" ? track(ctx.createChannelMerger(2)) : null;
-    const sumL = track(ctx.createGain());
-    const sumR = track(ctx.createGain());
-    const fxOut = track(ctx.createGain());
-    dryVocalGain = track(ctx.createGain());
-    dryVocalGain.gain.value = 1;
+    const voice = gain();
+    cur = chain(cur, voice);
+    // The looper pans a mono track 3 dB down and a stereo one not at all; keep a printed voice at one level
+    const fx = printedVocalFx(initialState);
+    const widened = toneOnly && ((fx.doubler ?? 0) > 1 || (fx.delay > 1 && fx.pingPong));
+    updates.push((s) => move(voice.gain, voiceShare(s) * (widened ? Math.SQRT1_2 : 1), 0.02));
 
-    // Center dry vocal feeds both L and R equally
-    cur.connect(dryVocalGain);
-    dryVocalGain.connect(sumL);
-    dryVocalGain.connect(sumR);
-
-    // 5a. True Stereo Haas + Micro-Pitch Vocal Doubler (HPF 240 Hz keeps center body rock-solid!)
-    if (initialState.doubler.on && typeof ctx.createDelay === "function") {
-      const dblHp = track(ctx.createBiquadFilter());
-      dblHp.type = "highpass";
-      dblHp.frequency.value = 240;
-      const dL = track(ctx.createDelay(0.1));
-      dL.delayTime.value = 0.012;
-      const dR = track(ctx.createDelay(0.1));
-      dR.delayTime.value = 0.021;
-
-      if (typeof ctx.createOscillator === "function") {
-        const lfoL = track(ctx.createOscillator());
-        lfoL.type = "sine";
-        lfoL.frequency.value = 0.42;
-        const lfoR = track(ctx.createOscillator());
-        lfoR.type = "sine";
-        lfoR.frequency.value = 0.57;
-        dblModL = track(ctx.createGain());
-        dblModR = track(ctx.createGain());
-        lfoL.connect(dblModL);
-        dblModL.connect(dL.delayTime);
-        lfoR.connect(dblModR);
-        dblModR.connect(dR.delayTime);
-        lfoL.start(startAt);
-        lfoR.start(startAt);
-        oscs.push(lfoL, lfoR);
-      }
-
-      dblWetL = track(ctx.createGain());
-      dblWetR = track(ctx.createGain());
-      cur.connect(dblHp);
-      dblHp.connect(dL);
-      dblHp.connect(dR);
-      dL.connect(dblWetL);
-      dR.connect(dblWetR);
-      dblWetL.connect(sumL);
-      dblWetR.connect(sumR);
+    // 5. Doubler, echo and reverb, in the order and with the levels a recorded track has them
+    if (initialState.doubler.on && !toneOnly) {
+      const sum = gain();
+      const both = track(ctx.createChannelMerger(2));
+      const low = filter("highpass", 220); // the middle keeps the body
+      cur.connect(low);
+      ([[0.013, 0.42], [0.021, 0.57]] as const).forEach(([delayS, hz], ear) => {
+        const line = track(ctx.createDelay(0.1));
+        line.delayTime.value = delayS;
+        const lfo = track(ctx.createOscillator());
+        lfo.frequency.value = hz;
+        const swing = gain();
+        chain(lfo, swing).connect(line.delayTime);
+        lfo.start(startAt);
+        oscs.push(lfo);
+        const wet = gain();
+        chain(low, line, wet).connect(both, 0, ear);
+        updates.push((s) => {
+          // The same bend in both ears, 9 cents at full width: two takes by one singer
+          move(swing.gain, chorusSwingS(3 + (s.doubler.width / 100) * 6, hz));
+          move(wet.gain, ((s.doubler.mix / 100) * DOUBLER_LEVEL) / voiceShare(s));
+        });
+      });
+      cur.connect(sum);
+      both.connect(sum);
+      cur = sum;
     }
 
-    // 5b. Vocal Slapback / Stereo Ping-Pong Echo (band-limited 320 Hz - 3.3 kHz + tape saturation)
-    if (initialState.delay.on && typeof ctx.createDelay === "function") {
-      const dHp = track(ctx.createBiquadFilter());
-      dHp.type = "highpass";
-      dHp.frequency.value = 320;
-      const dLp = track(ctx.createBiquadFilter());
-      dLp.type = "lowpass";
-      dLp.frequency.value = 4600;
-      delayFb = track(ctx.createGain());
-      delayWet = track(ctx.createGain());
-
-      cur.connect(dHp);
-      dHp.connect(dLp);
-
-      if (initialState.delay.pingPong) {
-        delayL = track(ctx.createDelay(2.2));
-        delayR = track(ctx.createDelay(2.2));
-        const fbSat = typeof ctx.createWaveShaper === "function" ? track(ctx.createWaveShaper()) : null;
-        if (fbSat) fbSat.curve = makeTapeSatCurve();
-
-        dLp.connect(delayL);
-        delayL.connect(delayR);
-        if (fbSat) {
-          delayR.connect(fbSat);
-          fbSat.connect(delayFb);
-        } else {
-          delayR.connect(delayFb);
-        }
-        delayFb.connect(delayL);
-
-        const ppMerge = stereoMerger ? track(ctx.createChannelMerger(2)) : null;
-        if (ppMerge) {
-          delayL.connect(ppMerge, 0, 0);
-          delayR.connect(ppMerge, 0, 1);
-          ppMerge.connect(delayWet);
-          delayWet.connect(fxOut);
-        } else {
-          delayL.connect(delayWet);
-          delayR.connect(delayWet);
-          delayWet.connect(sumL);
-          delayWet.connect(sumR);
-        }
-      } else {
-        delayL = track(ctx.createDelay(2.2));
-        dLp.connect(delayL);
-        delayL.connect(delayFb);
-        delayFb.connect(dLp);
-        delayL.connect(delayWet);
-        delayWet.connect(sumL);
-        delayWet.connect(sumR);
-      }
+    const slap = initialState.delay.div === "slap";
+    if (initialState.delay.on && (!toneOnly || slap)) {
+      const stage = buildSpace(ctx, echoSettings(initialState, initialBpm, toneOnly), startAt);
+      echo = stage;
+      cur.connect(stage.input);
+      cur = stage.output;
+      updates.push((s, bpm) => {
+        if (settled) stage.update(echoSettings(s, bpm, toneOnly));
+      });
     }
 
-    // 5c. Pre-Delayed Studio Stereo Reverb (Plate / Room / Spring / Hall)
-    if (initialState.reverb.on && typeof ctx.createConvolver === "function") {
-      revPreDelay = typeof ctx.createDelay === "function" ? track(ctx.createDelay(0.15)) : null;
+    if (initialState.reverb.on && !toneOnly && typeof ctx.createConvolver === "function") {
+      const sum = gain();
+      const gap = track(ctx.createDelay(0.15));
       const conv = track(ctx.createConvolver());
       conv.normalize = false;
       conv.buffer = reverbIrBuffer(ctx, initialState.reverb.type);
-      revWet = track(ctx.createGain());
-      if (revPreDelay) {
-        cur.connect(revPreDelay);
-        revPreDelay.connect(conv);
-      } else {
-        cur.connect(conv);
-      }
-      conv.connect(revWet);
-      revWet.connect(fxOut);
+      const wet = gain();
+      chain(cur, gap, conv, wet, sum);
+      cur = chain(cur, sum);
+      updates.push((s) => {
+        move(gap.delayTime, clamp(s.reverb.preDelayMs, 0, 80) / 1000, 0.02);
+        move(wet.gain, reverbWetGain(100) * (reverbAmount(s) / 100), 0.02);
+      });
     }
+  }
 
-    if (stereoMerger) {
-      sumL.connect(stereoMerger, 0, 0);
-      sumR.connect(stereoMerger, 0, 1);
-      stereoMerger.connect(fxOut);
-    } else {
-      sumL.connect(fxOut);
-    }
-    cur = fxOut;
+  // A printed voice plays through its track's voice tone; take that out here, or the tone is applied twice
+  if (toneOnly) {
+    const strip = TONE_PRESETS.voice;
+    cur = chain(
+      cur,
+      filter("lowshelf", strip.lowShelfHz, undefined, -strip.lowShelfDb),
+      filter("peaking", strip.midHz, strip.midQ, -strip.midDb),
+      filter("highshelf", strip.highHz, undefined, -strip.highDb),
+    );
   }
 
   // Transparent safety ceiling limiter (100% linear below 0.76)
-  if (typeof ctx.createWaveShaper === "function") {
-    const safety = track(ctx.createWaveShaper());
-    safety.curve = makeSoftLimiterCurve();
-    cur.connect(safety);
-    safety.connect(outputDest);
-  } else {
-    cur.connect(outputDest);
-  }
+  const fade = gain();
+  chain(cur, shaper(makeSoftLimiterCurve()), fade, outputDest);
 
   const update = (state: VocalBoardState, bpm: number) => {
-    const now = ctx.currentTime;
-    if (warmEq) smoothParam(warmEq.gain, state.tone.warmth, now);
-    if (presEq) smoothParam(presEq.gain, state.tone.presence, now);
-    if (airEq) smoothParam(airEq.gain, state.tone.air, now);
-    if (deEssEq) {
-      const deEssDb = -(state.tone.deEss / 100) * 9.5;
-      smoothParam(deEssEq.gain, deEssDb, now);
+    for (const u of updates) u(state, bpm);
+  };
+  update(initialState, initialBpm);
+  settled = true;
+
+  const dispose = () => {
+    for (const o of oscs) {
+      try { o.stop(); } catch { /* ignore */ }
     }
-    if (compNode && compMakeup) {
-      const amt = state.comp.amount / 100;
-      smoothParam(compNode.threshold, -14 - amt * 24, now, 0.02);
-      smoothParam(compNode.ratio, 2.0 + amt * 5.5, now, 0.02);
-      smoothParam(compMakeup.gain, 1 + amt * 0.42, now, 0.02);
-    }
-    if (drivePre && driveShaper && drivePost) {
-      const drv = state.warmthFx.drive;
-      const amt = drv / 100;
-      // Unity-gain tube warmth curve handles saturation directly — zero gain jump!
-      smoothParam(drivePre.gain, 1.0 + amt * 0.25, now);
-      if (lastDriveCurve !== Math.round(drv)) {
-        lastDriveCurve = Math.round(drv);
-        driveShaper.curve = makeVocalWarmthCurve(drv);
-      }
-      smoothParam(drivePost.gain, 0.96 / (1 + amt * 0.16), now);
-    }
-    if (radioHp && radioLp) {
-      const rf = state.warmthFx.radio / 100;
-      smoothParam(radioHp.frequency, rf < 0.02 ? 25 : 220 + rf * 440, now, 0.02);
-      smoothParam(radioLp.frequency, rf < 0.02 ? 19500 : 9500 - rf * 7200, now, 0.02);
-    }
-    if (dblWetL && dblWetR) {
-      const mix = (state.doubler.mix / 100) * 0.88;
-      const width = state.doubler.width / 100;
-      smoothParam(dblWetL.gain, mix, now);
-      smoothParam(dblWetR.gain, mix, now);
-      if (dblModL) smoothParam(dblModL.gain, 0.0014 + width * 0.0038, now);
-      if (dblModR) smoothParam(dblModR.gain, 0.0016 + width * 0.0042, now);
-    }
-    if (delayL && delayFb && delayWet) {
-      const dSec = vocalDelaySeconds(state.delay.div, bpm);
-      const fb = (state.delay.feedback / 100) * (state.delay.div === "slap" ? 0.35 : 0.76);
-      const wet = (state.delay.mix / 100) * 1.05;
-      smoothParam(delayL.delayTime, dSec, now, 0.03);
-      if (delayR) smoothParam(delayR.delayTime, dSec, now, 0.03);
-      smoothParam(delayFb.gain, fb, now, 0.02);
-      smoothParam(delayWet.gain, wet, now, 0.02);
-    }
-    if (revWet) {
-      const mix = state.reverb.mix / 100;
-      smoothParam(revWet.gain, mix * 2.25, now, 0.02);
-    }
-    if (revPreDelay) {
-      smoothParam(revPreDelay.delayTime, clamp(state.reverb.preDelayMs, 0, 80) / 1000, now, 0.02);
-    }
-    if (dryVocalGain) {
-      const revDip = state.reverb.on ? Math.max(0, state.reverb.mix / 100 - 0.35) * 0.78 : 0;
-      const delayDip = state.delay.on ? Math.max(0, state.delay.mix / 100 - 0.55) * 0.45 : 0;
-      smoothParam(dryVocalGain.gain, clamp(1 - revDip - delayDip, 0.3, 1), now, 0.02);
+    echo?.dispose();
+    for (const n of nodes) {
+      try { n.disconnect(); } catch { /* ignore */ }
     }
   };
-
-  update(initialState, initialBpm);
-
   return {
-    gateGain,
     update,
-    dispose() {
-      for (const o of oscs) {
-        try { o.stop(); } catch { /* ignore */ }
-      }
-      for (const n of nodes) {
-        try { n.disconnect(); } catch { /* ignore */ }
-      }
-    },
+    enter: (lateS) => enterFade(ctx, fade.gain, lateS),
+    release: (lateS) => releaseFade(ctx, fade.gain, lateS, () => {
+      try { inputMono.disconnect(hpf); } catch { /* ignore */ }
+      dispose();
+    }),
+    dispose,
+  };
+}
+
+/** Radio filter band for a 0..100 setting: wide open at 0, then closing in without a jump. */
+export function radioBand(radioPct: number): readonly [lowHz: number, highHz: number] {
+  const rf = clamp(radioPct, 0, 100) / 100;
+  const knee = 0.15;
+  const at = Math.max(rf, knee);
+  const low = 220 + at * 440;
+  const high = 9500 - at * 7200;
+  const open = Math.min(1, rf / knee);
+  return [25 * Math.pow(low / 25, open), 19500 * Math.pow(high / 19500, open)];
+}
+
+/** Gain into and out of the warmth curve: quiet singing keeps its level, loud singing leans into it. */
+export function warmthGains(drivePct: number): readonly [pre: number, post: number] {
+  const amt = clamp(drivePct, 0, 100) / 100;
+  const push = Math.max(0.1, amt * 8);
+  return [push / STAGE_RANGE, dbToGain(amt * 6) / push];
+}
+
+const DRIVE_GLIDE_S = 0.08;
+
+/**
+ * Moves both gains in step along straight lines in dB, so their product never bulges on the way. With the
+ * usual glide the voice would shout for a moment when the knob jumps from 0 to 40 %.
+ */
+function warmthDrive(ctx: BaseAudioContext, pre: AudioParam, post: AudioParam): (s: VocalBoardState) => void {
+  let from: readonly [number, number] | null = null;
+  let to: readonly [number, number] = [1, 1];
+  let startS = 0;
+  return (s) => {
+    const next = warmthGains(s.warmthFx.drive);
+    const now = ctx.currentTime;
+    if (!from) {
+      from = to = next;
+      [pre.value, post.value] = next;
+      return;
+    }
+    if (next[0] === to[0] && next[1] === to[1]) return;
+    const along = clamp((now - startS) / DRIVE_GLIDE_S, 0, 1);
+    const at = [0, 1].map((i) => from![i] * Math.pow(to[i] / from![i], along)) as [number, number];
+    [pre, post].forEach((param, i) => {
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(at[i], now);
+      param.exponentialRampToValueAtTime(next[i], now + DRIVE_GLIDE_S);
+    });
+    from = at;
+    to = next;
+    startS = now;
   };
 }
 
 /** Processing delay of the browser's compressor (6 ms look-ahead) and of the oversampled preamp, in samples. */
-function vocalLatencySamples(state: VocalBoardState, sampleRate: number): number {
+export function vocalLatencySamples(state: VocalBoardState, sampleRate: number): number {
+  if (!state.enabled) return 0;
   return (state.comp.on ? Math.round(0.006 * sampleRate) : 0) + (state.warmthFx.on ? 192 : 0);
 }
 
 /**
- * Render a recorded mono vocal loop take through the exact same `VocalBoardState` chain offline
- * when "Print FX" is enabled. Wraps 2 passes internally for delay/reverb/doubler so tails carry
- * seamlessly across Beat 1.
+ * Bake the tone half of the rack into a recorded mono vocal take (used when "Print FX" is active). The loop
+ * plays twice and the second pass is kept, so the slap and the gate carry across Beat 1.
  */
 export async function renderVocalBoardOffline(
   samples: Float32Array,
@@ -674,43 +707,17 @@ export async function renderVocalBoardOffline(
   }
   const n = samples.length;
   const late = vocalLatencySamples(state, sampleRate);
-  const totalLen = n * 2 + late;
 
   try {
-    const off = new OfflineAudioContext(1, totalLen, sampleRate);
-    const buf = off.createBuffer(1, samples.length, sampleRate);
+    const off = new OfflineAudioContext(1, n * 2 + late, sampleRate);
+    const buf = off.createBuffer(1, n, sampleRate);
     buf.getChannelData(0).set(samples);
-
     const src = off.createBufferSource();
     src.buffer = buf;
     src.loop = true;
-    src.loopStart = 0;
-    src.loopEnd = buf.duration;
-
-    const graph = buildVocalBoardGraph(off, src, off.destination, state, bpm, 0);
-
-    // Pre-schedule smooth vocal noise gate envelope when Gate is active
-    if (graph.gateGain && state.gate.on) {
-      const hop = Math.max(64, Math.round(sampleRate * 0.01));
-      const threshDb = -60 + (state.gate.threshold / 100) * 34;
-      const threshLin = Math.pow(10, threshDb / 20);
-      let gateEnv = 1;
-      for (let pos = 0; pos < totalLen; pos += hop) {
-        let sq = 0;
-        for (let k = 0; k < hop; k++) {
-          const x = samples[(pos + k) % samples.length];
-          sq += x * x;
-        }
-        const rms = Math.sqrt(sq / hop);
-        const target = rms >= threshLin ? 1 : rms >= threshLin * 0.65 ? 0.35 : 0.04;
-        gateEnv = target > gateEnv ? gateEnv * 0.3 + target * 0.7 : gateEnv * 0.88 + target * 0.12;
-        graph.gateGain.gain.setValueAtTime(gateEnv, pos / sampleRate);
-      }
-    }
-
+    buildVocalBoardGraph(off, src, off.destination, state, bpm, 0, true);
     src.start(0);
     const rendered = await off.startRendering();
-    graph.dispose();
     return loopFromSecondPass(rendered.getChannelData(0), n, late, sampleRate);
   } catch {
     return samples;
