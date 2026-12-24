@@ -1632,7 +1632,7 @@ export class LooperAudioEngine {
     const sr = this.sampleRate;
     const loopDur = this.loopSamples / sr;
     // Room before Beat 1 for driven tracks to start early in; cut off again below
-    const pre = Math.max(...audible.map((ch) => fxLeadSamples(ch.fx)));
+    const pre = Math.max(0, ...audible.map((ch) => fxLeadSamples(ch.fx)));
     try {
       const off = new OfflineAudioContext(2, pre + this.loopSamples * totalCycles + Math.round(sr * this.exportTailS(audible)), sr);
       const master = off.createGain();
@@ -1732,7 +1732,7 @@ export class LooperAudioEngine {
     const bodySamples = valid.reduce((sum, sec) => sum + sec.loopSamples * sec.repeats, 0);
     const busiest = Math.max(...tracks.map((t) => t.length));
     // Room before the first bar for driven tracks to start early in; cut off again below
-    const pre = Math.max(...tracks.flat().map((t) => fxLeadSamples(t.fx)));
+    const pre = Math.max(0, ...tracks.flat().map((t) => fxLeadSamples(t.fx)));
 
     try {
       const off = new OfflineAudioContext(2, pre + bodySamples + Math.round(sr * this.exportTailS(tracks.flat())), sr);
