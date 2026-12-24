@@ -1,4 +1,5 @@
 import type { AutotuneScale } from "./autotune";
+import { loopFromSecondPass } from "./dsp";
 import {
   clamp,
   makeSoftLimiterCurve,
@@ -652,6 +653,11 @@ export function buildVocalBoardGraph(
   };
 }
 
+/** Processing delay of the browser's compressor (6 ms look-ahead) and of the oversampled preamp, in samples. */
+function vocalLatencySamples(state: VocalBoardState, sampleRate: number): number {
+  return (state.comp.on ? Math.round(0.006 * sampleRate) : 0) + (state.warmthFx.on ? 192 : 0);
+}
+
 /**
  * Render a recorded mono vocal loop take through the exact same `VocalBoardState` chain offline
  * when "Print FX" is enabled. Wraps 2 passes internally for delay/reverb/doubler so tails carry
@@ -666,8 +672,9 @@ export async function renderVocalBoardOffline(
   if (samples.length === 0 || !hasVocalProcessing(state) || typeof OfflineAudioContext === "undefined") {
     return samples;
   }
-  const needsWrapPass = state.delay.on || state.reverb.on || state.doubler.on;
-  const totalLen = needsWrapPass ? samples.length * 2 : samples.length;
+  const n = samples.length;
+  const late = vocalLatencySamples(state, sampleRate);
+  const totalLen = n * 2 + late;
 
   try {
     const off = new OfflineAudioContext(1, totalLen, sampleRate);
@@ -676,7 +683,7 @@ export async function renderVocalBoardOffline(
 
     const src = off.createBufferSource();
     src.buffer = buf;
-    src.loop = needsWrapPass;
+    src.loop = true;
     src.loopStart = 0;
     src.loopEnd = buf.duration;
 
@@ -704,10 +711,7 @@ export async function renderVocalBoardOffline(
     src.start(0);
     const rendered = await off.startRendering();
     graph.dispose();
-    const full = rendered.getChannelData(0);
-    const out = new Float32Array(samples.length);
-    out.set(needsWrapPass ? full.subarray(samples.length, samples.length * 2) : full.subarray(0, samples.length));
-    return out;
+    return loopFromSecondPass(rendered.getChannelData(0), n, late, sampleRate);
   } catch {
     return samples;
   }

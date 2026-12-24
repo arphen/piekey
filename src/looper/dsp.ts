@@ -153,23 +153,28 @@ export function cleanGuitarTake(input: Float32Array, sampleRate: number, opts: C
 }
 
 /**
- * Unity-gain, studio-transparent take cleaner matching LiveGuitarRig's exact pre-FX level:
+ * Unity-gain take cleaner matching LiveGuitarRig's pre-FX level:
  * - Removes DC offset and sub-55 Hz rumble only.
- * - Applies the exact live monitor `inputGainDb` trim so offline Guitar/Vocal FX printing
- *   hits amp drive, compressor and limiter at the EXACT same level heard in live headphones.
- * - Zero auto-boost: never inflates quiet playing by +11 dB into unwanted distortion.
- * - Safety-only linear attenuation if peaks exceed -0.7 dBFS (0.92).
+ * - Applies the live monitor `inputGainDb` trim, so printing hits the amp at the level heard in headphones.
+ * - Never boosts; only attenuates, linearly, if peaks exceed -0.7 dBFS (0.92).
+ * `loops`: the take repeats, so the filters run into its start from its end, as they will be heard.
+ * Starting them from rest instead leaves a step on every Beat 1.
  */
 export function cleanRawLoopTake(
   input: Float32Array,
   sampleRate: number,
   inputGainDb = 0,
+  loops = true,
 ): Float32Array {
-  const out = new Float32Array(input);
-  if (out.length === 0) return out;
+  if (input.length === 0) return new Float32Array(0);
+  const runIn = loops ? Math.min(input.length, Math.round(sampleRate * 0.25)) : 0;
+  const padded = new Float32Array(runIn + input.length);
+  padded.set(input.subarray(input.length - runIn));
+  padded.set(input, runIn);
 
-  dcBlock(out);
-  biquad(out, "highpass", 55, 0.707, sampleRate);
+  dcBlock(padded);
+  biquad(padded, "highpass", 55, 0.707, sampleRate);
+  const out = padded.slice(runIn);
 
   const clampedDb = Math.max(-18, Math.min(24, Number.isFinite(inputGainDb) ? inputGainDb : 0));
   const inputGain = Math.pow(10, clampedDb / 20);
@@ -186,6 +191,24 @@ export function cleanRawLoopTake(
   if (maxPeak > 0.92) {
     const trim = 0.92 / maxPeak;
     for (let i = 0; i < out.length; i++) out[i] *= trim;
+  }
+  return out;
+}
+
+/**
+ * One seamless loop from a render that played it twice, `lateSamples` behind: the second pass, with the
+ * delay taken out. Slow sweeps are not in the same place after one pass, so the end leans into what came
+ * just before the start.
+ */
+export function loopFromSecondPass(rendered: Float32Array, loopSamples: number, lateSamples: number, sampleRate: number): Float32Array {
+  const from = loopSamples + lateSamples;
+  const out = new Float32Array(loopSamples);
+  out.set(rendered.subarray(from, from + loopSamples));
+  const lean = Math.min(Math.round(sampleRate * 0.01), Math.floor(loopSamples / 4));
+  for (let i = 0; i < lean; i++) {
+    const w = (i + 1) / lean;
+    const at = loopSamples - lean + i;
+    out[at] = out[at] * (1 - w) + rendered[from - lean + i] * w;
   }
   return out;
 }
@@ -413,11 +436,29 @@ export function findFirstAttack(samples: Float32Array, sampleRate: number): numb
   return 0;
 }
 
+/** A pick this far ahead of the beat still belongs to it. */
+const EARLY_PICK_MS = 45;
+
+function firstAttackBetween(captured: Float32Array, sampleRate: number, from: number, to: number): number | null {
+  // Some run-up, so notes already ringing are not mistaken for new ones
+  const start = Math.max(0, from - Math.round(sampleRate * 0.08));
+  const hits = detectLoopTransients(captured.subarray(start, Math.max(start, to)), sampleRate, { minGapMs: 40 });
+  const hit = hits.find((h) => start + h.sample >= from);
+  return hit ? start + hit.sample : null;
+}
+
+/** How far ahead of `beat` the note belonging to it was picked, with a hair of run-up; 0 when it was not early. */
+export function earlyPickSamples(captured: Float32Array, sampleRate: number, beat: number): number {
+  const note = firstAttackBetween(captured, sampleRate, Math.max(0, beat - Math.round((EARLY_PICK_MS / 1000) * sampleRate)), beat + Math.round(sampleRate * 0.09));
+  return note !== null && note < beat ? Math.min(beat, beat - note + Math.round(sampleRate * 0.003)) : 0;
+}
+
 /**
  * Extract a seamless loop of exact length `loopSamples` from a continuous capture buffer:
- * - Wraps the natural decay tail after `loopStart + loopSamples` additively over the start
- *   of the loop with a smooth raised-cosine decay, so final chords ring naturally across Beat 1!
- * - Applies a short zero-click seam blend across the boundary so sustained notes never pop.
+ * - The last chord rings on over the start of the loop, up to the next note played after the loop's end.
+ *   That note is the player carrying on into the next round; laid over the first note it would double it.
+ * - A first note picked slightly early keeps its attack: it goes at the very end of the loop.
+ * - A short blend across the boundary, so sustained notes never click.
  */
 export function wrapLoopBuffer(
   captured: Float32Array,
@@ -428,58 +469,58 @@ export function wrapLoopBuffer(
 ): Float32Array {
   const len = Math.max(1, Math.round(loopSamples));
   const out = new Float32Array(len);
+  const end = loopStartSample + len;
+  const ms = (v: number) => Math.round((v / 1000) * sampleRate);
 
-  // Copy core loop body.
   for (let i = 0; i < len; i++) {
     const src = loopStartSample + i;
     out[i] = src >= 0 && src < captured.length ? captured[src] : 0;
   }
 
-  // 1. Additive tail-wrap: let the chord/note ringing past the end of the final bar
-  //    decay naturally over the beginning of bar 1!
-  const desiredTail = Math.round(((opts.tailMs ?? 320) / 1000) * sampleRate);
-  const availTail = Math.max(0, captured.length - (loopStartSample + len));
-  const tailLen = Math.min(desiredTail, availTail, Math.floor(len * 0.45));
-  if (tailLen > 16) {
+  const early = ms(EARLY_PICK_MS);
+  const lead = ms(3);
+  const firstNote = firstAttackBetween(captured, sampleRate, Math.max(0, loopStartSample - early), loopStartSample + ms(90));
+  let nextNote = firstAttackBetween(captured, sampleRate, end - early, Math.min(captured.length, end + ms(opts.tailMs ?? 320)));
+  // With nothing played on the loop's own Beat 1, a note just before the end is a pickup and stays
+  if (nextNote !== null && nextNote < end && firstNote === null) nextNote = null;
+
+  // 1. Ring-out over the start.
+  const availTail = Math.max(0, captured.length - end);
+  const untilNext = nextNote === null ? Infinity : Math.max(0, nextNote - end - lead);
+  const tailLen = Math.min(ms(opts.tailMs ?? 320), availTail, Math.floor(len * 0.45), untilNext);
+  const rings = tailLen > 16;
+  if (rings) {
     for (let i = 0; i < tailLen; i++) {
       const fade = 0.5 * (1 + Math.cos((Math.PI * i) / tailLen));
-      out[i] = softLimit(out[i] + captured[loopStartSample + len + i] * fade);
+      out[i] += captured[end + i] * fade;
     }
   }
 
-  // 2. Boundary de-click: keep BOTH terms 100% sample-continuous across the Beat 1 wrap!
-  //    - When additive tail-wrap ran (`tailLen > 16`), `out[len - 1]` already continues smoothly into
-  //      `captured[loopStart + len]` (added at `out[0]` with weight 1). Adding `preSample * fadeIn`
-  //      (0 -> 1) makes `out[len - 1] = tail[-1] + body[-1]` meet `out[0] = tail[0] + body[0]` seamlessly!
-  //    - When no post-tail exists (`tailLen <= 16`), use an equal-power crossfade into pre-roll.
-  const seamLen = Math.min(Math.round(((opts.seamMs ?? 12) / 1000) * sampleRate), Math.floor(len * 0.12));
-  if (seamLen >= 8) {
-    const hasPreRoll = loopStartSample >= seamLen;
-    if (hasPreRoll && tailLen > 16) {
-      for (let i = 0; i < seamLen; i++) {
-        const t = (i + 1) / seamLen;
-        const fadeIn = 0.5 * (1 - Math.cos(t * Math.PI));
-        const tailIdx = len - seamLen + i;
-        const preSample = captured[loopStartSample - seamLen + i];
-        out[tailIdx] = softLimit(out[tailIdx] + preSample * fadeIn);
+  // 2. The end of the loop runs into what was played just before its start, so out[len - 1] meets out[0].
+  const seam = Math.min(ms(opts.seamMs ?? 12), Math.floor(len * 0.12));
+  const earlyFirst = earlyPickSamples(captured, sampleRate, loopStartSample);
+  const earlyNext = nextNote !== null && nextNote < end ? end - nextNote + lead : 0;
+  const hold = Math.min(Math.max(earlyFirst, earlyNext), Math.floor(len * 0.2)); // full weight from the early pick on
+  const blend = Math.min(seam, Math.max(0, loopStartSample - hold));
+  if (blend >= 8) {
+    const total = blend + hold;
+    for (let i = 0; i < total; i++) {
+      const t = Math.min(1, (i + 1) / blend);
+      const at = len - total + i;
+      const before = captured[loopStartSample - total + i];
+      if (rings) {
+        out[at] += before * 0.5 * (1 - Math.cos(t * Math.PI));
+      } else {
+        out[at] = out[at] * Math.cos(t * Math.PI * 0.5) + before * Math.sin(t * Math.PI * 0.5);
       }
-    } else if (hasPreRoll) {
-      for (let i = 0; i < seamLen; i++) {
-        const t = i / seamLen;
-        const fadeOut = Math.cos(t * Math.PI * 0.5);
-        const fadeIn = Math.sin(t * Math.PI * 0.5);
-        const tailIdx = len - seamLen + i;
-        const preSample = captured[loopStartSample - seamLen + i];
-        out[tailIdx] = out[tailIdx] * fadeOut + preSample * fadeIn;
-      }
-    } else if (tailLen === 0) {
-      // No pre-roll and no post-tail: apply tiny 4 ms edge taper to prevent a hard step click.
-      const edge = Math.min(Math.round(sampleRate * 0.004), Math.floor(len * 0.05));
-      for (let i = 0; i < edge; i++) {
-        const w = 0.5 * (1 - Math.cos((Math.PI * i) / edge));
-        out[i] *= w;
-        out[len - 1 - i] *= w;
-      }
+    }
+  } else if (tailLen === 0) {
+    // No pre-roll and no post-tail: apply tiny 4 ms edge taper to prevent a hard step click.
+    const edge = Math.min(ms(4), Math.floor(len * 0.05));
+    for (let i = 0; i < edge; i++) {
+      const w = 0.5 * (1 - Math.cos((Math.PI * i) / edge));
+      out[i] *= w;
+      out[len - 1 - i] *= w;
     }
   }
 

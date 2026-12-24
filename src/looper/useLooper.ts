@@ -19,7 +19,6 @@ import {
   type ArrangementBlock,
 } from "./arrangement";
 import {
-  applyVocalAutotune,
   defaultAutotuneSettings,
   type AutotuneSettings,
 } from "./autotune";
@@ -29,6 +28,7 @@ import {
   cleanRawLoopTake,
   computeWaveformPeaks,
   detectLoopTransients,
+  earlyPickSamples,
   estimatePocketShift,
   fitLooperRoundTripMs,
   tightenLoopGroove,
@@ -36,6 +36,7 @@ import {
   type TightenMarker,
   type WaveformBucket,
 } from "./dsp";
+import { Tuner } from "./tuner";
 import { LooperAudioEngine, type ExportPartSection, type LayerPlaybackConfig, type TransportPhase } from "./engine";
 import {
   defaultLoopSessionName,
@@ -179,6 +180,9 @@ interface InternalLayer extends LooperLayer {
   processedBuffer: Float32Array;
   transientSamples: number[];
   printGen?: number;
+  tuneGen?: number;
+  /** Last autotune result, reused while its source and settings stay the same. */
+  tuned?: { source: Float32Array; key: string; samples: Float32Array };
 }
 
 function nextSerialFromIds(ids: readonly string[], prefix: string, minValue: number): number {
@@ -419,6 +423,10 @@ interface RecordingJob {
   bpm: number;
   bars: number;
   layerIndex: number;
+  /** The take's first bars, made ready while recording so the loop can come round on Beat 1. */
+  opening?: { bars: number; samples: Float32Array | null; lead: number }; // `lead`: samples before the beat
+  /** Set once the opening is booked to play; the finished take keeps this track id. */
+  openingLayerId?: string;
   reanchorOnFinish?: boolean;
   expandCycles?: number; // >1 when an overdub spanned multiple cycles of the base loop
 }
@@ -434,6 +442,10 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   if (!engineRef.current) engineRef.current = new LooperAudioEngine();
   const rigRef = useRef<LiveGuitarRig | null>(null);
   if (!rigRef.current) rigRef.current = new LiveGuitarRig();
+
+  const tunerRef = useRef<Tuner | null>(null);
+  if (!tunerRef.current) tunerRef.current = new Tuner();
+  const tuningRef = useRef<Set<Promise<void>>>(new Set());
 
   const [phase, setPhase] = useState<LooperPhase>("empty");
   const [bpm, setBpmState] = useState(() => clampToolBpm(initialBpm));
@@ -667,7 +679,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     internalLayers.current = active ? active.layers : [];
     setLayers(
       internalLayers.current.map(
-        ({ nativeRawBuffer: _nr, rawBuffer: _r, processedBuffer: _p, transientSamples: _t, printGen: _g, ...pub }) => pub,
+        ({ nativeRawBuffer: _nr, rawBuffer: _r, processedBuffer: _p, transientSamples: _t, printGen: _g, tuneGen: _tg, tuned: _td, ...pub }) => pub,
       ),
     );
     setParts(
@@ -815,6 +827,56 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     [clearPendingSaveTimer, hasAnyRecordedLayers, persistActiveSession],
   );
 
+  /** Give a track its audio: remember it, draw it, and play it if its part is the one on stage. */
+  const putLayerAudio = useCallback((layer: InternalLayer, samples: Float32Array) => {
+    layer.processedBuffer = samples;
+    layer.peaks = computeWaveformPeaks(samples, 140);
+    const host = partsRef.current.find((p) => p.layers.includes(layer));
+    if (host?.id === activePartIdRef.current) engineRef.current?.upsertLayer(toPlaybackConfig(layer));
+  }, []);
+
+  /**
+   * Autotune `timed` (the track after timing correction) in the background. Until it is ready the track goes
+   * on with what it was playing, or plays untuned if it is new or has changed length.
+   */
+  const tuneLayer = useCallback(
+    (layer: InternalLayer, timed: Float32Array, sr: number) => {
+      const engine = engineRef.current;
+      const tuner = tunerRef.current;
+      if (!engine || !tuner) return;
+      // Without timing correction the recorded block is tuned once and repeated, however long the loop gets
+      const whole = timed !== layer.rawBuffer;
+      const source = whole ? timed : layer.nativeRawBuffer;
+      const key = JSON.stringify(layer.autotune);
+      const fill = (samples: Float32Array) =>
+        whole ? samples : tileNativeBlock(samples, layer.nativeBars, Math.round((timed.length / source.length) * layer.nativeBars));
+      if (layer.tuned?.source === source && layer.tuned.key === key) {
+        putLayerAudio(layer, fill(layer.tuned.samples));
+        return;
+      }
+      const gen = layer.tuneGen ?? 0;
+      let waiting = true;
+      const openingLeft = engine.openingLeftS(layer.id);
+      if (openingLeft !== null) {
+        window.setTimeout(() => {
+          if (waiting && layer.tuneGen === gen && engine.openingLeftS(layer.id) !== null) putLayerAudio(layer, timed);
+        }, Math.max(0, (openingLeft - 0.3) * 1000));
+      } else if (!engine.hasLayer(layer.id) || layer.processedBuffer.length !== timed.length) {
+        putLayerAudio(layer, timed);
+      }
+      const job = tuner.tune(layer.id, source, sr, layer.autotune).then((samples) => {
+        waiting = false;
+        tuningRef.current.delete(job);
+        if (!samples || layer.tuneGen !== gen) return;
+        layer.tuned = { source, key, samples };
+        putLayerAudio(layer, fill(samples));
+        syncPublicLayers();
+      });
+      tuningRef.current.add(job);
+    },
+    [putLayerAudio, syncPublicLayers],
+  );
+
   /** Hydrate a saved LoopSession from IndexedDB into the live looper workspace (always lands cleanly in stopped/empty state). */
   const applyLoadedSession = useCallback(
     (loaded: LoadedLoopSession, isAutoResume: boolean) => {
@@ -880,9 +942,6 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
             medianErrorBeforeMs = res.medianErrorBeforeMs;
             medianErrorAfterMs = res.medianErrorAfterMs;
             transientSamples = detectLoopTransients(processedBuffer, targetSr).map((t) => t.sample);
-          }
-          if (sl.autotune.amount > 0) {
-            processedBuffer = applyVocalAutotune(processedBuffer, targetSr, sl.autotune);
           }
 
           restoredLayers.push({
@@ -994,6 +1053,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         engineLayersSyncedRef.current = true;
       }
 
+      for (const p of restoredParts) {
+        for (const l of p.layers) {
+          if (l.autotune.amount > 0) tuneLayer(l, l.processedBuffer, targetSr);
+        }
+      }
       syncPublicLayers();
       setPhase(activePart.layers.length > 0 ? "stopped" : "empty");
       const recParts = restoredParts.filter((p) => p.layers.length > 0).length;
@@ -1003,7 +1067,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       );
       hydratingRef.current = false;
     },
-    [clearPendingSaveTimer, clearPoll, clearTailTimers, setRemoved, syncPublicLayers],
+    [clearPendingSaveTimer, clearPoll, clearTailTimers, setRemoved, syncPublicLayers, tuneLayer],
   );
 
   // Keep engine groove settings synced.
@@ -1178,6 +1242,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       clearPoll();
       clearTailTimers();
       calibCleanup.current?.();
+      tunerRef.current?.dispose();
       rigRef.current?.dispose();
       engineRef.current?.dispose();
     };
@@ -1196,29 +1261,12 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       const engine = engineRef.current;
       if (!engine) return;
       const sr = engine.sampleRate;
-      const hasTune = layer.autotune.amount > 0;
-
-      // Fast transparent path: when pocketShift === 0, tighten === 0 and autotune === 0, pass raw guitar/voice straight through!
-      if (layer.tighten === 0 && layer.pocketShiftMs === 0 && !hasTune) {
-        layer.processedBuffer = layer.rawBuffer;
-        layer.peaks = computeWaveformPeaks(layer.rawBuffer, 140);
-        layer.markers = [];
-        layer.alignedCount = 0;
-        layer.medianErrorBeforeMs = null;
-        layer.medianErrorAfterMs = null;
-        layer.transientSamples = [];
-
-        engine.upsertLayer({
-          id: layer.id,
-          samples: layer.rawBuffer,
-          volume: layer.volume,
-          pan: layer.pan,
-          tone: layer.tone,
-          fx: layer.fx,
-          muted: layer.muted,
-        });
-        return;
-      }
+      layer.tuneGen = (layer.tuneGen ?? 0) + 1;
+      layer.markers = [];
+      layer.alignedCount = 0;
+      layer.medianErrorBeforeMs = null;
+      layer.medianErrorAfterMs = null;
+      layer.transientSamples = [];
 
       let buf: Float32Array = layer.rawBuffer;
       if (layer.tighten > 0 || layer.pocketShiftMs !== 0) {
@@ -1235,32 +1283,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         layer.medianErrorBeforeMs = res.medianErrorBeforeMs;
         layer.medianErrorAfterMs = res.medianErrorAfterMs;
         layer.transientSamples = detectLoopTransients(buf, sr).map((t) => t.sample);
-      } else {
-        layer.markers = [];
-        layer.alignedCount = 0;
-        layer.medianErrorBeforeMs = null;
-        layer.medianErrorAfterMs = null;
-        layer.transientSamples = [];
       }
-
-      if (hasTune) {
-        buf = applyVocalAutotune(buf, sr, layer.autotune);
-      }
-
-      layer.processedBuffer = buf;
-      layer.peaks = computeWaveformPeaks(buf, 140);
-
-      engine.upsertLayer({
-        id: layer.id,
-        samples: buf,
-        volume: layer.volume,
-        pan: layer.pan,
-        tone: layer.tone,
-        fx: layer.fx,
-        muted: layer.muted,
-      });
+      if (layer.autotune.amount > 0) tuneLayer(layer, buf, sr);
+      else putLayerAudio(layer, buf);
     },
-    [referenceTransients],
+    [putLayerAudio, referenceTransients, tuneLayer],
   );
 
   /** Ensure audio context & shared mic stream are open before recording. */
@@ -1289,6 +1316,94 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       return false;
     }
   }, [input]);
+
+  /** Name, tone, effects and place in the mix a new take gets from the current input and pedals. */
+  const takeSound = useCallback((layerIndex: number, part: InternalPart) => {
+    const snap = settingsRef.current;
+    const mix = defaultLayerMix(layerIndex);
+    const isVoice = snap.inputChannel === "ch2" || snap.monitorSettings.rigTarget === "vocal";
+    const baked = snap.printPedals && (isVoice ? hasVocalProcessing(snap.vocalboard) : hasPedalProcessing(snap.pedalboard));
+    const prints = baked && snap.monitorSettings.fxMix > 1;
+    // The tone strip stays transparent ("clean") on a printed guitar, so the track sounds as it did in the headphones.
+    const tone: LayerTone = isVoice ? "voice" : baked ? "clean" : mix.tone;
+    const fx: LayerFx = isVoice
+      ? defaultLayerFx(baked ? "clean" : "voice")
+      : baked
+        ? printedTrackFx(snap.pedalboard, snap.monitorSettings.fxMix / 100)
+        : { ...mix.fx };
+    return {
+      prints,
+      name: isVoice ? (part.layers.some((l) => l.name === "Voice") ? `Voice ${layerIndex + 1}` : "Voice") : mix.name,
+      tone,
+      fx,
+      autotune: isVoice ? { ...snap.vocalboard.pitch } : defaultAutotuneSettings(),
+      volume: mix.volume,
+      pan: isVoice ? 0 : mix.pan,
+      print: async (dry: Float32Array, sr: number, atBpm: number): Promise<Float32Array> => {
+        if (!prints) return dry;
+        const wet = isVoice
+          ? await renderVocalBoardOffline(dry, sr, snap.vocalboard, atBpm)
+          : await renderPedalboardOffline(dry, sr, snap.pedalboard, atBpm);
+        return blendDryWet(dry, wet, snap.monitorSettings.fxMix, 0.92);
+      },
+    };
+  }, []);
+
+  /**
+   * While a take is still being recorded: get its first bars ready with their effects, and book them for the
+   * loop's Beat 1 as soon as the end is known. Called on every recording poll.
+   */
+  const followOpening = useCallback(
+    (job: RecordingJob, latencyFrames: number) => {
+      const engine = engineRef.current;
+      if (!engine || job.unquantizedFree) return;
+      const sr = engine.sampleRate;
+      const barFrames = Math.round((60 / job.bpm) * settingsRef.current.beatsPerBar * sr);
+      const recorded = engine.capturedUntil - job.startFrame - latencyFrames;
+      const part = partsRef.current.find((p) => p.id === job.partId) ?? getActivePart();
+
+      // Most of a bar covers the wait for the rest of a short take; a long one needs more time for its effects
+      const bars = [4, 1.5, 0.7].find((b) => recorded >= barFrames * b) ?? 0;
+      if (bars > (job.opening?.bars ?? 0)) {
+        const opening = { bars, samples: job.opening?.samples ?? null, lead: job.opening?.lead ?? 0 };
+        job.opening = opening;
+        const pre = Math.round(PRE_ROLL_S * sr);
+        const frames = Math.round(barFrames * bars);
+        const from = job.startFrame + latencyFrames - pre;
+        const captured = declickSwitchFrames(
+          engine.extractFrames(from, pre + frames),
+          sr,
+          engine.getSwitchFramesInRange(from, pre + frames),
+        );
+        const lead = earlyPickSamples(captured, sr, pre);
+        const dry = cleanRawLoopTake(captured, sr, settingsRef.current.monitorSettings.inputGainDb, false).slice(pre - lead);
+        const fade = Math.min(frames, Math.round(0.02 * sr));
+        for (let i = 0; i < fade; i++) dry[dry.length - 1 - i] *= i / fade;
+        for (let i = 0; i < lead && i < 96; i++) dry[i] *= i / 96;
+        const sound = takeSound(job.layerIndex, part);
+        void sound
+          .print(dry, sr, job.bpm)
+          .then((printed) => {
+            opening.samples = printed;
+            opening.lead = lead;
+            return sound.autotune.amount > 0 ? tunerRef.current?.tune("opening", printed, sr, sound.autotune) : null;
+          })
+          .then((tuned) => {
+            if (tuned) opening.samples = tuned;
+          });
+      }
+
+      const until = job.endFrame === null ? Infinity : job.endFrame - engine.currentFrame;
+      if (until > sr || until <= 0 || job.openingLayerId || !job.opening?.samples) return;
+      const id = `layer-${layerSerial.current}`;
+      const { tone, fx, volume, pan } = takeSound(job.layerIndex, part);
+      const booked = engine.queueTakeStart({ id, samples: job.opening.samples, tone, fx, volume, pan, muted: false }, job.startFrame + job.loopSamples - job.opening.lead);
+      if (!booked) return;
+      layerSerial.current++;
+      job.openingLayerId = id;
+    },
+    [getActivePart, takeSound],
+  );
 
   /** Finalize a completed Layer 1 or Overdub take (including multi-cycle expansion & switch de-clicking). */
   const finalizeJob = useCallback(
@@ -1352,16 +1467,13 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
 
       // Build ONCE with the full natural ring-out tail if it's already in the capture buffer!
       const rawImmediate = buildRaw(alreadyPastTail);
-      if (alreadyPastTail) {
-        engine.endCaptureRetention();
-      }
+      // The take is built once more when its ring-out is in; an overdub armed meanwhile must not free its audio
+      if (!alreadyPastTail) engine.holdCapture(extractOrigin, latencyMs / 1000 + 3);
+      engine.endCaptureRetention();
 
-      const mix = defaultLayerMix(job.layerIndex);
       const snap = settingsRef.current;
-      const isVoiceCapture = snap.inputChannel === "ch2" || snap.monitorSettings.rigTarget === "vocal";
-      const willPrintVocal = isVoiceCapture && snap.printPedals && hasVocalProcessing(snap.vocalboard);
-      const willPrintGuitar = !isVoiceCapture && snap.printPedals && hasPedalProcessing(snap.pedalboard);
-      const id = `layer-${layerSerial.current++}`;
+      const sound = takeSound(job.layerIndex, targetPart);
+      const id = job.openingLayerId ?? `layer-${layerSerial.current++}`;
       const isLayerOne = job.kind === "first";
       const ref = isLayerOne ? undefined : referenceTransients();
       // Never shift Layer 1 off the player's Beat 1; only auto-pocket overdubs when Auto-Align is explicitly enabled.
@@ -1369,20 +1481,14 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         ? estimatePocketShift(rawImmediate, sr, job.totalBeats, { referenceTransients: ref })
         : { shiftSamples: 0, shiftMs: 0, matchedCount: 0, medianScatterMs: 0 };
 
-      // Keep tone strip transparent ("clean") when printing live Guitar FX so saved tone matches headphones 1:1.
-      const tone: LayerTone = isVoiceCapture ? "voice" : willPrintGuitar ? "clean" : mix.tone;
       const layer: InternalLayer = {
         id,
-        name: isVoiceCapture ? (targetPart.layers.some((l) => l.name === "Voice") ? `Voice ${job.layerIndex + 1}` : "Voice") : mix.name,
-        tone,
-        fx: isVoiceCapture
-          ? (willPrintVocal ? defaultLayerFx("clean") : defaultLayerFx("voice"))
-          : willPrintGuitar
-            ? printedTrackFx(snap.pedalboard, snap.monitorSettings.fxMix / 100)
-            : { ...mix.fx },
-        autotune: isVoiceCapture ? { ...snap.vocalboard.pitch } : defaultAutotuneSettings(),
-        volume: mix.volume,
-        pan: isVoiceCapture ? 0 : mix.pan,
+        name: sound.name,
+        tone: sound.tone,
+        fx: sound.fx,
+        autotune: sound.autotune,
+        volume: sound.volume,
+        pan: sound.pan,
         muted: false,
         pocketShiftMs: pocket.shiftMs,
         autoPocketMs: pocket.shiftMs,
@@ -1422,45 +1528,40 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         });
       }
 
-      processAndPushLayer(layer, job.totalBeats, isLayerOne);
-      syncPublicLayers();
-      scheduleAutoSave();
-
-      const applyPrintedPedals = (targetLayer: InternalLayer, dryRaw: Float32Array) => {
-        const s = settingsRef.current;
-        if (!s.printPedals) return;
-        const fxMixPct = s.monitorSettings.fxMix;
-        if (fxMixPct <= 1) return;
-        const gen = (targetLayer.printGen ?? 0) + 1;
-        targetLayer.printGen = gen;
-        const commitPrinted = (printed: Float32Array) => {
-          const hostPart = partsRef.current.find((p) => p.layers.some((item) => item.id === id));
-          const live = hostPart?.layers.find((item) => item.id === id);
-          if (!hostPart || !live || live.printGen !== gen) return;
-          live.nativeRawBuffer = blendDryWet(dryRaw, printed, fxMixPct, 0.92);
-          live.rawBuffer = tileNativeBlock(live.nativeRawBuffer, live.nativeBars, hostPart.bars);
-          if (hostPart.id === activePartIdRef.current) {
-            processAndPushLayer(live, hostPart.bars * settingsRef.current.beatsPerBar, isLayerOne);
-          } else {
-            live.processedBuffer = live.rawBuffer;
-            live.peaks = computeWaveformPeaks(live.rawBuffer, 140);
-          }
+      /** Hand a take over once: with its effects if they are printed, never dry first and changed a moment later. */
+      const deliver = (dryRaw: Float32Array) => {
+        const gen = (layer.printGen ?? 0) + 1;
+        layer.printGen = gen;
+        const commit = (samples: Float32Array) => {
+          const host = partsRef.current.find((p) => p.layers.includes(layer));
+          if (!host || layer.printGen !== gen) return;
+          layer.nativeRawBuffer = samples;
+          layer.rawBuffer = tileNativeBlock(samples, layer.nativeBars, host.bars);
+          processAndPushLayer(layer, host.bars * settingsRef.current.beatsPerBar, isLayerOne);
           dirtyAudioIdsRef.current.add(id);
           syncPublicLayers();
           scheduleAutoSave();
         };
-        if (isVoiceCapture) {
-          if (!hasVocalProcessing(s.vocalboard)) return;
-          const vocalSnap = s.vocalboard;
-          void renderVocalBoardOffline(dryRaw, sr, vocalSnap, job.bpm).then(commitPrinted);
-          return;
-        }
-        if (!hasPedalProcessing(s.pedalboard)) return;
-        const pedalSnap = s.pedalboard;
-        void renderPedalboardOffline(dryRaw, sr, pedalSnap, job.bpm).then(commitPrinted);
+        if (sound.prints) void sound.print(dryRaw, sr, job.bpm).then(commit);
+        else commit(dryRaw);
       };
 
-      applyPrintedPedals(layer, rawImmediate);
+      // Its opening is playing already, or its effects take a moment: nothing to swap in yet
+      layer.peaks = computeWaveformPeaks(rawImmediate, 140);
+      const openingLeft = job.openingLayerId ? engine.openingLeftS(id) : null;
+      if (openingLeft !== null) {
+        // Should the effects take longer than the opening lasts, carry on without them until they are ready
+        const timerId = window.setTimeout(() => {
+          tailTimers.current.delete(timerId);
+          if (engine.openingLeftS(id) !== null) processAndPushLayer(layer, job.totalBeats, isLayerOne);
+        }, Math.max(0, (openingLeft - 0.15) * 1000));
+        tailTimers.current.add(timerId);
+      } else {
+        if (sound.prints) processAndPushLayer(layer, job.totalBeats, isLayerOne);
+        deliver(rawImmediate);
+      }
+      syncPublicLayers();
+      scheduleAutoSave();
 
       // Auto-fade plain click once Layer 1 is rolling so you hear pure guitar.
       if (isLayerOne && settingsRef.current.autoFadeClick && settingsRef.current.groove === "click") {
@@ -1486,32 +1587,15 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         const waitMs = Math.round((TAIL_WRAP_S + 0.08) * 1000 + latencyMs);
         const timerId = window.setTimeout(() => {
           tailTimers.current.delete(timerId);
-          const hostPart = partsRef.current.find((p) => p.layers.some((item) => item.id === id));
-          const live = hostPart?.layers.find((item) => item.id === id);
-          if (!hostPart || !live) {
-            engine.endCaptureRetention();
-            return;
-          }
-          const rawWithTail = buildRaw(true);
-          engine.endCaptureRetention();
-          live.nativeRawBuffer = rawWithTail;
-          live.rawBuffer = tileNativeBlock(rawWithTail, live.nativeBars, hostPart.bars);
-          live.tailWrapped = true;
-          if (hostPart.id === activePartIdRef.current) {
-            processAndPushLayer(live, hostPart.bars * settingsRef.current.beatsPerBar, isLayerOne);
-          } else {
-            live.processedBuffer = live.rawBuffer;
-            live.peaks = computeWaveformPeaks(live.rawBuffer, 140);
-          }
-          dirtyAudioIdsRef.current.add(id);
-          syncPublicLayers();
-          scheduleAutoSave();
-          applyPrintedPedals(live, rawWithTail);
+          const stillThere = partsRef.current.some((p) => p.layers.includes(layer));
+          if (!stillThere) return;
+          layer.tailWrapped = true;
+          deliver(buildRaw(true));
         }, waitMs);
         tailTimers.current.add(timerId);
       }
     },
-    [forgetRemovedBefore, getActivePart, processAndPushLayer, referenceTransients, scheduleAutoSave, syncPublicLayers],
+    [forgetRemovedBefore, getActivePart, processAndPushLayer, referenceTransients, scheduleAutoSave, syncPublicLayers, takeSound],
   );
 
   /** Finalize an unquantized On-Strum Free Layer 1 (no tempo grid) with automatic BPM/seam detection. */
@@ -1520,7 +1604,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       const engine = engineRef.current;
       if (!engine) return;
       const sr = engine.sampleRate;
-      const stopFrame = engine.currentFrame;
+      const stopFrame = Math.min(engine.currentFrame, engine.capturedUntil);
       const rawSpan = Math.max(Math.round(sr * 0.5), stopFrame - job.startFrame);
       const preFrames = Math.round(0.12 * sr);
       const extractOrigin = job.startFrame - preFrames;
@@ -1596,7 +1680,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         beatsPerBar: settingsRef.current.beatsPerBar,
         totalBeats: totalB,
         loopSamples: aligned.loopSamples,
-        cycleStartTime: engine.currentTime + 0.02,
+        cycleStartTime: engine.currentTime + 0.06,
       });
       processAndPushLayer(layer, totalB, true);
       syncPublicLayers();
@@ -1660,9 +1744,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         );
       }
 
-      if ((phaseRef.current === "recording" || phaseRef.current === "overdubbing") && job.endFrame !== null) {
-        const latencyMs = Math.max(0, engine.estimatedRoundTripMs() + settingsRef.current.offsetTrimMs);
-        const latencyFrames = Math.round((latencyMs / 1000) * engine.sampleRate);
+      const taking = phaseRef.current === "recording" || phaseRef.current === "overdubbing";
+      const latencyMs = Math.max(0, engine.estimatedRoundTripMs() + settingsRef.current.offsetTrimMs);
+      const latencyFrames = Math.round((latencyMs / 1000) * engine.sampleRate);
+      if (taking) followOpening(job, latencyFrames);
+      if (taking && job.endFrame !== null) {
         if (nowFrame >= job.endFrame + latencyFrames + 256) {
           const done = job;
           jobRef.current = null;
@@ -1671,7 +1757,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         }
       }
     }, 16);
-  }, [clearPoll, finalizeJob]);
+  }, [clearPoll, finalizeJob, followOpening]);
 
   /** Begin recording Layer 1. Dynamic ("free") stays open-ended until the player flips to cut! */
   const beginFirstLayer = useCallback(
@@ -1979,6 +2065,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
 
   const cancelPendingRecord = useCallback((keepDrums = false) => {
     clearPoll();
+    if (jobRef.current?.openingLayerId) engineRef.current?.removeLayer(jobRef.current.openingLayerId);
     jobRef.current = null;
     queuedPartIdRef.current = null;
     queuedRecordNewRef.current = false;
@@ -3025,7 +3112,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     setArrangementModeState(true);
   }, []);
 
-  const exportWav = useCallback(() => {
+  const renderWav = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
     const s = settingsRef.current;
@@ -3086,6 +3173,15 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       );
     })();
   }, [getActivePart]);
+
+  const exportWav = useCallback(() => {
+    if (tuningRef.current.size === 0) {
+      renderWav();
+      return;
+    }
+    setStatusNote("Finishing autotune, then exporting…");
+    void Promise.all(tuningRef.current).then(renderWav);
+  }, [renderWav]);
 
   /** Built-in 10-click Sync Check: measures round-trip hardware lag using Piekey's proven `fitLatency`. */
   const cancelCalibration = useCallback(() => {

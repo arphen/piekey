@@ -170,6 +170,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/__tests__/guitarpro.test.ts`
 - `src/__tests__/input-lifecycle.test.tsx`
 - `src/__tests__/kit/input.ts`
+- `src/__tests__/looper-timing.test.ts`
 - `src/__tests__/looper.test.tsx`
 - `src/__tests__/musicxml.test.ts`
 - `src/__tests__/nav.test.ts`
@@ -333,8 +334,8 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/TrackLane.tsx` — `formatPan:29`, `TrackLane:36`
 - `src/looper/arrangement.ts` — `ArrangementBlock:6`, `ResolvedArrangementPosition:14`, `SECTION_NAMES:23`, `MIN_BLOCK_REPEATS:25`, `MAX_BLOCK_REPEATS:26`, `clampBlockRepeats:30`, `createBlock:35`, `totalArrangementCycles:51`, `totalArrangementBars:55`, `resolveArrangementCycle:60`, `toggleLayerInBlock:94`, `addLayerToArrangement:110`, `removeLayerFromArrangement:122`, `duplicateArrangementBlock:132`, `moveArrangementBlock:145`, `removeArrangementBlock:159` (+1 more)
 - `src/looper/autotune.ts` — `AutotuneScale:13`, `AutotuneSettings:15`, `AUTOTUNE_KEYS:23`, `AUTOTUNE_SCALES:25`, `defaultAutotuneSettings:33`, `snapMidiToScale:38`, `detectVocalPitchFrame:67`, `applyVocalAutotune:159`
-- `src/looper/dsp.ts` — `LoopTransient:7`, `CleanTakeOptions:13`, `PocketEstimate:20`, `TightenMarker:27`, `TightenResult:35`, `FreeLoopAlignment:43`, `WaveformBucket:53`, `cleanGuitarTake:76`, `cleanRawLoopTake:163`, `blendDryWet:194`, `conditionLoopTake:219`, `normalizeStereoMix:254`, `detectLoopTransients:286`, `findFirstAttack:394`, `wrapLoopBuffer:422`, `circularShift:490` (+8 more)
-- `src/looper/engine.ts` — `LayerPlaybackConfig:237`, `ExportPartSection:247`, `TransportPhase:280`, `LooperAudioEngine:300`
+- `src/looper/dsp.ts` — `LoopTransient:7`, `CleanTakeOptions:13`, `PocketEstimate:20`, `TightenMarker:27`, `TightenResult:35`, `FreeLoopAlignment:43`, `WaveformBucket:53`, `cleanGuitarTake:76`, `cleanRawLoopTake:163`, `loopFromSecondPass:203`, `blendDryWet:217`, `conditionLoopTake:242`, `normalizeStereoMix:277`, `detectLoopTransients:309`, `findFirstAttack:417`, `earlyPickSamples:451` (+10 more)
+- `src/looper/engine.ts` — `LayerPlaybackConfig:241`, `ExportPartSection:251`, `TransportPhase:287`, `LooperAudioEngine:312`
 - `src/looper/fxDsp.ts` — `ReverbType:13`, `DriveType:14`, `CabType:15`, `REVERB_TYPES:17`, `CAB_TYPES:24`, `clamp:30`, `dbToGain:34`, `smoothParam:39`, `reverbIrBuffer:171`, `REVERB_PREDELAY_S:187`, `reverbWetGain:190`, `guitarCabIrBuffer:215`, `STAGE_RANGE:236`, `StageCurve:238`, `stageCurve:246`, `makeVocalWarmthCurve:274` (+2 more)
 - `src/looper/irSynth.ts` — `fft:7`, `ResponseCurve:54`, `minimumPhaseIr:74`, `TailBand:107`, `bandedTail:120`, `springResponse:177`
 - `src/looper/layerFx.ts` — `layerReverbType:18`, `layerReverbSend:23`, `layerFxKey:28`, `LayerFxGraph:62`, `buildLayerFx:115`, `buildReverbBus:211`
@@ -342,11 +343,13 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/looper.css`
 - `src/looper/panel.tsx` — `Knob:28`, `LcdOption:118`, `Lcd:124`, `PresetKeys:166`, `Pips:199`, `matchPreset:214`, `PanelIconName:253`, `PanelIcon:255`
 - `src/looper/parts.ts` — `PartPlayMode:9`, `SongPartSummary:11`, `ChainPartRef:23`, `ChainTarget:30`, `MIN_PART_REPEATS:36`, `MAX_PART_REPEATS:37`, `MAX_SONG_PARTS:38`, `PART_DEFAULT_NAMES:40`, `partLetter:51`, `defaultPartName:56`, `clampPartRepeats:61`, `nextChainTarget:70`, `totalChainBars:98`, `formatChainLabel:105`, `tileNativeBlock:115`, `requiredPartBars:132` (+1 more)
-- `src/looper/pedalboard.ts` — `CabType:34`, `DriveType:34`, `ReverbType:34`, `MonitorMode:45`, `RigTarget:46`, `DelayMode:47`, `MonitorRuntimeState:48`, `MonitorSettings:50`, `MonitorSettingsPatch:64`, `MonitorMeters:66`, `PedalboardState:75`, `PedalboardPatch:89`, `PedalboardPreset:103`, `PEDAL_DESCRIPTIONS:112`, `defaultMonitorSettings:123`, `mergeMonitorPatch:134` (+18 more)
+- `src/looper/pedalboard.ts` — `CabType:35`, `DriveType:35`, `ReverbType:35`, `MonitorMode:46`, `RigTarget:47`, `DelayMode:48`, `MonitorRuntimeState:49`, `MonitorSettings:51`, `MonitorSettingsPatch:65`, `MonitorMeters:67`, `PedalboardState:76`, `PedalboardPatch:90`, `PedalboardPreset:104`, `PEDAL_DESCRIPTIONS:113`, `defaultMonitorSettings:124`, `mergeMonitorPatch:135` (+18 more)
 - `src/looper/presets.ts` — `LayerTone:5`, `GrooveStyle:6`, `BarChoice:7`, `StartMode:8`, `DelayDivision:9`, `InputChannelMode:10`, `SwitchTriggerMode:11`, `MIN_LOOP_BARS:13`, `MAX_LOOP_BARS:14`, `DEFAULT_BAR_SNAP_BEATS:15`, `clampLoopBars:17`, `resolveDynamicBarCut:28`, `resolveDynamicCycleCut:47`, `LayerFx:64`, `FxPreset:82`, `FX_PRESETS:90` (+24 more)
 - `src/looper/switchDetector.ts` — `SwitchSensitivity:9`, `SwitchInputKind:10`, `classifyInputForSwitch:23`, `SwitchFlipEvent:31`, `SwitchDetectorThresholds:42`, `SWITCH_THRESHOLDS:53`, `SwitchDetector:106`, `createSwitchDetector:116`, `declickSwitchFrames:212`
-- `src/looper/useLooper.ts` — `LooperPhase:142`, `LooperLayer:153`, `SessionSaveState:194`, `CalibrationStatus:235`, `PendingCutState:243`, `TakeProgress:249`, `LooperLayerPatch:256`, `LooperApi:268`, `useLooper:432`
-- `src/looper/vocalboard.ts` — `VocalDelayDivision:23`, `VOCAL_DELAY_DIVISIONS:25`, `vocalDelaySeconds:32`, `VocalBoardState:37`, `VocalBoardPatch:49`, `VocalBoardPreset:61`, `VOCAL_MODULE_DESCRIPTIONS:70`, `defaultVocalBoardState:79`, `VOCAL_BOARD_PRESETS:93`, `countActiveVocalModules:185`, `hasVocalProcessing:198`, `mergeVocalBoardPatch:210`, `loadVocalBoardState:269`, `saveVocalBoardState:281`, `vocalTopologyKey:290`, `BuiltVocalGraph:302` (+2 more)
+- `src/looper/tuneWorker.ts` — `TuneRequest:5`
+- `src/looper/tuner.ts` — `Tuner:14`
+- `src/looper/useLooper.ts` — `LooperPhase:143`, `LooperLayer:154`, `SessionSaveState:198`, `CalibrationStatus:239`, `PendingCutState:247`, `TakeProgress:253`, `LooperLayerPatch:260`, `LooperApi:272`, `useLooper:440`
+- `src/looper/vocalboard.ts` — `VocalDelayDivision:24`, `VOCAL_DELAY_DIVISIONS:26`, `vocalDelaySeconds:33`, `VocalBoardState:38`, `VocalBoardPatch:50`, `VocalBoardPreset:62`, `VOCAL_MODULE_DESCRIPTIONS:71`, `defaultVocalBoardState:80`, `VOCAL_BOARD_PRESETS:94`, `countActiveVocalModules:186`, `hasVocalProcessing:199`, `mergeVocalBoardPatch:211`, `loadVocalBoardState:270`, `saveVocalBoardState:282`, `vocalTopologyKey:291`, `BuiltVocalGraph:303` (+2 more)
 - `src/main.tsx`
 - `src/musicTheory.ts` — `ViewMode:1`, `ScaleDefinition:3`, `ParsedScaleQuery:11`, `ChordDefinition:17`, `ParsedChordQuery:26`, `BuiltChord:32`, `SUPPORTED_SCALE_NAMES:311`, `SUPPORTED_CHORD_EXAMPLES:312`, `mod:329`, `noteNameToPitchClass:410`, `pitchClassToName:418`, `parseScaleQuery:422`, `parseChordQuery:449`, `getAnchorIntervals:486`, `buildDiatonicChord:578`, `buildScalePitchClassSet:610` (+2 more)
 - `src/nav/leadKeys.ts` — `CLEAR_MS:8`, `ARM_MS:9`, `LeadState:13`, `createLeadKeys:28`

@@ -6,6 +6,17 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Looper: loops that come round on the beat, effects that no longer hold up the drums (2026-12-24)
+
+- **Two recorders in one take (`src/looper/engine.ts` `attachInputStream`).** Opening the input was started twice at once, and both capture worklets wrote 46 ms slices into the same buffer. When their delays differed the take came out chopped. Seen on every start on the dev server, not in the production build. Only one can open now, and an overtaken or closed one stops.
+- **Autotune off the page (`src/looper/tuner.ts`, `tuneWorker.ts`).** It froze the page for about 1.7 s per 20 s sung, up to four times per take, while the drums are booked only a fraction of a second ahead. It runs in a worker; the track plays on until the result is ready, and export waits for it. Unchanged takes are not tuned again.
+- **The loop comes round on Beat 1 (`useLooper.ts` `followOpening`, engine `queueTakeStart`).** The end of a take arrives a round trip after it was played, so the first repeat used to miss its own downbeat. The first bars are now prepared, with effects, while recording and booked ahead; the finished take is faded in under them. Ending a take after the bar line still joins mid-bar, in time.
+- **Swapping a track's audio**: old and new now crossfade. Both used to play at full level for 12 ms and end in a click, several times after each take. A take with printed effects is also no longer heard dry in between.
+- **The loop point (`dsp.ts` `wrapLoopBuffer`)**: playing on into the next round no longer doubles the first note; a first note picked up to 45 ms early keeps its attack; the filters no longer leave a step there.
+- **Timing**: vocal takes with printed effects were 6-10 ms late (compressor and preamp delay). Drums run from the loop's real length instead of the rounded tempo shown, which let them creep away from freely timed loops. The uncalibrated round-trip estimate is a median instead of one reading.
+- **An overdub started right after a take** no longer frees the first take's audio before its final version is built.
+- **Verified:** `make check`; Chromium with a synthetic player on an exact 60 ms round trip, old and new side by side: first repeat 117 -> 0 ms late, every note of the take and of each repeat within 0.2 ms of where it was played, level during a swap 2.0x -> 1.0x, beats lost from a 16-beat take when overdubbing at once 14 -> 0, drum hits missing while a sung take was tuned 7 of 29 -> 0, printed vocals 6-10 -> 0.1 ms late. **Not verified:** a real guitar, voice or interface, by ear, or Safari/Firefox. Without a Sync Check the round trip is still a guess.
+
 ## Sing: fair scoring, loops with results, one-screen stage (2026-12-24)
 
 - **Judged where it was sung (`src/sing/useSing.ts`, `vocalPitch.ts` `pitchAgeMs`).** A pitch reading is about a tenth of a second old (input lag, analysis window, smoothing) but was judged against the note sounding now, so every note began with the last one's pitch. It is now judged and drawn at the beat it was sung on.

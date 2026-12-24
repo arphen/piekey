@@ -31,7 +31,7 @@ import {
 // ScriptProcessor fallback) using the exact hardware sample clock, keeping the main UI thread
 // free of per-sample DSP and eliminating codec lag, clock drift, and main-thread jank.
 
-const WORKLET_NAME = "piekey-looper-capture-v5";
+const WORKLET_NAME = "piekey-looper-capture-v6";
 const WORKLET_CODE = `
 class WorkletHP {
   constructor(sr, fc) {
@@ -87,6 +87,7 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
     this.minJumpOverBgDb = 26;
     this.refractoryFrames = Math.round(0.16 * sr);
     this.switchEnabled = false;
+    this.closed = false;
 
     this.port.onmessage = (e) => {
       const m = e.data;
@@ -102,10 +103,13 @@ class PiekeyLooperCapture extends AudioWorkletProcessor {
         this.channelMode = m.mode || "auto";
       } else if (m.cmd === "enabled") {
         this.switchEnabled = Boolean(m.enabled);
+      } else if (m.cmd === "close") {
+        this.closed = true;
       }
     };
   }
   process(inputs) {
+    if (this.closed) return false;
     const input = inputs[0];
     if (!input || input.length === 0) return true;
     const ch0 = input[0];
@@ -256,6 +260,9 @@ interface LayerChannel {
   audioBuffer: AudioBuffer;
   source: AudioBufferSourceNode | null;
   sourceGain: GainNode | null;
+  sourceStartS: number;
+  /** Set while only the opening of a take is playing (see `queueTakeStart`): when it starts and runs out. */
+  opening: { startS: number; endS: number } | null;
   xfade: GainNode;
   hpf: BiquadFilterNode;
   lowShelf: BiquadFilterNode;
@@ -293,6 +300,11 @@ export interface TransportPhase {
   arrangementTotalCycles: number;
 }
 
+/** Crossfade between two versions of a playing track, and the fade when a track stops. */
+const SWAP_FADE_S = 0.012;
+/** Changes to playing audio are booked this far ahead: the audio thread works in bursts of up to ~25 ms. */
+const SWAP_LEAD_S = 0.04;
+
 type WorkletMessage =
   | { type: "chunk"; startFrame: number; data: Float32Array }
   | { type: "switch"; frame: number; hp15Db: number; ratio15To12: number; hp15ToRmsDb: number };
@@ -306,6 +318,8 @@ export class LooperAudioEngine {
 
   // Capture graph (runs on nativeCtx so AudioWorklet and MediaStreamSource share the exact hardware clock).
   private captureStream: MediaStream | null = null;
+  private captureGen = 0; // bumped by every attach and detach, so an overtaken attach can tell and give up
+  private attaching: { stream: MediaStream; done: Promise<boolean> } | null = null;
   private captureSource: MediaStreamAudioSourceNode | null = null;
   private captureNode: AudioNode | null = null;
   private captureWorklet: AudioWorkletNode | null = null;
@@ -316,8 +330,10 @@ export class LooperAudioEngine {
   // Frame-indexed capture ring buffer.
   private chunks: CaptureChunk[] = [];
   private retainFromFrame: number | null = null;
+  private holds: { fromFrame: number; untilFrame: number }[] = [];
   private latestFrame = 0;
   private inputPeak = 0;
+  private outputDelays: number[] = []; // recent readings, for a steady median
 
   // Pickup-switch impulse detector fallback (for ScriptProcessor only; Worklet runs it on-thread).
   private fallbackSwitchDetector: SwitchDetector | null = null;
@@ -341,7 +357,7 @@ export class LooperAudioEngine {
   private transportPlaying = false;
   private jamOnly = false;
   private partGrooveAllowed = true;
-  private pendingCleanupTimers = new Set<number>();
+  private cleanups = new Map<number, () => void>();
   private cycleStartTime = 0; // AudioContext time of Cycle 0 Beat 1
   private countInStartTime = 0;
   private countInBeats = 0;
@@ -397,6 +413,11 @@ export class LooperAudioEngine {
     return Math.round(ctx.currentTime * ctx.sampleRate);
   }
 
+  /** Everything before this frame has reached the capture buffer. */
+  get capturedUntil(): number {
+    return this.latestFrame;
+  }
+
   get currentTime(): number {
     return this.rawCtx?.currentTime ?? 0;
   }
@@ -416,7 +437,11 @@ export class LooperAudioEngine {
       const propOutS = (native.outputLatency || 0) + (native.baseLatency || 0);
       const liveOutS = native.currentTime - heardTime(native);
       const validLive = Number.isFinite(liveOutS) && liveOutS > 0.005 && liveOutS < 0.25 ? liveOutS : 0;
-      outS = Math.max(propOutS, validLive) || 0.045;
+      // One reading depends on where in its buffer the output happens to be; the median does not
+      this.outputDelays.push(Math.max(propOutS, validLive) || 0.045);
+      if (this.outputDelays.length > 41) this.outputDelays.shift();
+      const sorted = [...this.outputDelays].sort((a, b) => a - b);
+      outS = sorted[sorted.length >> 1];
     }
     // Tone's AudioContext uses latencyHint:"playback", whose MediaStream input FIFO adds ~30-45 ms
     // even when useInput's separate "interactive" context measures ~8 ms.
@@ -488,16 +513,30 @@ export class LooperAudioEngine {
   }
 
   /** Attach live MediaStream to sample-accurate AudioWorklet (with ScriptProcessor fallback). */
-  async attachInputStream(stream: MediaStream | null): Promise<boolean> {
+  attachInputStream(stream: MediaStream | null): Promise<boolean> {
     if (!stream) {
       this.detachInputStream();
-      return false;
+      return Promise.resolve(false);
     }
-    if (this.captureStream === stream && this.captureNode) return true;
+    if (this.captureStream === stream && this.captureNode) return Promise.resolve(true);
+    // Opening takes a moment and is asked for from several places. Two captures at once would write
+    // alternating slices of two differently delayed recordings into the same take.
+    if (this.attaching?.stream === stream) return this.attaching.done;
+    const done = this.openCapture(stream);
+    const job = { stream, done };
+    this.attaching = job;
+    void done.catch(() => undefined).then(() => {
+      if (this.attaching === job) this.attaching = null;
+    });
+    return done;
+  }
+
+  private async openCapture(stream: MediaStream): Promise<boolean> {
     this.detachInputStream();
+    const gen = this.captureGen;
     await this.init();
     const native = this.nativeCtx;
-    if (!native) return false;
+    if (!native || gen !== this.captureGen) return false;
 
     this.captureStream = stream;
     const src = native.createMediaStreamSource(stream);
@@ -527,6 +566,7 @@ export class LooperAudioEngine {
             URL.revokeObjectURL(url);
           }
         }
+        if (gen !== this.captureGen) return false; // detached or replaced meanwhile
         const worklet = new AudioWorkletNode(native, WORKLET_NAME, {
           numberOfInputs: 1,
           numberOfOutputs: 1,
@@ -597,8 +637,11 @@ export class LooperAudioEngine {
   }
 
   detachInputStream(): void {
+    this.captureGen++;
+    this.attaching = null;
     if (this.captureWorklet) {
       this.captureWorklet.port.onmessage = null;
+      this.captureWorklet.port.postMessage({ cmd: "close" }); // it would keep running unheard otherwise
       this.captureWorklet = null;
     }
     try { this.captureNode?.disconnect(); } catch { /* ignore */ }
@@ -657,9 +700,8 @@ export class LooperAudioEngine {
 
     // Prune old chunks cleanly in batches (avoid O(N) shift on every chunk).
     const sr = this.sampleRate;
-    const minKeep = this.retainFromFrame !== null
-      ? Math.min(this.retainFromFrame, endFrame - sr * 2)
-      : endFrame - sr * 2;
+    this.holds = this.holds.filter((h) => h.untilFrame > endFrame);
+    const minKeep = Math.min(endFrame - sr * 2, this.retainFromFrame ?? Infinity, ...this.holds.map((h) => h.fromFrame));
     let drop = 0;
     while (drop < this.chunks.length - 2 && this.chunks[drop].startFrame + this.chunks[drop].data.length < minKeep) {
       drop++;
@@ -676,6 +718,11 @@ export class LooperAudioEngine {
 
   endCaptureRetention(): void {
     this.retainFromFrame = null;
+  }
+
+  /** Keep a finished take's audio for a while longer, whatever is recorded next. */
+  holdCapture(fromFrame: number, forS: number): void {
+    this.holds.push({ fromFrame, untilFrame: this.latestFrame + Math.round(forS * this.sampleRate) });
   }
 
   /** Extract an exact frame-aligned PCM slice from the capture ring. */
@@ -696,6 +743,26 @@ export class LooperAudioEngine {
     return out;
   }
 
+  /**
+   * Tempo of the loop as recorded. Displayed tempos are whole numbers; drums run from this one, or they
+   * would creep away from a loop whose real tempo lies between two of them.
+   */
+  private setLoop(opts: { bpm: number; beatsPerBar: number; totalBeats: number; loopSamples: number }): void {
+    const sr = this.sampleRate;
+    this.beatsPerBar = opts.beatsPerBar;
+    this.totalBeats = opts.totalBeats;
+    this.loopSamples = Math.max(1, Math.round(opts.loopSamples));
+    this.loopDurationS = this.loopSamples / sr;
+    const exact = (opts.totalBeats * 60 * sr) / this.loopSamples;
+    // Only a rounding apart: anything further off is not the same loop
+    this.bpm = Math.abs(exact - opts.bpm) < 1 ? exact : opts.bpm;
+  }
+
+  /** Audio starts on whole samples: in between, the browser interpolates every sample and dulls the sound. */
+  private onSample(timeS: number): number {
+    return Math.round(timeS * this.sampleRate) / this.sampleRate;
+  }
+
   /** Configure master loop timing & start (or restart) synchronized transport + groove. */
   startTransport(opts: {
     bpm: number;
@@ -708,11 +775,7 @@ export class LooperAudioEngine {
     const raw = this.rawCtx;
     if (!raw) throw new Error("Audio engine not initialized");
     const sr = raw.sampleRate;
-    this.bpm = opts.bpm;
-    this.beatsPerBar = opts.beatsPerBar;
-    this.totalBeats = opts.totalBeats;
-    this.loopSamples = Math.max(1, Math.round(opts.loopSamples));
-    this.loopDurationS = this.loopSamples / sr;
+    this.setLoop(opts);
     this.countInBeats = opts.countInBeats ?? 0;
     this.countOverGroove = false;
     this.scheduledArrangeCycle = -1;
@@ -720,12 +783,12 @@ export class LooperAudioEngine {
     const spb = 60 / this.bpm;
     const now = raw.currentTime;
     if (opts.anchorTimeS !== undefined) {
-      this.cycleStartTime = opts.anchorTimeS;
+      this.cycleStartTime = this.onSample(opts.anchorTimeS);
       this.countInStartTime = this.cycleStartTime - this.countInBeats * spb;
     } else {
       const lead = 0.08;
-      this.countInStartTime = now + lead;
-      this.cycleStartTime = this.countInStartTime + this.countInBeats * spb;
+      this.cycleStartTime = this.onSample(now + lead + this.countInBeats * spb);
+      this.countInStartTime = this.cycleStartTime - this.countInBeats * spb;
     }
 
     this.transportPlaying = true;
@@ -733,7 +796,7 @@ export class LooperAudioEngine {
     this.partGrooveAllowed = true;
     for (const ch of this.layers.values()) this.applyLayerFx(ch);
     this.applyImmediateArrangementGates();
-    this.restartAllLayerSources(this.cycleStartTime);
+    for (const ch of this.layers.values()) this.playLayerSource(ch);
     this.startGrooveScheduler();
 
     return {
@@ -840,15 +903,11 @@ export class LooperAudioEngine {
     const stepS = spb / 2;
     const oldStart = this.cycleStartTime;
     const deltaSteps = Math.round((opts.cycleStartTime - oldStart) / stepS);
-    this.bpm = opts.bpm;
-    this.beatsPerBar = opts.beatsPerBar;
-    this.totalBeats = opts.totalBeats;
-    this.loopSamples = Math.max(1, Math.round(opts.loopSamples));
-    this.loopDurationS = this.loopSamples / raw.sampleRate;
+    this.setLoop(opts);
     this.countInBeats = opts.beatsPerBar;
     this.countOverGroove = true;
     this.countOutEndTimeS = null;
-    this.cycleStartTime = opts.cycleStartTime;
+    this.cycleStartTime = this.onSample(opts.cycleStartTime);
     this.countInStartTime = opts.cycleStartTime - opts.beatsPerBar * spb;
     this.transportPlaying = true;
     this.jamOnly = false;
@@ -928,23 +987,17 @@ export class LooperAudioEngine {
     }
     if (retiring.length > 0) {
       const cleanupDelayMs = Math.max(120, Math.round((swapAt - now) * 1000) + 220);
-      const tid = window.setTimeout(() => {
-        this.pendingCleanupTimers.delete(tid);
-        for (const ch of retiring) this.disconnectLayerChannel(ch);
-      }, cleanupDelayMs);
-      this.pendingCleanupTimers.add(tid);
+      this.later(cleanupDelayMs, () => {
+        for (const ch of retiring) this.releaseLayerNodes(ch);
+      });
     }
 
     // Re-anchor loop clock to exact Beat 1 while preserving rolling drum phase!
-    this.bpm = opts.bpm;
-    this.beatsPerBar = opts.beatsPerBar;
-    this.totalBeats = opts.totalBeats;
-    this.loopSamples = Math.max(1, Math.round(opts.loopSamples));
-    this.loopDurationS = this.loopSamples / raw.sampleRate;
+    this.setLoop(opts);
     this.countInBeats = 0;
     this.countOverGroove = false;
     this.countOutEndTimeS = null;
-    this.cycleStartTime = opts.boundaryTimeS;
+    this.cycleStartTime = this.onSample(opts.boundaryTimeS);
     this.countInStartTime = opts.boundaryTimeS;
     this.transportPlaying = true;
     this.jamOnly = false;
@@ -954,7 +1007,8 @@ export class LooperAudioEngine {
 
     // Build and schedule all new part channels starting cleanly at `swapAt`!
     for (const cfg of opts.layers) {
-      this.createLayerChannel(cfg, swapAt);
+      const ch = this.createLayerChannel(cfg);
+      if (ch) this.playLayerSource(ch);
     }
     this.applyLayerGains();
     this.applyImmediateArrangementGates();
@@ -969,18 +1023,17 @@ export class LooperAudioEngine {
     opts: { bpm: number; beatsPerBar: number; totalBeats: number; loopSamples: number; grooveAllowed?: boolean },
   ): void {
     this.clearLayers();
-    this.bpm = opts.bpm;
-    this.beatsPerBar = opts.beatsPerBar;
-    this.totalBeats = opts.totalBeats;
-    this.loopSamples = Math.max(1, Math.round(opts.loopSamples));
-    this.loopDurationS = this.rawCtx ? this.loopSamples / this.rawCtx.sampleRate : 0;
+    this.setLoop(opts);
     this.partGrooveAllowed = opts.grooveAllowed ?? true;
     for (const cfg of layers) {
       this.upsertLayer(cfg);
     }
   }
 
-  /** Update loop length cleanly (e.g. after dynamic cut or multi-cycle overdub) without stopping groove. */
+  /**
+   * Update loop length (e.g. after a dynamic cut or multi-cycle overdub) without stopping the groove. Playing
+   * tracks carry on; the caller hands over each one's audio for the new length with `upsertLayer`.
+   */
   reanchorLoop(opts: {
     bpm: number;
     beatsPerBar: number;
@@ -990,22 +1043,17 @@ export class LooperAudioEngine {
   }): void {
     const raw = this.rawCtx;
     if (!raw) return;
-    this.bpm = opts.bpm;
-    this.beatsPerBar = opts.beatsPerBar;
-    this.totalBeats = opts.totalBeats;
-    this.loopSamples = Math.max(1, Math.round(opts.loopSamples));
-    this.loopDurationS = this.loopSamples / raw.sampleRate;
+    this.setLoop(opts);
     this.countInBeats = 0;
     this.countOverGroove = false;
     this.countOutEndTimeS = null;
-    this.cycleStartTime = opts.cycleStartTime;
+    this.cycleStartTime = this.onSample(opts.cycleStartTime);
     this.countInStartTime = opts.cycleStartTime;
     this.transportPlaying = true;
     this.jamOnly = false;
     this.scheduledArrangeCycle = -1;
     for (const ch of this.layers.values()) this.applyLayerFx(ch);
     this.applyImmediateArrangementGates();
-    this.restartAllLayerSources(this.cycleStartTime);
     this.startGrooveScheduler();
   }
 
@@ -1161,10 +1209,9 @@ export class LooperAudioEngine {
     this.grooveGain = Math.max(0, Math.min(1, gain));
   }
 
-  /** Create a new LayerChannel and optionally start its source at `startAtS` (used for seamless Beat 1 part swaps). */
-  private createLayerChannel(config: LayerPlaybackConfig, startAtS?: number): void {
+  private createLayerChannel(config: LayerPlaybackConfig): LayerChannel | null {
     const raw = this.rawCtx;
-    if (!raw || !this.masterGain) return;
+    if (!raw || !this.masterGain) return null;
     const sr = raw.sampleRate;
     const audioBuffer = raw.createBuffer(1, Math.max(1, config.samples.length), sr);
     audioBuffer.getChannelData(0).set(config.samples);
@@ -1192,6 +1239,7 @@ export class LooperAudioEngine {
     highFilter.connect(fxIn);
     fxOut.connect(volumeGain);
     volumeGain.connect(arrangeGain);
+    volumeGain.gain.value = config.muted ? 0 : config.volume * TONE_PRESETS[config.tone].gainTrim;
     const tail: AudioNode = panner ? (arrangeGain.connect(panner), panner) : arrangeGain;
     tail.connect(this.masterGain);
 
@@ -1201,6 +1249,8 @@ export class LooperAudioEngine {
       audioBuffer,
       source: null,
       sourceGain: null,
+      sourceStartS: 0,
+      opening: null,
       xfade,
       hpf,
       lowShelf,
@@ -1225,21 +1275,7 @@ export class LooperAudioEngine {
     this.applyLayerFx(channel);
     this.layers.set(config.id, channel);
 
-    if (startAtS !== undefined && this.loopDurationS > 0) {
-      const src = raw.createBufferSource();
-      src.buffer = audioBuffer;
-      src.loop = true;
-      src.loopStart = 0;
-      src.loopEnd = Math.min(this.loopDurationS, audioBuffer.duration);
-      const fadeIn = raw.createGain();
-      fadeIn.gain.setValueAtTime(0.0001, startAtS);
-      fadeIn.gain.linearRampToValueAtTime(1, startAtS + 0.008);
-      src.connect(fadeIn);
-      fadeIn.connect(channel.xfade);
-      src.start(startAtS, 0);
-      channel.source = src;
-      channel.sourceGain = fadeIn;
-    }
+    return channel;
   }
 
   /** Add or hot-swap a layer's audio buffer, locked sample-accurately to the loop clock. */
@@ -1260,23 +1296,64 @@ export class LooperAudioEngine {
       existing.tone = config.tone;
       existing.muted = config.muted;
       existing.fx = { ...fx };
+      existing.opening = null;
       this.applyToneStrip(existing);
       this.applyLayerFx(existing);
       this.applyLayerGains();
       this.applyImmediateArrangementGates();
       if (this.transportPlaying && !this.jamOnly) {
-        this.hotSwapLayerSource(existing);
+        this.playLayerSource(existing);
       }
       return;
     }
 
-    this.createLayerChannel(config);
-    const channel = this.layers.get(config.id);
+    const channel = this.createLayerChannel(config);
     this.applyLayerGains();
     this.applyImmediateArrangementGates();
     if (channel && this.transportPlaying && !this.jamOnly) {
-      this.hotSwapLayerSource(channel);
+      this.playLayerSource(channel);
     }
+  }
+
+  /**
+   * Book the opening of a take that is still being recorded, so the loop comes round on Beat 1. The end of
+   * the take arrives only after the round trip through the hardware, too late for its own first beat; the
+   * opening was recorded long before. `upsertLayer` with the same id fades over to the finished take.
+   */
+  queueTakeStart(config: LayerPlaybackConfig, startFrame: number): boolean {
+    const raw = this.rawCtx;
+    if (!raw || !this.transportPlaying || config.samples.length === 0 || this.layers.has(config.id)) return false;
+    const startS = startFrame / raw.sampleRate;
+    if (startS < raw.currentTime + 0.012) return false;
+    const ch = this.createLayerChannel(config);
+    if (!ch) return false;
+    // Building the track takes a moment too: give up rather than come in late
+    if (startS < raw.currentTime + 0.004) {
+      this.removeLayer(config.id);
+      return false;
+    }
+    const src = raw.createBufferSource();
+    src.buffer = ch.audioBuffer;
+    const gain = raw.createGain();
+    src.connect(gain);
+    gain.connect(ch.xfade);
+    src.start(startS);
+    ch.source = src;
+    ch.sourceGain = gain;
+    ch.sourceStartS = startS;
+    ch.opening = { startS, endS: startS + config.samples.length / raw.sampleRate };
+    this.applyImmediateArrangementGates();
+    return true;
+  }
+
+  /** Seconds of a take's opening left to play, or null when the track is not playing just its opening. */
+  openingLeftS(id: string): number | null {
+    const opening = this.layers.get(id)?.opening;
+    return opening && this.rawCtx ? opening.endS - this.rawCtx.currentTime : null;
+  }
+
+  hasLayer(id: string): boolean {
+    return this.layers.has(id);
   }
 
   updateLayerMix(
@@ -1302,6 +1379,19 @@ export class LooperAudioEngine {
 
   private disconnectLayerChannel(ch: LayerChannel): void {
     this.stopLayerSource(ch);
+    // Let the short fade finish before the wires are pulled
+    this.later(90, () => this.releaseLayerNodes(ch));
+  }
+
+  private later(ms: number, run: () => void): void {
+    const timer = window.setTimeout(() => {
+      this.cleanups.delete(timer);
+      run();
+    }, ms);
+    this.cleanups.set(timer, run);
+  }
+
+  private releaseLayerNodes(ch: LayerChannel): void {
     ch.fxGraph?.dispose();
     for (const node of [
       ch.xfade,
@@ -1319,6 +1409,8 @@ export class LooperAudioEngine {
     ]) {
       try { node?.disconnect(); } catch { /* ignore */ }
     }
+    try { ch.source?.disconnect(); } catch { /* ignore */ }
+    try { ch.sourceGain?.disconnect(); } catch { /* ignore */ }
   }
 
   removeLayer(id: string): void {
@@ -1628,10 +1720,13 @@ export class LooperAudioEngine {
   }
 
   dispose(): void {
-    for (const tid of this.pendingCleanupTimers) window.clearTimeout(tid);
-    this.pendingCleanupTimers.clear();
     this.stopTransport();
     this.clearLayers();
+    for (const [timer, run] of this.cleanups) {
+      window.clearTimeout(timer);
+      run();
+    }
+    this.cleanups.clear();
     this.detachInputStream();
     try { this.masterGain?.disconnect(); } catch { /* ignore */ }
     this.grooveBus?.dispose();
@@ -1693,13 +1788,11 @@ export class LooperAudioEngine {
         fade.gain.linearRampToValueAtTime(1, now + 0.02);
         oldFade.gain.setValueAtTime(1, now);
         oldFade.gain.linearRampToValueAtTime(0, now + 0.02);
-        const timer = window.setTimeout(() => {
-          this.pendingCleanupTimers.delete(timer);
+        this.later(80, () => {
           try { ch.fxIn.disconnect(old.input); } catch { /* ignore */ }
           old.dispose();
           oldFade.disconnect();
-        }, 80);
-        this.pendingCleanupTimers.add(timer);
+        });
       }
     }
 
@@ -1726,7 +1819,8 @@ export class LooperAudioEngine {
     let audibleCount = 0;
     for (const ch of this.layers.values()) {
       const audible = this.soloId ? ch.id === this.soloId : !ch.muted;
-      if (audible) audibleCount++;
+      const waiting = ch.opening !== null && ch.opening.startS > now;
+      if (audible && !waiting) audibleCount++;
       const target = audible ? ch.volume * TONE_PRESETS[ch.tone].gainTrim : 0;
       ch.volumeGain.gain.setTargetAtTime(target, now, 0.012);
     }
@@ -1769,85 +1863,67 @@ export class LooperAudioEngine {
     }
   }
 
-  private stopLayerSource(ch: LayerChannel): void {
-    const old = ch.source;
-    const oldGain = ch.sourceGain;
+  /** Fade a track's current audio out from `atS` and let it go. */
+  private retireSource(ch: LayerChannel, atS: number): void {
+    const { source, sourceGain, sourceStartS } = ch;
     ch.source = null;
     ch.sourceGain = null;
-    if (old) {
-      try {
-        old.onended = null;
-        old.stop();
-        old.disconnect();
-      } catch {
-        /* already stopped */
+    if (!source) return;
+    const letGo = () => {
+      try { source.disconnect(); } catch { /* ignore */ }
+      try { sourceGain?.disconnect(); } catch { /* ignore */ }
+    };
+    try {
+      if (sourceStartS >= atS) {
+        // Replaced before it was ever heard
+        source.stop();
+        letGo();
+        return;
       }
-    }
-    if (oldGain) {
-      try { oldGain.disconnect(); } catch { /* ignore */ }
+      sourceGain?.gain.setValueAtTime(1, atS);
+      sourceGain?.gain.linearRampToValueAtTime(0, atS + SWAP_FADE_S);
+      source.onended = letGo;
+      source.stop(atS + SWAP_FADE_S + 0.004);
+    } catch {
+      letGo();
     }
   }
 
-  private restartAllLayerSources(startAt: number): void {
-    const raw = this.rawCtx;
-    if (!raw || this.loopDurationS <= 0) return;
-    const now = raw.currentTime;
-    for (const ch of this.layers.values()) {
-      this.stopLayerSource(ch);
-      const src = raw.createBufferSource();
-      src.buffer = ch.audioBuffer;
-      src.loop = true;
-      src.loopStart = 0;
-      src.loopEnd = Math.min(this.loopDurationS, ch.audioBuffer.duration);
-      src.connect(ch.xfade);
-      if (startAt >= now) {
-        src.start(startAt, 0);
-      } else {
-        const phase = ((now - startAt) % this.loopDurationS + this.loopDurationS) % this.loopDurationS;
-        src.start(now, phase);
-      }
-      ch.source = src;
-    }
+  private stopLayerSource(ch: LayerChannel): void {
+    ch.opening = null;
+    if (this.rawCtx) this.retireSource(ch, this.rawCtx.currentTime + 0.003);
   }
 
-  private hotSwapLayerSource(ch: LayerChannel): void {
+  /** Play a track's audio in step with the loop clock, crossfading from whatever it was playing. */
+  private playLayerSource(ch: LayerChannel): void {
     const raw = this.rawCtx;
-    if (!raw || this.loopDurationS <= 0) return;
-    const now = raw.currentTime;
-    const swapAt = Math.max(now + 0.015, this.cycleStartTime);
-    const old = ch.source;
-    const oldGain = ch.sourceGain;
+    if (!raw || this.loopSamples <= 0) return;
+    const sr = raw.sampleRate;
+    const cycleFrame = Math.round(this.cycleStartTime * sr);
+    const soonest = Math.ceil((raw.currentTime + SWAP_LEAD_S) * sr);
+    // Starting from silence on Beat 1 may cut it closer than a swap: a late start is moved into the loop below
+    const frame = Math.max(cycleFrame, cycleFrame >= Math.ceil((raw.currentTime + 0.006) * sr) ? cycleFrame : soonest);
+    const atS = frame / sr;
+    const length = Math.min(this.loopSamples, ch.audioBuffer.length);
 
     const src = raw.createBufferSource();
     src.buffer = ch.audioBuffer;
     src.loop = true;
     src.loopStart = 0;
-    src.loopEnd = Math.min(this.loopDurationS, ch.audioBuffer.duration);
-
-    const fadeIn = raw.createGain();
-    fadeIn.gain.setValueAtTime(0.0001, swapAt);
-    fadeIn.gain.linearRampToValueAtTime(1, swapAt + 0.012);
-    src.connect(fadeIn);
-    fadeIn.connect(ch.xfade);
-
-    const elapsed = swapAt - this.cycleStartTime;
-    const offset = elapsed <= 0 ? 0 : ((elapsed % this.loopDurationS) + this.loopDurationS) % this.loopDurationS;
-    src.start(swapAt, offset);
-    ch.source = src;
-    ch.sourceGain = fadeIn;
-
-    if (old) {
-      try {
-        old.stop(swapAt + 0.014);
-        old.onended = () => {
-          try { old.disconnect(); } catch { /* ignore */ }
-          try { oldGain?.disconnect(); } catch { /* ignore */ }
-        };
-      } catch {
-        try { old.disconnect(); } catch { /* ignore */ }
-        try { oldGain?.disconnect(); } catch { /* ignore */ }
-      }
+    src.loopEnd = length / sr;
+    const gain = raw.createGain();
+    if (frame > cycleFrame) {
+      gain.gain.setValueAtTime(0, atS);
+      gain.gain.linearRampToValueAtTime(1, atS + SWAP_FADE_S);
     }
+    src.connect(gain);
+    gain.connect(ch.xfade);
+    src.start(atS, ((frame - cycleFrame) % length) / sr);
+
+    this.retireSource(ch, atS);
+    ch.source = src;
+    ch.sourceGain = gain;
+    ch.sourceStartS = atS;
   }
 
   private startGrooveScheduler(): void {
@@ -1872,7 +1948,7 @@ export class LooperAudioEngine {
         const scaled = room * roomScale;
         return scaled > 1e-4 ? (pan !== undefined ? { pan, room: scaled } : { room: scaled }) : pan !== undefined ? { pan } : undefined;
       };
-      const horizon = this.rawCtx.currentTime + 0.22;
+      const horizon = this.rawCtx.currentTime + 0.32; // outlasts the page being busy for a moment
       const curSpb = 60 / this.bpm;
       const curStepS = curSpb / 2;
 

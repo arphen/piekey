@@ -88,6 +88,7 @@ delivery notes there, newest first, and change this file only where a feature's 
 
 | Date | Area |
 | --- | --- |
+| 2026-12-24 | [Looper: loops that come round on the beat, effects that no longer hold up the drums](CHANGELOG.md#looper-loops-that-come-round-on-the-beat-effects-that-no-longer-hold-up-the-drums-2026-12-24) |
 | 2026-12-24 | [Sing: fair scoring, loops with results, one-screen stage](CHANGELOG.md#sing-fair-scoring-loops-with-results-one-screen-stage-2026-12-24) |
 | 2026-12-24 | [The string is heard, and shown](CHANGELOG.md#the-string-is-heard-and-shown-2026-12-24) |
 | 2026-12-22 | [Looper: a control panel instead of labels](CHANGELOG.md#looper-a-control-panel-instead-of-labels-2026-12-22) |
