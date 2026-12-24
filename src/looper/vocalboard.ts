@@ -329,6 +329,8 @@ export function releaseFade(ctx: BaseAudioContext, gain: AudioParam, lateS: numb
 /** A dry rack's reverb goes further than a track's reverb slider: 62 % here is 100 % there. */
 const VOCAL_REVERB_LIFT = 1.607;
 const DOUBLER_LEVEL = 0.85;
+/** The browser's compressor lifts what it squeezes by itself; without this normal singing hits the safety ceiling. */
+const COMP_TRIM = dbToGain(-5);
 
 /** A slap is one quick answer, so its repeats fade about three times faster. */
 const SLAP_FEEDBACK = 0.33;
@@ -512,7 +514,7 @@ export function buildVocalBoardGraph(
         const amt = s.comp.amount / 100;
         move(comp.threshold, -14 - amt * 24, 0.02);
         move(comp.ratio, 2.0 + amt * 5.5, 0.02);
-        move(makeup.gain, 1 + amt * 0.42, 0.02);
+        move(makeup.gain, (1 + amt * 0.42) * COMP_TRIM, 0.02);
       });
     }
 
@@ -535,10 +537,7 @@ export function buildVocalBoardGraph(
 
     const voice = gain();
     cur = chain(cur, voice);
-    // The looper pans a mono track 3 dB down and a stereo one not at all; keep a printed voice at one level
-    const fx = printedVocalFx(initialState);
-    const widened = toneOnly && ((fx.doubler ?? 0) > 1 || (fx.delay > 1 && fx.pingPong));
-    updates.push((s) => move(voice.gain, voiceShare(s) * (widened ? Math.SQRT1_2 : 1), 0.02));
+    updates.push((s) => move(voice.gain, voiceShare(s), 0.02));
 
     // 5. Doubler, echo and reverb, in the order and with the levels a recorded track has them
     if (initialState.doubler.on && !toneOnly) {

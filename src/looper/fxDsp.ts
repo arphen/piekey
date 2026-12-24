@@ -175,7 +175,8 @@ export function reverbIrBuffer(ctx: BaseAudioContext, type: ReverbType): AudioBu
   if (cached) return cached;
 
   const [left, right] = type === "plate" ? plateIr(ctx.sampleRate) : type === "spring" ? springIr(ctx.sampleRate) : hallIr(ctx.sampleRate);
-  normalizeStereoIr(left, right, 0.62);
+  // The hall holds its energy where music has most of its own, so it needs less to be as loud as the others
+  normalizeStereoIr(left, right, type === "hall" ? 0.42 : 0.62);
   const buf = ctx.createBuffer(2, left.length, ctx.sampleRate);
   buf.getChannelData(0).set(left);
   buf.getChannelData(1).set(right);
