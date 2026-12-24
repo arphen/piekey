@@ -35,6 +35,7 @@ import { meanShare } from "./stats";
 import { useChordFollower } from "./useChordFollower";
 import { isShared, tuneOf } from "./ids";
 import type { SessionSnapshot, VisitSnapshot } from "./resume";
+import { growthIndex } from "./planner";
 import { familyBest, familyStartBpm } from "./technique";
 import { barsHeard, createBreakdown, passageCeiling, updateBars, weakBars, type BarBook } from "./bars";
 import { afterPause, effectivePass, enoughBpm, manualTempo, startVisit, stay, visitPass, type VisitConfig, type VisitState } from "./visit";
@@ -1111,7 +1112,8 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       setOutcome(o);
       setPhase("result");
       // A phrase cleared while being learnt: the next frontier unit of its tune follows in this same
-      // session (the plan grows), a few at most — the rest consolidates overnight.
+      // session (the plan grows), a few at most — the rest consolidates overnight. The first follows
+      // at once; more of them wait until the session's other songs have been played.
       if (result === "clean" && !self && learning && card.step && LEARNING_STEPS.has(card.step.kind) && !spot) {
         const after = storeRef.current;
         const count = grown.current.get(card.tuneId) ?? 0;
@@ -1120,7 +1122,10 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
           && !after.cards[c.id] && !upcoming.has(c.id) && c.id !== card.id && isUnlocked(c, after)) : undefined;
         if (frontier) {
           grown.current.set(card.tuneId, count + 1);
-          setQueue((q) => [...q.slice(0, pos + 1), frontier.id, ...q.slice(pos + 1)]);
+          setQueue((q) => {
+            const at = growthIndex(q, pos, card.tuneId, count, (id) => byId.get(id));
+            return [...q.slice(0, at), frontier.id, ...q.slice(at)];
+          });
         }
       }
       // Set aside, not failed: a miss, a fall back to the player's own pace, or a long fight left by the

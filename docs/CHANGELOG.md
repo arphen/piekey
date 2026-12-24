@@ -6,6 +6,11 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Microphone on iPhone and iPad (2026-12-24)
+
+- **Opening the input (`src/listen/useInput.ts`)**: when the browser refuses the raw-audio settings, simpler ones are tried in turn, ending with a plain microphone; a refused permission stops at once. The audio is woken inside the tap that asks for it, and a tap or click anywhere wakes it again when the browser has paused it. The tuner shows the reason when the input fails.
+- **Verified:** `make check` with new tests in `input-lifecycle.test.tsx`. **Not verified:** a real iPhone or iPad.
+
 ## Playback that is not distorted (2026-12-24)
 
 - **The output was cut off at full scale (`src/audio/context.ts`, new `ceiling.ts`).** `Tone.Limiter` keeps the browser's 30 dB knee, so it hardly limited: one loud take peaked at 1.13 times full scale, a riff doubled at 1.73 and tripled at 2.13, and the sound card clips the rest. The limiter now has no knee, its automatic make-up gain is taken back out, and a soft ceiling at 0.98 follows it. This is the shared output, so it applies to the whole app.
@@ -62,6 +67,14 @@ From a code review; each finding was checked against the code first.
 - **Calibration (`src/components/Calibrate.tsx`, `fitStringModel`)** listens the same way. Saved calibrations keep working for E and A; calibrating again also improves the D string.
 - **Measured** on 219 single notes with two or more possible strings, from the IDMT-SMT-Guitar recordings (one solid-body, three pickup settings, frets 0-12, 44.1 kHz), through the real attack, pitch and tracker code at three frame offsets, calibrated on a different pickup setting: all strings 84 -> 100 %, low E from fret 5 65 -> 100 %. Uncalibrated 78 -> 100 %, G 0 -> 100 %. Uncalibrated E and A notes on the live fretboard with the hand last at the other string's spot: 3 of 63 -> 62 of 63; D to high e 3 of 156 -> 89 of 156 uncalibrated, 11 -> 147 calibrated (same new detector, old and new placing rule). Shifting the stock stiffness of each string at random by about 20 %, as a stand-in for other guitars, the uncalibrated best guess fell to about 50 % on G and 80 % on D and stayed at 98 % or more elsewhere; 0.3 % of the sure readings were wrong. With added noise (30 dB), a dull microphone or another string ringing, low E stayed at 92-100 % calibrated. An archtop's unlabelled samples read consistently as E and A strings. The settings were chosen on the same solid-body recordings, so expect somewhat less on another guitar. No audio is included in the repository.
 - **Verified:** `make check`, new tests in `string-detect.test.ts` that fail on the old code. **Not verified:** a live guitar, microphone or room; a flat-top acoustic; chords; notes shorter than about 100 ms. On a wound-G guitar, G and B are nearly equally stiff at the same pitch, so those two often stay undecided and the hand position places them.
+
+## Sessions stay one session long, and learnt songs get played (2026-12-22)
+
+- **Leftovers no longer pile up (`song/planner.ts` `planCurriculum`).** What a session did not reach was put in front of the next day's full plan, side work was then sized as a share of both, and the rest was left over again. Stopping early a few evenings running made the plan grow to over 100 exercises and several hours, with the songs behind a queue of side cards. Leftovers now take their own item's place (a song's three passages, a foundation family's variant, the side share) and still come first. A queue that is already overgrown shrinks at the next plan; no stored data is changed.
+- **The whole tune is offered once its parts are learnt.** It was only planned when no part of the song was due, which with a song's worth of cards in the box could take weeks. It now has its place beside one due part, and the run-through after it.
+- **Growing the plan leaves room for the other songs (`growthIndex`, `song/useSession.ts`).** A cleared phrase is still followed by the next one at once; further ones wait until the other songs have been played.
+- **How it was found and checked:** a simulated player (45 minutes a day, five days a week, six weeks, four songs) run through the real deck, planner, box and tempo rules, over eight random seeds: peak plan 422 → 81 estimated minutes, time on the songs 41 → 64%, passages learnt 86 → 148. The player model is an assumption, so read these as before/after comparisons, not predictions. Regression tests in `composition.test.ts`. The same overgrown saved state, opened in headless Chrome, read "116 · ~349m" on Ready before and "19 · ~51m" after. **Not verified:** a real guitar, or how a session of this shape feels.
+- **2026-12-24:** a song passage played since and not due any more is no longer owed, and a goal stays inside the song's three passages.
 
 ## Looper: a control panel instead of labels (2026-12-22)
 

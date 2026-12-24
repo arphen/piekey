@@ -330,7 +330,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/listen/spectrum.ts` — `HeardNote:6`, `fft:32`, `spectrumDb:69`, `detectNotes:90`, `strongPitchClasses:133`
 - `src/listen/stringDetect.ts` — `STRING_NAMES:32`, `MAX_DETECT_FRET:33`, `HarmonicSignature:64`, `StringBaseline:76`, `StringModel:84`, `StringCandidate:91`, `StringEstimate:99`, `STOCK_STRING_MODEL:116`, `setActiveStringModel:138`, `getActiveStringModel:142`, `isValidStringModel:146`, `extractHarmonicSignature:435`, `predictBeta:511`, `predictHiLoDb:517`, `fitStringModel:567`, `candidatesForMidi:613` (+5 more)
 - `src/listen/timingAudit.ts` — `TimingSource:17`, `TimingAuditVerdict:18`, `TimingAuditResult:20`, `analyzeTimingAudit:50`, `saveTimingAudit:110`, `loadTimingAudit:119`, `measuredNoiseFloorMs:153`, `isTimingTrusted:165`, `TimingAuditHandle:171`, `startTimingAudit:179`
-- `src/listen/useInput.ts` — `InputFrame:28`, `InputStatus:39`, `RemoteMicStatus:40`, `RemoteMicApi:42`, `InputApi:58`, `useInput:137`
+- `src/listen/useInput.ts` — `InputFrame:28`, `InputStatus:39`, `RemoteMicStatus:40`, `RemoteMicApi:42`, `InputApi:58`, `useInput:167`
 - `src/listen/virtualGuitar.ts` — `VirtualVoice:24`, `VirtualGuitarControl:26`, `virtualGuitarRequested:38`, `renderFrame:50`, `createVirtualGuitar:85`, `useVirtualGuitar:189`
 - `src/looper/EffectsPanel.tsx` — `FxRigTab:24`, `DRIVE_TYPES:26`, `KEY_OPTIONS:32`, `formatDb:34`, `EffectsPanel:258`
 - `src/looper/LooperRoom.tsx` — `LooperView:58`, `LooperRoom:552`
@@ -442,7 +442,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/notation.ts` — `KEY_FIFTHS:8`, `nameOfVexKey:14`, `signatureOf:30`, `lineSheet:57`, `signatureFor:114`, `playedSheet:120`
 - `src/song/noteBoxes.ts` — `NoteBox:1`, `registerNoteBoxes:11`, `readNoteBoxes:16`
 - `src/song/notekeys.ts` — `OPEN_STRINGS:10`, `SUMMON_NOTE:13`, `KEY_HOMES:19`, `usedMidis:29`, `commandMidis:50`, `assignNoteKeys:76`, `spotOf:94`
-- `src/song/planner.ts` — `Length:18`, `LENGTHS:19`, `LENGTH_MINUTES:20`, `Role:22`, `ROLE_LABEL:23`, `Block:32`, `Arc:38`, `SessionPlan:44`, `cardSeconds:100`, `nextArc:120`, `loadArc:130`, `saveArc:138`, `newCards:152`, `PlanOptions:163`, `planBlocks:174`, `SIDE_MIN:578` (+4 more)
+- `src/song/planner.ts` — `Length:18`, `LENGTHS:19`, `LENGTH_MINUTES:20`, `Role:22`, `ROLE_LABEL:23`, `Block:32`, `Arc:38`, `SessionPlan:44`, `cardSeconds:100`, `nextArc:120`, `loadArc:130`, `saveArc:138`, `newCards:152`, `PlanOptions:163`, `planBlocks:174`, `SIDE_MIN:580` (+5 more)
 - `src/song/practiceHistory.ts` — `PracticeTempoPoint:6`, `ExerciseHistory:17`, `PracticeStoreProjection:29`, `PracticeHistoryResult:31`, `projectPracticeStore:58`, `groupPracticeHistory:106`, `projectPracticeHistory:138`
 - `src/song/profile.ts` — `Axis:11`, `MistakeClass:12`, `AxisLevel:14`, `Weakness:21`, `Ceiling:29`, `SkillProfile:34`, `AXES:40`, `allAttempts:50`, `axesOf:55`, `buildProfile:122`
 - `src/song/progression.ts` — `nameChord:15`, `addChord:30`, `findLoop:36`, `cardForLoop:50`
@@ -473,7 +473,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/useGoals.ts` — `useGoals:4`
 - `src/song/useHeardPass.ts` — `useHeardPass:16`
 - `src/song/usePracticeHistory.ts` — `usePracticeHistory:11`
-- `src/song/useSession.ts` — `Phase:67`, `PassEntry:124`, `ActKind:134`, `Outcome:136`, `SessionOptions:171`, `useSession:182`, `SessionApi:2358`
+- `src/song/useSession.ts` — `Phase:68`, `PassEntry:125`, `ActKind:135`, `Outcome:137`, `SessionOptions:172`, `useSession:183`, `SessionApi:2363`
 - `src/song/useThemePicker.ts` — `useThemePicker:14`
 - `src/song/visit.ts` — `PassQuality:17`, `DEFAULT_TARGET_ACCURACY:19`, `MIN_TARGET_ACCURACY:20`, `MAX_TARGET_ACCURACY:21`, `GAP_CLEAN:23`, `GAP_MINOR:24`, `ABOVE_STEP:25`, `MAX_STEP:26`, `MAX_STEP_SHARE:27`, `CONFIRM_CLEANS:28`, `MANUAL_HOLD_CLEANS:29`, `DOWN_SHARE:30`, `ORIENTATION:31`, `AFTER_PAUSE:32`, `BURST_SHARE:33`, `BURST_MAX_STEP:34` (+24 more)
 - `src/song/voicings.ts` — `VoicingNote:10`, `Voicing:17`, `voiceChords:75`

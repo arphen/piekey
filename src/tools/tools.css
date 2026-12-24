@@ -742,7 +742,7 @@
 @media (max-width: 680px) {
   .guitar-tools-foot { grid-template-columns: 1fr auto; gap: 12px; }
   .guitar-tools-input { grid-column: 1 / -1; justify-self: center; }
-  .guitar-tools .input-bar { justify-content: center; }
+  .guitar-tools .input-bar { justify-content: center; flex-wrap: wrap; text-align: center; }
 }
 @media (prefers-reduced-motion: reduce) {
   .guitar-tools *,
