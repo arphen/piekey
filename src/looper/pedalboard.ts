@@ -23,10 +23,13 @@ import {
   type DriveType,
   type ReverbType,
 } from "./fxDsp";
-import { defaultLayerFx, delayDivisionBeats, type DelayDivision, type InputChannelMode, type LayerFx } from "./presets";
+import { DELAY_DIVISIONS, defaultLayerFx, delayDivisionBeats, type DelayDivision, type InputChannelMode, type LayerFx } from "./presets";
 import {
   buildVocalBoardGraph,
   defaultVocalBoardState,
+  enterFade,
+  releaseFade,
+  vocalLatencySamples,
   vocalTopologyKey,
   type BuiltVocalGraph,
   type VocalBoardState,
@@ -299,6 +302,7 @@ export function mergePedalboardPatch(cur: PedalboardState, patch: PedalboardPatc
   const validCab = (c: unknown): c is CabType =>
     c === "combo" || c === "stack" || c === "direct";
   const validDelayMode = (m: unknown): m is DelayMode => m === "tape" || m === "pingpong";
+  const validDiv = (d: unknown): d is DelayDivision => DELAY_DIVISIONS.some((x) => x.id === d);
   const validReverb = (r: unknown): r is ReverbType =>
     r === "room" || r === "plate" || r === "spring" || r === "hall";
 
@@ -339,7 +343,7 @@ export function mergePedalboardPatch(cur: PedalboardState, patch: PedalboardPatc
       on: patch.delay?.on ?? cur.delay.on,
       mix: clamp(patch.delay?.mix ?? cur.delay.mix, 0, 100),
       feedback: clamp(patch.delay?.feedback ?? cur.delay.feedback, 0, 88),
-      div: patch.delay?.div ?? cur.delay.div,
+      div: validDiv(patch.delay?.div) ? patch.delay.div : cur.delay.div,
       mode: validDelayMode(patch.delay?.mode) ? patch.delay.mode : cur.delay.mode,
     },
     reverb: {
@@ -463,6 +467,10 @@ function ampSettings(s: PedalboardState): AmpSettings {
   return { drive: s.drive.on ? s.drive : null, cab: s.drive.cab };
 }
 
+function boardLatencySamples(s: PedalboardState): number {
+  return s.enabled && ampOn(s) ? ampLatencySamples(ampSettings(s)) : 0;
+}
+
 function spaceSettings(s: PedalboardState, bpm: number): SpaceSettings {
   return {
     chorus: s.chorus.on ? s.chorus : null,
@@ -501,12 +509,12 @@ export function printedTrackFx(s: PedalboardState, share = 1): LayerFx {
 
 interface BuiltPedalGraph {
   update(state: PedalboardState, bpm: number): void;
+  /** Fades in over a graph that is being released, once the first sound is through (`lateS`). */
+  enter(lateS: number): void;
   /** Fades out, then lets go of the nodes, so a pedal can be switched while a note rings. */
-  release(): void;
+  release(lateS: number): void;
   dispose(): void;
 }
-
-const SWITCH_FADE_S = 0.012;
 
 /**
  * Build the guitar chain on any BaseAudioContext: compressor, wah, amp, EQ, tremolo, phaser, then chorus,
@@ -528,7 +536,8 @@ export function buildPedalboardGraph(
     nodes.push(n);
     return n;
   };
-  const filter = (type: BiquadFilterType, hz: number, q = 0.707) => {
+  // Q of a high-pass counts in dB: -3.01 is flat down to the corner
+  const filter = (type: BiquadFilterType, hz: number, q = -3.01) => {
     const f = track(ctx.createBiquadFilter());
     f.type = type;
     f.frequency.value = hz;
@@ -615,11 +624,11 @@ export function buildPedalboardGraph(
       for (const s of stages) s.update(state, bpm);
       settle?.(state);
     },
-    release() {
+    enter: (lateS) => enterFade(ctx, fade.gain, lateS),
+    release: (lateS) => releaseFade(ctx, fade.gain, lateS, () => {
       try { inputMono.disconnect(input); } catch { /* ignore */ }
-      smoothParam(fade.gain, 0, ctx.currentTime, SWITCH_FADE_S);
-      window.setTimeout(dispose, SWITCH_FADE_S * 8000);
-    },
+      dispose();
+    }),
     dispose,
   };
 }
@@ -660,6 +669,8 @@ export class LiveGuitarRig {
   private preAnalyser: AnalyserNode | null = null;
   private fxReturnBus: GainNode | null = null;
   private dryMonitorGain: GainNode | null = null;
+  private dryInStep: DelayNode | null = null;
+  private dryInStepGain: GainNode | null = null;
   private wetMonitorGain: GainNode | null = null;
   private levelGain: GainNode | null = null;
   private panNode: StereoPannerNode | null = null;
@@ -676,7 +687,6 @@ export class LiveGuitarRig {
   private currentTopologyKey = "";
 
   private meterRaf: number | null = null;
-  private gateEnv = 1;
   private autoCh0Avg = 0;
   private autoCh1Avg = 0;
   private autoPickedCh: 0 | 1 = 0;
@@ -805,6 +815,9 @@ export class LiveGuitarRig {
       preAnalyser.fftSize = 256;
       const fxReturnBus = ctx.createGain();
       const dryMonitorGain = ctx.createGain();
+      const dryInStep = ctx.createDelay(0.05);
+      const dryInStepGain = ctx.createGain();
+      dryInStepGain.gain.value = 0;
       const wetMonitorGain = ctx.createGain();
       const levelGain = ctx.createGain();
       const panNode = typeof ctx.createStereoPanner === "function" ? ctx.createStereoPanner() : null;
@@ -826,6 +839,9 @@ export class LiveGuitarRig {
       // Parallel Dry / FX Monitor Blend
       monoBus.connect(dryMonitorGain);
       dryMonitorGain.connect(levelGain);
+      monoBus.connect(dryInStep);
+      dryInStep.connect(dryInStepGain);
+      dryInStepGain.connect(levelGain);
       fxReturnBus.connect(wetMonitorGain);
       wetMonitorGain.connect(levelGain);
 
@@ -850,6 +866,8 @@ export class LiveGuitarRig {
       this.preAnalyser = preAnalyser;
       this.fxReturnBus = fxReturnBus;
       this.dryMonitorGain = dryMonitorGain;
+      this.dryInStep = dryInStep;
+      this.dryInStepGain = dryInStepGain;
       this.wetMonitorGain = wetMonitorGain;
       this.levelGain = levelGain;
       this.panNode = panNode;
@@ -923,6 +941,13 @@ export class LiveGuitarRig {
     }
   }
 
+  /** Processing delay of the running effects chain. */
+  private fxLatencyS(): number {
+    if (!this.ctx) return 0;
+    const sr = this.ctx.sampleRate;
+    return (this.resolveActiveRig() === "vocal" ? vocalLatencySamples(this.vocalState, sr) : boardLatencySamples(this.guitarState)) / sr;
+  }
+
   /** Smoothly apply all monitor controls (Channel, Input Gain, Dry/FX Mix, Level, Pan, Mute) with ZERO pops. */
   private applyMonitorParams(): void {
     if (!this.ctx) return;
@@ -956,11 +981,15 @@ export class LiveGuitarRig {
     }
 
     // 3. Dry / FX Blend (equal-power crossfade so dry+wet feels smooth and constant-loudness)
-    if (this.dryMonitorGain && this.wetMonitorGain) {
+    if (this.dryMonitorGain && this.dryInStep && this.dryInStepGain && this.wetMonitorGain) {
       const wetFrac = clamp(this.monitor.fxMix / 100, 0, 1);
       const dryG = Math.cos(wetFrac * Math.PI * 0.5);
       const wetG = Math.sin(wetFrac * Math.PI * 0.5);
-      smoothParam(this.dryMonitorGain.gain, dryG, now, 0.015);
+      // Blended, the dry side waits for the effects (else the two comb-filter); alone, it stays direct
+      const lateS = wetFrac > 0 ? this.fxLatencyS() : 0;
+      if (lateS > 0) smoothParam(this.dryInStep.delayTime, lateS, now, 0.005);
+      smoothParam(this.dryMonitorGain.gain, lateS > 0 ? 0 : dryG, now, 0.015);
+      smoothParam(this.dryInStepGain.gain, lateS > 0 ? dryG : 0, now, 0.015);
       smoothParam(this.wetMonitorGain.gain, wetG, now, 0.015);
     }
 
@@ -1001,9 +1030,11 @@ export class LiveGuitarRig {
       }
     }
 
-    this.guitarGraph?.release();
+    const replacing = Boolean(this.guitarGraph ?? this.vocalGraph);
+    const lateS = this.fxLatencyS();
+    this.guitarGraph?.release(lateS);
     this.guitarGraph = null;
-    this.vocalGraph?.dispose();
+    this.vocalGraph?.release(lateS);
     this.vocalGraph = null;
     this.currentTopologyKey = nextKey;
 
@@ -1026,6 +1057,7 @@ export class LiveGuitarRig {
         this.ctx.currentTime,
       );
     }
+    if (replacing) (this.guitarGraph ?? this.vocalGraph)?.enter(lateS);
   }
 
   private stopMeterLoop(): void {
@@ -1035,7 +1067,7 @@ export class LiveGuitarRig {
     }
   }
 
-  /** Lightweight 60 fps loop driving live VU meters, Auto channel-follow and the Vocal Noise Gate. */
+  /** Lightweight 60 fps loop driving live VU meters and Auto channel-follow. */
   private startMeterLoop(): void {
     this.stopMeterLoop();
     const tick = () => {
@@ -1057,8 +1089,11 @@ export class LiveGuitarRig {
 
         if (r1 > 1e-5) {
           this.confirmedStereo = true;
-          this.streamChannels = 2;
           this.ch1SilentFrames = 0;
+          if (this.streamChannels < 2) {
+            this.streamChannels = 2;
+            this.applyMonitorParams(); // input 2 may be the chosen one
+          }
         } else if (!this.confirmedStereo && r0 > 0.002) {
           this.ch1SilentFrames++;
           if (this.ch1SilentFrames > 12 && this.streamChannels !== 1) {
@@ -1122,15 +1157,6 @@ export class LiveGuitarRig {
       this.meters.state = this.computeRuntimeState();
       this.meters.activeRig = this.resolveActiveRig();
 
-      // 4. Vocal Noise Gate envelope follower (only when Vocal Gate is ON)
-      if (this.vocalGraph?.gateGain && this.vocalState.enabled && this.vocalState.gate.on) {
-        const threshDb = -60 + (this.vocalState.gate.threshold / 100) * 34;
-        const threshLin = dbToGain(threshDb);
-        const target = preRms >= threshLin ? 1 : preRms >= threshLin * 0.65 ? 0.35 : 0.035;
-        this.gateEnv = target > this.gateEnv ? this.gateEnv * 0.3 + target * 0.7 : this.gateEnv * 0.88 + target * 0.12;
-        smoothParam(this.vocalGraph.gateGain.gain, this.gateEnv, this.ctx.currentTime, 0.015);
-      }
-
       this.meterRaf = window.requestAnimationFrame(tick);
     };
     this.meterRaf = window.requestAnimationFrame(tick);
@@ -1157,6 +1183,8 @@ export class LiveGuitarRig {
       this.preAnalyser,
       this.fxReturnBus,
       this.dryMonitorGain,
+      this.dryInStep,
+      this.dryInStepGain,
       this.wetMonitorGain,
       this.levelGain,
       this.panNode,
@@ -1176,6 +1204,8 @@ export class LiveGuitarRig {
     this.preAnalyser = null;
     this.fxReturnBus = null;
     this.dryMonitorGain = null;
+    this.dryInStep = null;
+    this.dryInStepGain = null;
     this.wetMonitorGain = null;
     this.levelGain = null;
     this.panNode = null;
@@ -1222,7 +1252,7 @@ export async function renderPedalboardOffline(
     return samples;
   }
   const n = samples.length;
-  const late = ampOn(state) ? ampLatencySamples(ampSettings(state)) : 0;
+  const late = boardLatencySamples(state);
   try {
     const off = new OfflineAudioContext(1, n * 2 + late, sampleRate);
     const buf = off.createBuffer(1, n, sampleRate);

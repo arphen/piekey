@@ -776,8 +776,9 @@ describe("looper DSP alignment & audio conditioning", () => {
     // Tape never amplifies: with any gain above 1 here, echo repeats grew louder instead of fading
     const tape = makeTapeSatCurve();
     for (let k = 1; k < 1024; k++) expect(tape[1024 + k]).toBeLessThanOrEqual(k / 1024);
-    const vw = makeVocalWarmthCurve(50);
-    expect(vw[vw.length - 1]).toBeLessThanOrEqual(0.45);
+    const vw = makeVocalWarmthCurve();
+    expect(Math.abs(vw[(vw.length - 1) / 2])).toBeLessThan(1e-6);
+    expect(Math.max(...vw)).toBeLessThan(1);
     // Clean presets must NOT have Overdrive enabled by default!
     const cleanStudio = PEDALBOARD_PRESETS.find((p) => p.id === "clean-studio")!;
     const phaserSwirl = PEDALBOARD_PRESETS.find((p) => p.id === "psych-phaser")!;

@@ -268,31 +268,23 @@ export function stageCurve(kind: StageCurve): Float32Array<ArrayBuffer> {
   return curve;
 }
 
-const vocalWarmthCache = new Map<number, Float32Array<ArrayBuffer>>();
+let cachedVocalWarmth: Float32Array<ArrayBuffer> | null = null;
 
-/** Smooth unity-gain analog Neve/tube mic preamp saturation for vocals (never clips or jumps louder). */
-export function makeVocalWarmthCurve(amountPct: number): Float32Array<ArrayBuffer> {
-  const key = Math.max(0, Math.min(100, Math.round(amountPct)));
-  const cached = vocalWarmthCache.get(key);
-  if (cached) return cached;
-
-  const n = 1025;
+/**
+ * Tube warmth for voice: slope 1 for quiet singing, uneven halves for even harmonics, over ±STAGE_RANGE.
+ * One fixed curve: the gain in front decides how warm it gets, so the knob never swaps curves mid-note.
+ */
+export function makeVocalWarmthCurve(): Float32Array<ArrayBuffer> {
+  if (cachedVocalWarmth) return cachedVocalWarmth;
+  const n = 8193;
   const curve = new Float32Array(new ArrayBuffer(n * 4));
-  const amt = key / 100;
-  if (amt < 0.01) {
-    for (let i = 0; i < n; i++) curve[i] = (i * 2) / (n - 1) - 1;
-  } else {
-    const drive = 1.05 + amt * 3.0;
-    const ceiling = 0.34;
-    const bias = 0.04 + amt * 0.08;
-    const zeroOff = Math.tanh(bias);
-    for (let i = 0; i < n; i++) {
-      const x = (i * 2) / (n - 1) - 1;
-      const y = ceiling * (Math.tanh((drive * x) / ceiling + bias) - zeroOff);
-      curve[i] = clamp(y, -0.96, 0.96);
-    }
+  const bias = 0.16;
+  const b0 = Math.tanh(bias);
+  for (let i = 0; i < n; i++) {
+    const u = ((i * 2) / (n - 1) - 1) * STAGE_RANGE;
+    curve[i] = (Math.tanh(u + bias) - b0) / (1 - b0 * b0);
   }
-  vocalWarmthCache.set(key, curve);
+  cachedVocalWarmth = curve;
   return curve;
 }
 
