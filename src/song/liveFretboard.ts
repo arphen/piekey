@@ -1,6 +1,6 @@
 import type { FretNote, NoteRole, Position } from "../core/contract";
 import { OPEN_MIDI } from "../core/scales";
-import type { StringEstimate } from "../listen/stringDetect";
+import { clearlyHeard, type StringEstimate } from "../listen/stringDetect";
 import { mod, pitchClassToName } from "../musicTheory";
 import { fingerLine, windowAt, type Fingered } from "./fingering";
 import { spellIn, type Scale } from "./harmony";
@@ -133,11 +133,14 @@ export function resolveLiveSpot(
   const coreHi = windowP === 0 ? 4 : windowP + 3;
   const useAcoustic = acoustic && acoustic.midi === midi && acoustic.confidence >= 0.25 ? acoustic : null;
   const acousticWeight = useAcoustic ? useAcoustic.confidence * (useAcoustic.calibrated ? 2.8 : 1.9) : 0;
+  // A string heard clearly is a fact; where the hand was is a guess, and only ranks what is unclear.
+  const heard = useAcoustic && clearlyHeard(useAcoustic) ? useAcoustic.string : null;
 
   let best: Fingered & { cost: number } = { string: 0, fret: 0, cost: Infinity };
   for (let s = 0; s < 6; s++) {
     const fret = midi - OPEN_MIDI[s];
     if (fret < 0 || fret > FREE_FRET_COUNT + 5) continue;
+    if (heard !== null && s !== heard) continue;
 
     // 1. Window fit cost
     let cost = 0;

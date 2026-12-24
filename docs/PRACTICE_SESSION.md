@@ -432,6 +432,6 @@ protected operations. Installed/mobile behavior needs the physical checks in
 ## Not there yet
 
 - Free play recognises a strummed loop and offers its voicings card, but does not log it yet.
-- Which string a note was played on is inferred from the position the hand is in, not heard.
+- Which string a note was played on is heard only on sustained single notes; short or unclear ones are placed by hand position. Nothing is scored on it.
 - Kinship covers scale exercises; arpeggio, guide-tone and voicing cards do not share progress.
 - The map is read-only: it shows what is there, it does not yet choose what comes next.

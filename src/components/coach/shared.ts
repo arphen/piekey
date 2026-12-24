@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FretNote } from "../../core/contract";
 import { OPEN_MIDI } from "../../core/scales";
-import type { StringEstimate } from "../../listen/stringDetect";
+import { clearlyHeard, type StringEstimate } from "../../listen/stringDetect";
 import { mod } from "../../musicTheory";
 import { type Card, type Context } from "../../song/deck";
 import { makeScale, spellForContext } from "../../song/harmony";
@@ -70,8 +70,8 @@ function foldNear(midi: number, want: number): number {
 
 /**
  * Where on the neck a wrong note was most likely played. A pitch can sit on several strings; when
- * acoustic string detection (`acoustic`) has confident evidence it steers placement toward the
- * real string plucked, otherwise the hand position window breaks ties.
+ * string detection (`acoustic`) heard it clearly that settles it, weaker evidence steers placement,
+ * and otherwise the hand position window breaks ties.
  */
 export function ghostSpot(
   midi: number,
@@ -84,11 +84,12 @@ export function ghostSpot(
   if (m === want) return null;
   const useAcoustic = acoustic && acoustic.midi === m && acoustic.confidence >= 0.35 ? acoustic : null;
   const acousticWeight = useAcoustic ? useAcoustic.confidence * (useAcoustic.calibrated ? 2.6 : 1.7) : 0;
+  const heard = useAcoustic && clearlyHeard(useAcoustic) && useAcoustic.fret <= FRET_COUNT ? useAcoustic.string : null;
   let best: { string: number; fret: number } | null = null;
   let cost = Infinity;
   for (let s = 0; s < 6; s++) {
     const fret = m - OPEN_MIDI[s];
-    if (fret < 0 || fret > FRET_COUNT) continue;
+    if (fret < 0 || fret > FRET_COUNT || (heard !== null && s !== heard)) continue;
     const away = fret >= p && fret <= p + 3 ? 0 : fret >= p - 1 && fret <= p + 4 ? 1.6 : 4 + Math.min(Math.abs(fret - p), Math.abs(fret - p - 3));
     let c = away + 0.45 * Math.abs(fret - to.fret) + 0.35 * Math.abs(s - to.string);
     if (useAcoustic) {

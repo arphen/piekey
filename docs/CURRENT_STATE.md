@@ -88,6 +88,7 @@ delivery notes there, newest first, and change this file only where a feature's 
 
 | Date | Area |
 | --- | --- |
+| 2026-12-24 | [The string is heard, and shown](CHANGELOG.md#the-string-is-heard-and-shown-2026-12-24) |
 | 2026-12-22 | [Looper: a control panel instead of labels](CHANGELOG.md#looper-a-control-panel-instead-of-labels-2026-12-22) |
 | 2026-12-22 | [Looper: rebuilt guitar effects, stereo loops](CHANGELOG.md#looper-rebuilt-guitar-effects-stereo-loops-2026-12-22) |
 | 2026-12-22 | [Looper: takes you can trust, one-row tracks](CHANGELOG.md#looper-takes-you-can-trust-one-row-tracks-2026-12-22) |
@@ -682,7 +683,7 @@ no Playwright or other browser automation.
    observations and agent briefs still use retained recent stores.
 4. **Free play chord recognition is untested on a real acoustic**: strum detection and naming are
    unit-tested on pitch-class sets only.
-5. **Acoustic string detection is confidence-gated.** `listen/stringDetect.ts` estimates the plucked string from harmonic inharmonicity ($\beta$) and spectral tilt calibrated per guitar, fusing with hand-position continuity in Free Play and Coach ghosts; very short notes or low-SNR rooms fall back to inferred position until real-guitar tuning across gauges/pickups is completed.
+5. **Acoustic string detection is confidence-gated.** `listen/stringDetect.ts` estimates the plucked string from harmonic inharmonicity ($\beta$) and spectral tilt calibrated per guitar. A clearly heard string decides the spot in Free Play and Coach ghosts (uncalibrated, D to high e must be clearer); otherwise hand position does. Measured on recordings of one solid-body guitar, not yet on a live guitar; G against D is unsure without calibration, G against B on wound-G guitars, and notes under about 100 ms fall back to hand position.
 6. **Browser storage is still finite.** Large XML, recordings and the transaction journal use
    IndexedDB; private-mode restrictions and quota limits can prevent saving. Export `.fretpack`
    files to include recordings. The journal has a durable pending outbox when localStorage is

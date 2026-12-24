@@ -234,7 +234,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/volume.ts` — `AudioCategory:15`, `AudioVolumeState:17`, `VOLUME_STORAGE_KEY:30`, `MIN_MASTER:31`, `MAX_MASTER:32`, `MIN_CATEGORY:33`, `MAX_CATEGORY:34`, `BASE_MAKEUP_DB:35`, `MASTER_PRESETS:36`, `DEFAULT_AUDIO_VOLUME:38`, `parseAudioVolume:52`, `masterGainDb:70`, `categoryOffsetDb:78`, `categoryRoomScale:86`, `speechVolume:93`, `isDefaultAudioVolume:101` (+10 more)
 - `src/audio/whisper.ts` — `WhisperKey:11`, `WHISPER_SPRITE_PATH:21`, `WHISPER_MANIFEST:23`, `ensureWhisperBank:73`, `warmWhispers:105`, `hushWhisper:110`, `WhisperOptions:119`, `playWhisper:130`, `parseNoteWhisper:195`
 - `src/components/AbyssalWater.tsx` — `WaterScene:34`, `WaterDrive:48`, `setWaterLabOverride:78`, `publishPoolPace:84`, `setLivingPoolActive:89`, `publishWaterDrive:99`, `wakeWaterDrive:110`, `hasLiveAbyssalWater:115`, `useLiveAbyssalWater:125`, `AbyssalWater:824`
-- `src/components/Calibrate.tsx` — `Calibrate:57`
+- `src/components/Calibrate.tsx` — `Calibrate:58`
 - `src/components/CampfireView.tsx` — `CampfireView:21`
 - `src/components/ChordBox.tsx` — `ChordBox:15`
 - `src/components/ChordSymbol.tsx` — `ChordSymbol:7`
@@ -290,7 +290,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/coach/Ready.tsx` — `RoomInstruments:72`, `ReadySongChip:86`, `Ready:97`
 - `src/components/coach/Running.tsx` — `Running:104`
 - `src/components/coach/marks.tsx` — `BoxPips:14`, `NotationGuide:24`, `ResultMark:68`, `Harm:164`, `WrongNote:186`, `StageBeatRail:227`, `ScoreShadows:281`, `MistakeFlash:378`, `ScoreGlints:444`
-- `src/components/coach/shared.ts` — `FRET_COUNT:12`, `READY_KEYS:18`, `RoomTool:20`, `ScoreLabelMode:22`, `SCORE_LABEL_MODES:24`, `SCORE_LABEL_TITLE:26`, `readScoreLabels:35`, `saveScoreLabels:45`, `NECK_MS:53`, `IV_LABEL:55`, `ghostSpot:76`, `playedName:107`, `degreeOf:110`, `boardNotes:120`, `segmentOf:152`, `shapeOf:167` (+5 more)
+- `src/components/coach/shared.ts` — `FRET_COUNT:12`, `READY_KEYS:18`, `RoomTool:20`, `ScoreLabelMode:22`, `SCORE_LABEL_MODES:24`, `SCORE_LABEL_TITLE:26`, `readScoreLabels:35`, `saveScoreLabels:45`, `NECK_MS:53`, `IV_LABEL:55`, `ghostSpot:76`, `playedName:108`, `degreeOf:111`, `boardNotes:121`, `segmentOf:153`, `shapeOf:168` (+5 more)
 - `src/components/coach/stages.tsx` — `LineStage:30`, `ShapePicker:309`, `FlowStage:342`, `MelodyStage:421`, `ChordStage:530`, `PromptStage:583`, `StringStage:624`, `EchoStage:694`, `ImprovStage:736`
 - `src/components/goal-chooser.css`
 - `src/components/keyContext.ts` — `KeyContext:4`, `useKey:6`, `RomanContext:13`
@@ -324,7 +324,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/listen/remote-mic.css`
 - `src/listen/remoteMic.ts` — `REMOTE_MIC_PROTOCOL:4`, `REMOTE_MIC_DEVICE_ID:5`, `REMOTE_MIC_INVITE_LIFETIME_MS:6`, `DEFAULT_REMOTE_MIC_ICE_SERVERS:8`, `RemoteMicInvite:13`, `RemoteMicRoute:21`, `RemoteMicMetrics:23`, `RemoteMicNetworkConfig:28`, `RemoteMicHostCallbacks:33`, `RemoteMicHost:45`, `RemoteMicSenderCallbacks:50`, `RemoteMicSenderSession:60`, `encodeRemoteMicInvite:137`, `decodeRemoteMicInvite:141`, `isLocalhostName:154`, `buildRemoteMicUrl:159` (+4 more)
 - `src/listen/spectrum.ts` — `HeardNote:6`, `fft:32`, `spectrumDb:69`, `detectNotes:90`, `strongPitchClasses:133`
-- `src/listen/stringDetect.ts` — `STRING_NAMES:22`, `MAX_DETECT_FRET:23`, `HarmonicSignature:36`, `StringBaseline:46`, `StringModel:54`, `StringCandidate:61`, `StringEstimate:69`, `STOCK_STRING_MODEL:83`, `setActiveStringModel:99`, `getActiveStringModel:103`, `isValidStringModel:107`, `extractHarmonicSignature:350`, `predictBeta:459`, `predictHiLoDb:465`, `fitStringModel:471`, `candidatesForMidi:511` (+3 more)
+- `src/listen/stringDetect.ts` — `STRING_NAMES:32`, `MAX_DETECT_FRET:33`, `HarmonicSignature:64`, `StringBaseline:76`, `StringModel:84`, `StringCandidate:91`, `StringEstimate:99`, `STOCK_STRING_MODEL:116`, `setActiveStringModel:138`, `getActiveStringModel:142`, `isValidStringModel:146`, `extractHarmonicSignature:435`, `predictBeta:511`, `predictHiLoDb:517`, `fitStringModel:558`, `candidatesForMidi:602` (+5 more)
 - `src/listen/timingAudit.ts` — `TimingSource:17`, `TimingAuditVerdict:18`, `TimingAuditResult:20`, `analyzeTimingAudit:50`, `saveTimingAudit:110`, `loadTimingAudit:119`, `measuredNoiseFloorMs:153`, `isTimingTrusted:165`, `TimingAuditHandle:171`, `startTimingAudit:179`
 - `src/listen/useInput.ts` — `InputFrame:28`, `InputStatus:39`, `RemoteMicStatus:40`, `RemoteMicApi:42`, `InputApi:58`, `useInput:137`
 - `src/listen/virtualGuitar.ts` — `VirtualVoice:24`, `VirtualGuitarControl:26`, `virtualGuitarRequested:38`, `renderFrame:50`, `createVirtualGuitar:85`, `useVirtualGuitar:189`
@@ -427,7 +427,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/kin.ts` — `ScaleTopic:9`, `parseScaleId:19`, `kinship:33`
 - `src/song/leitner.ts` — `Result:19`, `CardState:21`, `LoopMode:33`, `Settings:35`, `AttemptConditions:49`, `Attempt:60`, `SessionEntry:78`, `Store:87`, `BOX_DAYS:98`, `BOXES:99`, `loadSharedSkills:127`, `loadStore:149`, `saveStore:168`, `loadStores:190`, `chronologicalAttempts:209`, `saveStores:222` (+18 more)
 - `src/song/lines.ts` — `LineNote:10`, `Span:16`, `ScaleDrill:22`, `scaleLine:42`, `Bounds:66`, `boundedLine:81`, `arpLine:124`, `guideLine:137`, `chainLine:167`
-- `src/song/liveFretboard.ts` — `LiveSpot:19`, `LiveBoardState:32`, `FREE_FRET_COUNT:42`, `degreeLabelIn:49`, `spellLiveNote:65`, `chooseLiveWindow:71`, `resolveLiveSpot:122`, `initialLiveBoard:210`, `stepLiveBoard:246`, `refineLiveSpot:286`, `pinLiveWindow:330`, `buildLiveFretNotes:361`
+- `src/song/liveFretboard.ts` — `LiveSpot:19`, `LiveBoardState:32`, `FREE_FRET_COUNT:42`, `degreeLabelIn:49`, `spellLiveNote:65`, `chooseLiveWindow:71`, `resolveLiveSpot:122`, `initialLiveBoard:213`, `stepLiveBoard:249`, `refineLiveSpot:289`, `pinLiveWindow:333`, `buildLiveFretNotes:364`
 - `src/song/neckStats.ts` — `NECK_KEY:7`, `NeckStats:9`, `validNeck:16`, `loadNeck:23`, `saveNeck:33`, `fretKey:41`, `recordSet:44`, `slowFrets:56`
 - `src/song/notation.ts` — `KEY_FIFTHS:8`, `nameOfVexKey:14`, `signatureOf:30`, `lineSheet:57`, `signatureFor:114`, `playedSheet:120`
 - `src/song/noteBoxes.ts` — `NoteBox:1`, `registerNoteBoxes:11`, `readNoteBoxes:16`

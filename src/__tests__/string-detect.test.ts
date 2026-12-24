@@ -4,6 +4,7 @@ import { OPEN_MIDI } from "../core/scales";
 import { applyProfile, fitProfile, type StringTake } from "../listen/calibration";
 import {
   classifyString,
+  createStretch,
   createStringTracker,
   extractHarmonicSignature,
   fitStringModel,
@@ -91,6 +92,7 @@ describe("acoustic string detection (T22)", () => {
   });
 
   it("separates unison notes played on different strings (E4 across e-0, B-5, G-9, D-14 and A2 on A-0 vs E-5)", () => {
+    const known: StringModel = { ...STOCK_STRING_MODEL, calibrated: true };
     const e4Spots = [
       { string: 0, fret: 0 },
       { string: 1, fret: 5 },
@@ -101,7 +103,7 @@ describe("acoustic string detection (T22)", () => {
       const beta = predictBeta(spot.string, spot.fret, STOCK_STRING_MODEL);
       const hiLoDb = predictHiLoDb(spot.string, spot.fret, STOCK_STRING_MODEL);
       const sig = extractHarmonicSignature(synthString(midiHz(64), beta, { hiLoDb }), RATE, midiHz(64));
-      const est = classifyString(sig, 64, STOCK_STRING_MODEL, 3);
+      const est = classifyString(sig, 64, known, 3);
       expect(est).not.toBeNull();
       expect(est!.string).toBe(spot.string);
       expect(est!.fret).toBe(spot.fret);
@@ -263,6 +265,86 @@ describe("acoustic string detection (T22)", () => {
     expect(inferredGhost).toEqual({ string: 1, fret: 5 });
     const acousticGhost = ghostSpot(64, target, 5, strongAcoustic); // with acoustics: G fret 9!
     expect(acousticGhost).toEqual({ string: 2, fret: 9 });
+  });
+});
+
+/**
+ * A low string as real recordings have it: stretched partials far up, and below them, louder, exact
+ * harmonics of the same pitch from distortion.
+ */
+function lowStringWithGhosts(f0: number, beta: number, samples: number): Float32Array {
+  const buf = new Float32Array(samples);
+  for (let i = 0; i < samples; i++) {
+    const t = i / RATE;
+    let x = 0;
+    for (let k = 1; k <= 24; k++) {
+      x += 10 ** (-(k - 1) / 11) * Math.sin(2 * Math.PI * k * f0 * Math.sqrt(1 + beta * k * k) * t + k * 0.7);
+      if (k >= 4 && k <= 10) x += 1.6 * 10 ** (-(k - 1) / 11) * Math.sin(2 * Math.PI * k * f0 * t + k * 1.9);
+    }
+    buf[i] = 0.1 * x;
+  }
+  return buf;
+}
+
+describe("low E against A", () => {
+  it("hears a fretted low E as the low E although exact harmonics cover its lower partials", () => {
+    for (const [string, fret] of [[5, 5], [5, 7], [5, 8], [5, 10], [4, 0], [4, 2], [4, 5]]) {
+      const midi = OPEN_MIDI[string] + fret;
+      const x = lowStringWithGhosts(midiHz(midi), predictBeta(string, fret, STOCK_STRING_MODEL), 16384);
+      const tracker = createStringTracker(() => STOCK_STRING_MODEL);
+      let est = null;
+      for (let end = SIZE, now = 0; now <= 260; now += 25, end += 1200) {
+        if (end > x.length) break;
+        est = tracker.push({ buf: x.slice(end - SIZE, end), sampleRate: RATE, now, rms: 0.1 }, midi, midiHz(midi), now === 0);
+      }
+      expect(`${midi}: string ${est!.string}`).toBe(`${midi}: string ${string}`);
+    }
+  });
+
+  it("joins overlapping input frames sample for sample, and starts again after a gap", () => {
+    const x = Float32Array.from({ length: 12000 }, (_, i) => Math.sin(i * 0.031) + 0.3 * Math.sin(i * 0.171));
+    const stretch = createStretch(8192);
+    for (const end of [4096, 5301, 5301, 6490, 7700]) stretch.push(x.slice(end - SIZE, end));
+    expect(stretch.newest(99999)).toEqual(x.slice(0, 7700));
+    expect(stretch.newest(1000)).toEqual(x.slice(6700, 7700));
+    const other = Float32Array.from({ length: SIZE }, (_, i) => Math.cos(i * 0.057));
+    stretch.push(other);
+    expect(stretch.newest(99999)).toEqual(other);
+  });
+
+  it("shows a clearly heard string even when the hand was last elsewhere on that same pitch", () => {
+    const heard = (string: number, midi: number, calibrated: boolean, margin = 0.6) => ({
+      midi, string, fret: midi - OPEN_MIDI[string], confidence: 0.6, margin, beta: 1e-4, hiLoDb: null, frames: 4, calibrated,
+      candidates: [string, string === 5 ? 4 : string + 1].map((s, i) => ({ string: s, fret: midi - OPEN_MIDI[s], prob: i ? 0.12 : 0.88, expectedBeta: 1e-4, score: i * 2 })),
+    });
+    // Open A, then the same A on the low E's 5th fret
+    const openA = stepLiveBoard(initialLiveBoard(0), 45, [45], null, 0);
+    expect(openA.active?.string).toBe(4);
+    const again = stepLiveBoard(openA, 45, [45, 45], null, 400);
+    expect(again.active?.string).toBe(4);
+    expect(refineLiveSpot(again, heard(5, 45, false), null).active).toMatchObject({ string: 5, fret: 5, source: "acoustic" });
+    expect(ghostSpot(45, { string: 4, fret: 2 }, 0, heard(5, 45, false))).toEqual({ string: 5, fret: 5 });
+
+    // Uncalibrated, the other strings vary with the string set: a close call leaves the hand its say
+    const onB = stepLiveBoard(stepLiveBoard(initialLiveBoard(5), 64, [64], null, 0), 64, [64, 64], null, 400);
+    expect(onB.active?.string).toBe(1);
+    expect(refineLiveSpot(onB, heard(2, 64, false), null).active?.string).toBe(1);
+    expect(refineLiveSpot(onB, heard(2, 64, false, 0.9), null).active?.string).toBe(2);
+    expect(refineLiveSpot(onB, heard(2, 64, true), null).active?.string).toBe(2);
+  });
+});
+
+describe("uncalibrated guitars", () => {
+  it("recognises a plain G and a wound G alike", () => {
+    // Stiffness of the open G on a solid-body with a plain G, and on an archtop with a wound one
+    for (const beta0 of [1.03e-4, 4.3e-5]) {
+      for (const fret of [0, 2]) {
+        const midi = OPEN_MIDI[2] + fret;
+        const x = lowStringWithGhosts(midiHz(midi), beta0 * 2 ** ((fret * 0.96) / 6), 8192);
+        const est = classifyString(extractHarmonicSignature(x, RATE, midiHz(midi)), midi, STOCK_STRING_MODEL, 4)!;
+        expect(`${beta0} fret ${fret}: ${est.string}`).toBe(`${beta0} fret ${fret}: 2`);
+      }
+    }
   });
 });
 
