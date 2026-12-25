@@ -35,7 +35,7 @@ missing or done.
 
 | Document | What it is |
 | --- | --- |
-| [HANDOFF.md](HANDOFF.md) | The current handoff between agent sessions, if one is open. |
+| `HANDOFF.md` | The current handoff between agent sessions, if one is open. None is; the last is [archived](archive/HANDOFF-2026-12-06.md). |
 | [CHANGELOG.md](CHANGELOG.md) | Dated delivery notes, newest first. |
 | [archive/SOL_OPINION.md](archive/SOL_OPINION.md) | The 2026-11-18 product review and roadmap. |
 | [archive/PLAN.md](archive/PLAN.md) | The original Autumn Leaves tutor roadmap (superseded). |

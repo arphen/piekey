@@ -15,8 +15,10 @@ room (`PracticeRoom` → `SongCoach`), Changes/Reading included. Free play is al
 
 ```
 main.tsx
-  └─ App.tsx
-       ├─ header: Back + brand + Home/Curriculum/Library/Progress tabs | Play + Tools + DeviceSync → DeviceSyncPanel
+  └─ App.tsx (a phone opened as a microphone gets only RemoteMicSender)
+     └─ shell/MainApp.tsx
+       ├─ TopBar: Back + brand + Home/Curriculum/Library/Progress | Practice | Free play + Tools (Sing, Looper, Record, Tuner, Metronome) + volume, settings, DeviceSync → DeviceSyncPanel
+       ├─ rooms.tsx: every room below but Home is loaded when it is first opened (and ahead of time once Home is up)
        ├─ Play      ── PracticeRoom (kept mounted, parked behind other tabs) → SongCoach → buildDeck + mergeCurriculumIntoDeck → useSession → SessionSummary
        ├─ Home      ── OverviewView → useSongSummaries + overview/map (song/tree)
        │                 └─ SongMap → overview/homeTree (spec + progress) → tree/layout → PassiveTree
@@ -42,7 +44,7 @@ The four layers:
 | Pure domain | `src/core/` and deterministic theory, planning, scoring and generation helpers in `song`, `tunes`, `reading`, `ear`, `overview` | No React or browser state. Keep `core` free of all DOM/audio/browser APIs. |
 | Browser services | `src/audio/`, `src/listen/`, `src/storage.ts`, `src/sync/` journal/state/exchange/transport, tune library/database/backup, MusicXML DOM parsing and Leitner persistence wrappers | Own input, routing, parsing and durable state. Keep theory and sync projection/validation in pure helpers. |
 | Stateful hooks | `use*.ts` throughout | React state, effects, persistence, subscriptions. This is where browser/stateful behavior belongs. |
-| Presentation | `src/App.tsx`, `src/components/` | Render, gestures, CSS. Do not duplicate music theory here. |
+| Presentation | `src/App.tsx`, `src/shell/`, `src/components/` | Render, gestures, CSS. Do not duplicate music theory here. |
 
 `src/musicTheory.ts` is the low-level pitch/interval/scale/chord parser used by everything;
 `src/core/` builds the tune/position/pattern model on top. `src/song/harmony.ts` is the modern
@@ -189,7 +191,8 @@ Every practice launch goes to the Play tab (`{ tab: "play" }`): `App` keeps one 
 (serial, tune or null for the next session's lead, card, mix/focus options) and mounts
 `PracticeRoom` keyed by its serial. Behind another tab the room is parked: `SongCoach` hands its
 subtree an input whose frames stop, `PoolRoom` retires the engine, the atmosphere unmounts, keys
-are ignored, and a running session is paused by a pause parking owns (released on return).
+are ignored, and a running session is held (`useRoomPanels`; it goes on when the room returns). The room's
+own instruments and Free play close, as they make sound; browser Back reopens the one that was open.
 `.ss.is-parked` makes `sessionOpen()` false, so the shell's guitar navigation works elsewhere.
 A new launch first awaits `RoomHandle.leave()` (session exit + `settlePracticeWrites`). Because
 the room holds the practice lock, Tools and Free play with a room open become `RoomRequest`s
@@ -228,8 +231,11 @@ File (.musicxml/.xml/.mxl)
             ├─ Card[] (family, kind, title, detail, bpm, goal, needs, tl, steps, context, voicings)
             └─ intro[] (teaching order)
 
-SongCoach
-  ├─ useSession(deck, tuneIds, input)
+SongCoach (puts coach/ together)
+  ├─ useRoomDeck → the tune's deck + mixed songs + curriculum
+  ├─ useRoomPanels / useHeldSession → what lies over an exercise, and the one pause it causes
+  ├─ useRoomPlan → roomPlan (planCurriculum / planBlocks) → the session on offer and the next round
+  ├─ useSession(deck, tuneIds, input) → song/session/*
   │    ├─ loadStores(tuneIds) → Store (cards, sessions, settings, history, credit)
   │    ├─ planSession / planExtra → queue
   │    ├─ useFollower (pace, wait for notes) + useChordFollower (chord cards)
@@ -443,7 +449,8 @@ applied by the detector. String attribution is inferred by `song/fingering.ts`, 
 
 | Path | Role |
 | --- | --- |
-| `src/App.tsx` | Tab state, key/Roman prefs, selected bar/chord, loop, position, pattern, reading exercise, shared mic input, stop-on-tab-change. |
+| `src/App.tsx` | Decides between the phone's microphone page and the app. |
+| `src/shell/` | `MainApp` (route and history, the parked practice room, instruments, Devices, the shared mic input), `TopBar`, `rooms` (loading on demand, a boundary per room), `transition`, `styles` (every stylesheet, in one order). |
 | `src/components/Fretboard.tsx` | Shared fretboard renderer: notes, labels, position window, pattern, active step, ghosts, pulses. |
 | `src/components/Score.tsx` | VexFlow renderer: bars, chords, repeats/endings, tuplets, results, cursor, playhead, focus/hide bars, note labels, fingering. |
 | `src/components/ScoreFlow.tsx` | The flowing score: one time-proportional line in SVG pieces, clock-driven scroll under a still now-line, form strip, sticky clef, zoom gestures. |
@@ -456,21 +463,21 @@ applied by the detector. String attribution is inferred by `song/fingering.ts`, 
 
 | Path | Role |
 | --- | --- |
-| `src/components/SongCoach.tsx` | The practice room (`SongCoachRoom`, in the Play tab under the header; parked behind other tabs): session wiring, done-screen wiring, six-string pad, calibration, free-play switch. Treat as orchestration, not domain logic. |
-| `src/components/coach/` | The room's parts, split out of `SongCoach.tsx`: `Ready` (start screen), `Running` (running screen), `stages` (one stage per card view), `marks` (score shadows, glints, result mark, beat rail), `Drawer` (settings), `shared` (note naming, board notes, segments, small hooks). None owns session state. |
+| `src/components/SongCoach.tsx` | The practice room (`SongCoachRoom`, in the Play tab under the header; parked behind other tabs): puts together the hooks and screens in `coach/`, starts and leaves sessions, and renders. Orchestration, not domain logic. |
+| `src/components/coach/` | The room's parts, split out of `SongCoach.tsx`: `Ready` (start screen), `Running` (running screen), `stages` (one stage per card view), `marks` (score shadows, glints, result mark, beat rail), `Drawer` (settings), `shared` (note naming, board notes, segments, small hooks). Its hooks: `useRoomDeck` (which exercises there are), `roomPlan`/`useRoomPlan` (what a session consists of), `useRoomPanels` (what can lie over an exercise, and holding it still meanwhile), `useSavedSession` (the exercise left open), `useGuitarKeys`, `padPages` and `useRoomKeys` (guitar and keyboard as controls), `useShapes`, `useShellLink` (requests from the shell), `usePoolEvents` and `useRoomStage` (what the water is told). None owns session state. |
 | `src/components/SessionSummary.tsx` | Done screen: tiles, movement, trend, tree, guitar actions, interlude. |
 | `src/components/PracticeAtmosphere.tsx` | Shared decorative RMS/flow atmosphere and heard-beat `BeatPulse`; publishes to the room's pool; no practice decisions. |
 | `src/pool/mode.ts`, `src/pool/power.ts` | Device-local room mode (Still/Water/Living/Living on power), legacy migration, GPU probe, charger state. |
 | `src/pool/PoolRoom.tsx`, `src/pool/bus.ts` | One pool per room: publisher stack, events, calm tokens, shared-input forwarding; hooks `usePoolPublisher`, `usePoolCalm`, `usePoolEmit`. |
 | `src/pool/groove.ts`, `src/pool/params.ts`, `src/pool/golden.ts` | Pure mood estimator, groove → look mapping and golden-ratio placements. |
 | `src/pool/host.ts`, `src/pool/engine/*` | Lazily loaded renderer lifecycle (rAF, tiers, visibility, context loss, anchors) and the DOM-free WebGL2 engine. |
-| `src/song/useSession.ts` | Session engine: queue (with mid-session growth), phases, takes, tempo, silence, input loss, spots/breakdowns, outcomes, persistence. |
+| `src/song/useSession.ts`, `src/song/session/` | Session engine. The hook holds the state, the followers and the effects' triggers; what happens is in `session/`, as functions of one `SessionCore`: `course` (queue, moving through it), `opening`, `phases`, `ownPace`, `inTime` and `judgePass` (passes with the band), `spots`, `results`, `attention` (silence, a lost input), `progress` (saving), `rules` (the numbers). |
 | `src/song/visit.ts` | Pure timed-visit state rules: gap-rule tempo steps, orientation grace, learning "enough" check, long-fight stall suggestion, 30 s +10% push & return. |
 | `src/song/bars.ts` | Pure per-bar mastery (`Store.bars`), passage ceiling from weakest bar, and short-unit single-bar breakdown detector. |
 | `src/song/carry.ts` | Portable missed-item carry-over queue (`guitar-carry-v1`) using absolute exercise IDs across sessions and devices. |
 | `src/song/echoStats.ts` | Portable adaptive echo stats (`guitar-echo-v1`): 8-level difficulty ladder, first-note and per-interval accuracy, weak-interval targeting. |
 | `src/song/neckStats.ts` | Portable notes-on-a-string stats (`guitar-neck-v1`): per-fret find times/wrong tries and slow-fret weighting. |
-| `src/song/deck.ts` | Builds exercise cards from a lead sheet: scales, harmony (incl. improvise), chords (voicings, comping), melody (incl. run-through), reading (songs first, then `KNOWN` + classical `MOTIFS`), ear, fretboard, selected foundations. |
+| `src/song/deck.ts`, `src/song/deck/` | Builds exercise cards from a lead sheet, one file per family over a shared `Material` (harmony, sections, band, hand position), put in order by `build.ts`; `deck.ts` has what can be asked of a deck (mix, narrow, find). Scales, harmony (incl. improvise), chords (voicings, comping), melody (incl. run-through), reading (songs first, then `KNOWN` + classical `MOTIFS`), ear, fretboard, selected foundations. |
 | `src/song/leitner.ts` | Card box, session planning, result application, kinship carry-over, storage. |
 | `src/song/judge.ts` | Clean-take leniency. |
 | `src/song/estimator.ts` | Smoothed "how it is going" number. |
@@ -525,7 +532,7 @@ applied by the detector. String attribution is inferred by `song/fingering.ts`, 
 
 ## The session state machine
 
-`useSession` is the most important stateful module. Read it before changing session behavior.
+`useSession` is the most important stateful module. Read it and the file of `song/session/` concerned before changing session behavior.
 
 ```
 running=false
@@ -550,13 +557,14 @@ Persistent vs transient state:
 - `phase` is transient; `paused`/`away`/`waiting` are reactions, not phases.
 - `pressed`/`follow`/`chords` are note-matching state from `useFollower`/`useChordFollower`.
 - `playback` is the audio/scoring state from `usePlayback`.
-- `clock.current` holds `active`, `card`, `heard`, `event`, `nudges`; `active` is the only time that
+- `core.clock` holds `active`, `card`, `heard`, `event`, `nudges`; `active` is the only time that
   counts toward session minutes.
-- Refs (`logRef`, `recorded`, `storeRef`, `boxes`, `ownTempo`, `missRun`, etc.) bridge async effects
-  without stale closures. Be careful when adding state that an effect reads; prefer a ref if the
-  effect must see the latest value without re-subscribing.
+- `SessionCore` is one object for the life of the room. It holds what must be current at once (`store`,
+  `clock`, `visit`, `banked`…), and `core.now` / `core.set`: the values and setters of the last render. A
+  function in `session/` reads `core.now` when it runs, so it never works with a stale closure, and the
+  buttons' callbacks (`ACTIONS`, bound once) never change. The looper works the same way.
 
-Important constants at the top of `useSession.ts`: `UNDER`, `STEP_UP`, `STEP_UP_FAR`, `STEP_DOWN`,
+Important constants in `session/rules.ts` and `visit.ts`: `UNDER`, `STEP_UP`, `STEP_UP_FAR`, `STEP_DOWN`,
 `MESSY`, `IDLE_MS`, `NUDGE_MS`, `REPLAY_MS`, `AWAY_MS`, `MAX_UNCLEAN`, `SPOT_CLEAN`, `MAX_SPOTS`.
 Change them with the behavior doc and tests, not casually.
 
@@ -833,7 +841,8 @@ remain unverified until tested on devices.
 
 ### Add a tab/view
 
-1. Add the id to `Tab` in `App.tsx`, a button to the nav, and a render branch.
+1. Add the id to `Tab` in `shell/route.ts`, a button to `shell/TopBar.tsx`, its component to `shell/rooms.tsx`
+   (loaded on demand), its stylesheet to `shell/styles.ts`, and a render branch to `shell/MainApp.tsx`.
 2. Stop the shared player on the new tab if it has its own audio (`useEffect` next to the existing
    ear/shapes/changes/tunes stop).
 3. Export the component from its module. Add a focused smoke test if it renders complex state.
@@ -852,8 +861,8 @@ remain unverified until tested on devices.
 
 ### Add a card family or kind
 
-1. Add to `Family`/`Kind` in `song/deck.ts`, `FAMILY_LABEL`/`KIND_LABEL`.
-2. Build the card in `buildDeck` with a stable id, `family`, `kind`, `needs`, `tl`, `from`/`to`,
+1. Add to `Family`/`Kind` in `song/deck/card.ts`, `FAMILY_LABEL`/`KIND_LABEL`.
+2. Build the card in its family's file in `song/deck/` with a stable id, `family`, `kind`, `needs`, `tl`, `from`/`to`,
    `first`/`last`, `steps`/`context`, `view`, `bpm`/`goalBpm`, `pass`.
 3. Teach the renderer: `LineStage`, `MelodyStage`, or `ChordStage` in `components/coach/stages.tsx`; add a
    `view` if none fits.
@@ -874,7 +883,7 @@ remain unverified until tested on devices.
 
 ### Change session tempo/silence/scoring
 
-1. Read `PRACTICE_SESSION.md` and the constants/comments at the top of `useSession.ts`.
+1. Read `PRACTICE_SESSION.md` and `song/session/rules.ts`.
 2. Change the smallest state machine transition; do not add a parallel phase.
 3. Add/adjust unit tests in `session.test.ts` (kin, clean takes, free play, tree) and
    `practice.test.ts` (multi-tune/session behavior).
@@ -903,11 +912,10 @@ Do not create a new AudioContext, a new click scheduler, or a new tick-based tim
    `song/deck.ts` (`noteName`), `tunes/chordName.ts`, `Score.tsx` (`prettyChord`) and `ChordSymbol`
    all have spelling/formatting logic. Reuse the domain functions where possible; the
    presentation formatters can stay local.
-4. **Large orchestration files.** `useSession.ts` (~2,130 lines: 26 effects, 48 `useState`, 48 refs),
-   `deck.ts` (~1,500) and `SongCoachRoom` (~1,040 of `SongCoach.tsx`'s ~1,200; its stages, Ready,
-   Running, marks and drawer moved to `components/coach/` on 2026-12-06). Split only along clear
-   seams (stage components, pure helpers, pure state transitions like `song/visit.ts`) and keep
-   tests green; do not rewrite them wholesale.
+4. **Files over 1,000 lines.** `abyssal/ClassicWater.tsx`, `looper/pedalboard.ts`, `looper/dsp.ts`, `TuneView.tsx`
+   and `EarView.tsx`. The looper, the session, the deck and the practice room were split on 2026-12-25 along
+   what they do: a hook that holds state, plain functions over one core object, and one file per part of the
+   screen. Keep new behaviour in those files rather than in the hook or the room.
 5. **No router/URL state.** Tab and exercise state are in memory/localStorage. Deep links are not
    supported. Adding them is a product decision, not a quick refactor.
 6. **No browser automation.** CI runs `make check` and the build on every push to `main`, but there

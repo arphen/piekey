@@ -253,7 +253,8 @@ describe("tutor overview", () => {
     const deck = buildDeck(s, buildTimeline(s));
     const echoes = deck.cards.filter((card) => card.family === "ear");
     const call = echoes.find((card) => card.id === "ear:call")!;
-    expect(call).toMatchObject({ memory: true, needs: undefined, listen: true });
+    expect(call).toMatchObject({ memory: true, listen: true });
+    expect(call.needs).toBeUndefined();
     expect(call.last - call.first + 1).toBe(ECHO_LEVELS[START_LEVEL - 1].notes); // a level that is actually challenging, not two notes
     expect(echoes.find((card) => card.id === "ear:int")).toBeUndefined(); // two notes only when an interval keeps going wrong
     for (const card of echoes) {

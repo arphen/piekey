@@ -103,7 +103,7 @@ export function countTime(core: SessionCore) {
   return () => window.clearInterval(id);
 }
 
-// resting: a steady note wakes the session
+/** Resting: a steady note wakes the session. */
 export function wakeFromRest(core: SessionCore) {
   const { away, suspended, sessionSubscribe } = core.now;
   const { setAway, setPaused, setLoopKey } = core.set;
@@ -123,7 +123,7 @@ export function wakeFromRest(core: SessionCore) {
   });
 }
 
-// the input went away (unplugged, switched off): hold still, and carry on when it is back
+/** The input went away (unplugged, switched off): hold still, and carry on when it is back. */
 export function watchInput(core: SessionCore) {
   const { running, finished, selfGuided, suspended, listening, paused, stop } = core.now;
   const { setPaused, setLoopKey } = core.set;

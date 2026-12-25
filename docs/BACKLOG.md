@@ -121,7 +121,7 @@ Pa Ti scores live in gitignored `tunes/staging/`.
    makes the passive tree reactive rather than read-only.
 6. **Extract an app-wide guitar command layer (T2, T8, T18, T21).** The session has the right
    primitives (`GuitarPad`, `useNoteKeys`, `useToneKeys`, `useSummon`); mount a small shared layer
-   in `App.tsx` so every view can offer "hear again", metronome, and next/back without duplicating
+   in `shell/MainApp.tsx` so every view can offer "hear again", metronome, and next/back without duplicating
    note-assignment logic.
 7. **Scale work as a first-class track (T16, T17).** Add a metronome-first scale entry, persist
    per-scale BPM history, and extend kinship beyond scale cards (arpeggios, guide tones, voicings)
@@ -185,7 +185,7 @@ precede a change. Whole-tune/direct-note isolation and deliberate menu summon pr
 notes. Tuner and metronome share the practice room, with played menus and an optional GPU water
 surface. Real guitar ergonomics, audio/visual alignment and physical fullscreen checks remain.
 
-**Next step.** Extract a shared command layer in `App.tsx` using the existing `GuitarPad`/note-key
+**Next step.** Extract a shared command layer in `shell/MainApp.tsx` using the existing `GuitarPad`/note-key
 primitives. Start with two global commands that pay off everywhere: **hear again** and **metronome
 on/off/tempo**. Add per-view action maps only after the global layer exists.
 

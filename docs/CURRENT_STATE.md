@@ -16,11 +16,11 @@ broken. Update it when a feature's status changes; dated delivery notes go in
 
 | Check | Result | Detail |
 | --- | --- | --- |
-| `make check` | **PASS** (2026-12-06) | Typecheck, repository map freshness, AST-based import cycles, ESLint hooks errors (`make lint-check`), and 54 suites / 630 tests passed natively on macOS. |
-| `npm run build:quiet` | **PASS** (2026-12-06) | TypeScript + Vite production build passed natively on macOS (with Vite's existing >500 kB chunk-size warning); production bundle drops `virtualGuitar.ts` and preserves `sync/journal` recorder registration. |
+| `make check` | **PASS** (2026-12-25) | Typecheck, repository map freshness, AST-based import cycles, ESLint hooks errors (`make lint-check`), and 78 suites / 810 tests, on Linux with Node 22. |
+| `npm run build:quiet` | **PASS** (2026-12-25) | TypeScript + Vite production build. The shell with Home is 0.9 MB of script, the phone's microphone page 0.3 MB, each room its own file (Vite still warns about files over 500 kB); the bundle drops `virtualGuitar.ts` and preserves `sync/journal` recorder registration. |
 | Focused iteration checks | **PASS** | Typecheck plus storage, goal/planner, session trust, recording, platform, scheduler, archive and mounted score-browsing suites passed while integrating. Full gate below supersedes individual iteration counts. |
 | Current browser preview | **PASS, bounded** | Prior review covered 320×844, 390×844 and 1440×1000. This continuation reviewed the guitar room/instruments at 1280×720 and 390×844: GPU water initialized, meter/count-in/pulse/subdivision/stop and tuner switching worked; manual tune choice moved Free play into the selected tune without showing the shell, and Ready opened embedded instruments. A fresh final load reported no console warnings/errors. Earlier intermediate HMR errors were resolved before this check. Viewport emulation is not a physical phone or instrument test. |
-| Offline shell / physical sync | **Code-verified; runtime-unverified** | Worker generation includes local fonts/lazy assets. CI (`.github/workflows/pages.yml`) runs `make check` and the build on each push to `main`, then deploys Pages; its runs were not inspected for this snapshot. Actual phone HTTPS, install/offline/update, cross-network/TURN and active-window handoff remain unverified. |
+| Offline shell / physical sync | **Code-verified; runtime-unverified** | Worker generation includes local fonts/lazy assets. CI (`.github/workflows/pages.yml`) runs `make check` and the build on each push to `main`, then deploys Pages; every publish of 2026-12-25 passed it. Actual phone HTTPS, install/offline/update, cross-network/TURN and active-window handoff remain unverified. |
 | Audio / mic / devices | **Runtime-unverified** | No physical guitar, routing, reconnect, audible balance, recording, tuner, microphone scoring or audio/visual alignment was tested. See [SUPPORTED_SETUPS.md](SUPPORTED_SETUPS.md), whose outcomes remain NOT RUN. |
 
 Continuation review also exercised brief preparation/Copy, selected period, original study notes
@@ -39,28 +39,30 @@ an encrypted WebRTC channel. Transfer files also work without a signaling connec
 React 18 + TypeScript + Vite; Tone.js for transport/synths/backing; VexFlow for notation. Preferences and progress live in `localStorage`;
 large imported scores and recorded takes use IndexedDB.
 
-There are **four primary tabs** (Home, Curriculum, Library, Progress) and the **Play** room every
-launch leads to; the focused modes are reached from Home:
+The top bar has **Home, Curriculum, Library, Progress**, then **Practice** (the room every launch leads
+to) and **Free play**, then **Tools**, which holds Sing, Looper, Record, Tuner and Metronome. The focused modes are
+reached from Home. Every room but Home is loaded when it is first opened:
 
 | Surface | Component | Role |
 | --- | --- | --- |
 | Home (`tutor`) | `OverviewView` → `useSongSummaries` | The passive tree: current music, goals, Next, focused modes, original first-use studies. |
 | Curriculum | `CurriculumView` → `ExerciseRecorder` | Songs and foundations in the session set; recording and editing custom exercises. |
 | Library (`tunes`) | `TuneView` → `LibraryGrid` / `Score` | Score-centered listening, phrases and exact passage selection; import and backup tools. |
-| Play | `PracticeRoom` → `SongCoach` | The one practice room; kept mounted and parked behind other tabs. |
+| Practice (`play`) | `PracticeRoom` → `SongCoach` | The one practice room; kept mounted and parked behind other tabs. |
 | Progress | `ProgressView` | Current goals, captured per-exercise history, bounded cross-tune observations and retained audio comparison. |
 | Changes / Reading | `FocusView` → `SongCoach` | Same session narrowed to the tune's chord/harmony or reading cards. |
 | Scales | `ScalesView` → `FocusView` / `ShapesView` | Tune scale cards and existing shape explorer. |
 | Ear | `EarHub` → `FocusView` / `EarView` | Tune echoes and the original chord quiz. |
 | Free play | `FreePlayView` | Existing adaptive engine without requiring a tune. |
 | Instruments | `GuitarTools` / `GuitarToolsRoom` | Shared-input A440 tuner and heard-clock metronome, embedded in the guitar room or opened from shell Tools. |
+| Looper | `LooperView` / `LooperRoom` | Multi-track guitar looper: takes to a click, drums or free, overdubs over several rounds, song parts in an order, a pedalboard per track, tighten and tune, mixdown to WAV; sessions are kept in IndexedDB by themselves. |
 | Record (Studio) | `StudioView` / `StudioRoom` | Multi-track PCM recorder, local IndexedDB library, non-destructive trim/mix/tone, and fast-start M4A (AAC) + lossless WAV export. |
 | Sing | `SingView` / `SingRoom` | SingStar-style vocal pitch mode on one screen: scrolling pitch bars painted where they were sung, syllable-by-syllable lyrics, a song map for looping lines and sections with a result per pass, key/tempo/part kept per song, 2i2 channel selection, and an optional recording that follows the band clock. |
 | Phone mic (`#mic=`) | `RemoteMicControl` / `RemoteMicSender` | Wireless phone microphone via QR code + PeerJS/STUN WebRTC into the shared `useInput` pipeline, with Opus guitar SDP tuning, live route/RTT readout, and dedicated mobile sender screen (Code-verified; runtime-unverified). |
 
 The header keeps real icon-labelled buttons and the existing played cursor. This hierarchy is an
 implemented design proposal; improved task finding has not been demonstrated with students.
-`App` owns shell Devices/Tools visibility and unmounts the current feature while either is open,
+`MainApp` owns shell Devices/Tools visibility and unmounts the current feature while either is open,
 then remounts saved projections on close. Embedded tuner/metronome retain the current guitar
 room and its boundary, suspend its engine and return to it. Practice, Free play, the Ear quiz, Tools, Devices and JSON
 restore acquire the same exclusive origin-scoped Web Lock before mounting writer hooks. Handoff
@@ -88,6 +90,9 @@ delivery notes there, newest first, and change this file only where a feature's 
 
 | Date | Area |
 | --- | --- |
+| 2026-12-25 | [Large files split](CHANGELOG.md#large-files-split-2026-12-25) |
+| 2026-12-25 | [Rooms on demand and a shorter top bar](CHANGELOG.md#rooms-on-demand-and-a-shorter-top-bar-2026-12-25) |
+| 2026-12-25 | [Third review pass](CHANGELOG.md#third-review-pass-2026-12-25) |
 | 2026-12-25 | [Voice effects, studio takes and levels](CHANGELOG.md#voice-effects-studio-takes-and-levels-2026-12-25) |
 | 2026-12-24 | [Microphone on iPhone and iPad](CHANGELOG.md#microphone-on-iphone-and-ipad-2026-12-24) |
 | 2026-12-24 | [Playback that is not distorted](CHANGELOG.md#playback-that-is-not-distorted-2026-12-24) |
@@ -516,7 +521,7 @@ configurable axis model and shared-scale archive browser remain absent.
 
 | Key | Writer | Contents |
 | --- | --- | --- |
-| `guitar-key` | `App.tsx` | Tonic string for the Scales shape explorer, default `A`. |
+| `guitar-key` | `shell/MainApp.tsx` | Tonic string for the Scales shape explorer, default `A`. |
 | `guitar-tutor-v4`, `guitar-roman` | (none) | Written by the removed Practice tab; no longer read or written. |
 | `guitar-song-deck:<tune>` | `song/leitner.ts` | Per-tune card box: cards, sessions, settings, history, credit, meta. |
 | `guitar-goals-v1` | `song/goals.ts` | Immutable arrangement-bound goals and active selection; portable journaled state. |
@@ -671,7 +676,7 @@ Focused suites in `src/__tests__/` cover:
   archive corruption and pre-ACK validation (`sync-exchange`), using controlled transport/storage
   doubles rather than a real signaling service or IndexedDB device.
 
-The list names the main areas; there are 54 suites in total. `make test-related FILE=...`
+The list names the main areas; there are 78 suites in total. `make test-related FILE=...`
 finds the suites that exercise a module.
 
 **Not covered on hardware:** real Web Audio output, microphone input, device reconnect, fullscreen,
@@ -699,8 +704,7 @@ no Playwright or other browser automation.
 7. **Unverified runtime behavior.** Audio routing, mic detection, device unplug/replug, fullscreen
    and browser autoplay policies are implemented from code but not verified here. Physical output
    changes behind the browser's system-default route cannot be identified for recalibration.
-8. **No verified phone hosting or physical sync yet.** A GitHub Pages deployment workflow is
-   configured but has not been run here. A reachable production HTTPS origin is still needed;
+8. **No verified physical sync yet.** The app is published at https://arphen.github.io/piekey/ from `main`;
    public signaling availability, restrictive NAT/TURN, large real recording libraries, installed
    mobile app storage and active-window handoff need physical end-to-end checks.
 

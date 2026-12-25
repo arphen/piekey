@@ -91,7 +91,7 @@ export function chordsDone(core: SessionCore) {
   return () => { core.afterTake = null; };
 }
 
-// A search found to its last note: counted, never punished. The stats travel with the player.
+/** A search found to its last note: counted, never punished. The stats travel with the player. */
 export function searchDone(core: SessionCore) {
   const { phase, card, searching, search, bpm, box, midis, estimator } = core.now;
   if (phase !== "pace" || !card || !searching || !search.done) return;

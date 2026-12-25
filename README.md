@@ -25,9 +25,9 @@ Source repository: [arphen/piekey](https://github.com/arphen/piekey).
   clean-tempo observations and inspectable attempts. Versions and help remain separate; shared
   scale history is outside this tune-specific view, and unavailable evidence stays unknown.
 
-- **Play** — the practice room, set apart at the right of the tabs. Everything you start lands
+- **Practice** — the practice room, set apart at the right of the tabs. Everything you start lands
   here; the selected title flies into the room. Switching to another tab parks the room: a running
-  session pauses and waits (a dot on Play), and coming back resumes it. While you play with the
+  session pauses and waits (a dot on Practice), and coming back resumes it. While you play with the
   mouse still, the header dims.
 
 **Back** is always top-left (and the browser's Back, and G5 on the guitar).
@@ -71,7 +71,7 @@ including after importing personal tunes. Listen, open the score, start practice
 their MusicXML. Study notes offer a melody fingering, a listening cue, a simpler entry and a
 creative variation. Reopening preserves saved versions and progress; updated bundled arrangements
 do not overwrite an older library copy.
-Users can also import their own MusicXML repertoire. **Create a score with your agent** provides
+Users can also import their own MusicXML and Guitar Pro (`.gp`) repertoire. **Create a score with your agent** provides
 a copyable prompt for an original study or a source they specify; see
 [the score-creation guide](docs/CREATE_A_SCORE.md). The app does not send sources to an agent.
 Score acquisition/conversion utilities are maintained as separate local projects.

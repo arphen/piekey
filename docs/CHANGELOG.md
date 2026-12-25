@@ -6,6 +6,18 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Large files split (2026-12-25)
+
+Third part of the review pass below. The six files it named were 1,300 to 3,900 lines long, and most of the bugs found sat in them.
+
+- **Looper (`src/looper/`)**: `useLooper.ts` (3,509 → 369 lines) keeps the state; what happens is in `actions/`, as plain functions over one object. `LooperRoom.tsx` (1,702 → 312) is one component per part of the screen. `engine.ts` (2,134 → 422) wires a clock, a track rack, a drummer, gates, the capture and the mixdown. A take to the tempo and a free one end in the same function (`actions/takes.ts`).
+- **Capture (`src/audio/capture.ts`, new)**: the looper and Record had each their own copy of the recording worklet and of picking the live channel; now they share one.
+- **Session (`src/song/session/`, new)**: `useSession.ts` (2,450 → 523) works the same way as the looper.
+- **Deck (`src/song/deck/`, new)**: `deck.ts` (1,515 → 100), whose `buildDeck` was one function of 1,000 lines, is one file per family of exercises.
+- **Practice room (`components/SongCoach.tsx`, 1,279 → 420)**: its hooks are in `coach/`. Four separate notes of who had paused the session are one rule (`useRoomPanels.ts`): while settings, the guitar menu, calibration, Free play, the tune chooser, an instrument or another tab lies over an exercise it is held, and goes on when the last of them closes, unless the player had paused it.
+- **Fixed on the way**: a tune without section marks but with a repeat lost the chord exercises of its first stretch, because the second had the same ID; "Practise this bar" from the guitar menu left the session paused; Escape with settings open over Free play closed Free play instead of the settings.
+- **Verified:** `make check` (78 files, 810 tests), the production build. Old and new side by side: the looper engine over 400 random runs (397 the same to the last call, 3 apart by rounding), the deck of 55 tunes with 14 settings each (identical, tunes with the repeat above left out). Chromium with a synthetic microphone: a session with everything that can lie over it, another tab and a reload; a looper take, its export and reopening it; Record with an overdub; Sing; starting offline. **Not verified:** by ear, a real guitar, voice, microphone or interface, a phone, Safari or Firefox.
+
 ## Rooms on demand and a shorter top bar (2026-12-25)
 
 Second part of the review pass below.
