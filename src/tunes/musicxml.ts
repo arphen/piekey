@@ -368,6 +368,7 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
   const bars: ReadingBar[] = [];
   const barNumbers: string[] = [];
 
+  let tiedMidi: number | null = null; // a note held on, also over the bar line
   raw.forEach((rb, mi) => {
     const bar: ReadingBar = { barIndex: mi, chordSymbols: [], chordBeats: [], notes: [] };
     const div = rb.divisions;
@@ -447,7 +448,8 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
       }
       const sound = child(el, "sound");
       if (sound) {
-        if (sound.getAttribute("tempo")) bar.tempo ??= Math.round(Number(sound.getAttribute("tempo")));
+        const played = Number(sound.getAttribute("tempo"));
+        if (played > 0 && Number.isFinite(played)) bar.tempo ??= Math.round(played);
         if (sound.getAttribute("dacapo") === "yes") addJump("dc", "D.C.");
         if (sound.getAttribute("dalsegno")) addJump("ds", "D.S.");
         if (sound.getAttribute("tocoda")) addJump("toCoda", "To Coda");
@@ -461,7 +463,7 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
 
     // notes
     const state = new Map<string, string>();
-    let tiedIn = false;
+    let first = true; // of the bar's notes
     for (const rn of rb.notes) {
       const el = rn.el;
       const beats = rn.dur / div;
@@ -495,7 +497,7 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
         tuplet,
       };
 
-      if (rn.rest) tiedIn = false; // a tie does not reach over a rest
+      if (rn.rest) tiedMidi = null; // a tie does not reach over a rest
       if (!rn.rest && top) {
         // the practised note is the top of a chord: its own string, fret, tie and accidental, not the lowest note's
         const own = top.el;
@@ -509,12 +511,14 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
         if (tieToNext) note.tieToNext = true;
         const letterKey = `${top.step}${octave}`;
         if (explicitAcc) note.accidental = ACCIDENTAL[text(own, "accidental")] ?? null;
-        else if (!tiedIn) {
+        else if (tiedMidi !== note.midi) {
           const current = state.get(letterKey) ?? sig[top.step] ?? "";
           if (acc !== current) note.accidental = (acc === "" ? "n" : acc) as ReadingNote["accidental"];
         }
-        state.set(letterKey, acc);
-        tiedIn = tieToNext;
+        // Held over the bar line it needs no sign of its own, and gives none to what follows in the new bar
+        if (!first || tiedMidi !== note.midi) state.set(letterKey, acc);
+        tiedMidi = tieToNext ? note.midi : null;
+        first = false;
 
         const slur: ReadingNote["slur"] = {};
         for (const s of inNotations("slur")) {
@@ -848,15 +852,16 @@ function countAccidentalsInKey(bars: ReadingBar[], keySpec: string, fifths: numb
   const sig = signature(fifths);
   let count = 0;
   let chord: Chord | null = null;
+  let tiedMidi: number | null = null;
   for (const bar of bars) {
     const state = new Map<string, string>();
     const barStart = bar.notes[0]?.startBeat ?? 0;
-    let tiedIn = false;
-    for (const note of bar.notes) {
+    for (const [at, note] of bar.notes.entries()) {
       if (note.rest) {
-        tiedIn = false;
+        tiedMidi = null;
         continue;
       }
+      const tiedIn = tiedMidi === note.midi;
       chord = activeChordInBar(bar, note.startBeat - barStart, chord);
       const written = note.midi + 12;
       const { step, alter, octave } = parseSpelledPitch(spellInChord(chord, scale, note.midi, fifths < 0), written);
@@ -866,8 +871,8 @@ function countAccidentalsInKey(bars: ReadingBar[], keySpec: string, fifths: numb
         const current = state.get(key) ?? sig[step] ?? "";
         if (acc !== current) count++;
       }
-      state.set(key, acc);
-      tiedIn = Boolean(note.tieToNext);
+      if (at > 0 || !tiedIn) state.set(key, acc);
+      tiedMidi = note.tieToNext ? note.midi : null;
     }
   }
   return count;
@@ -877,15 +882,16 @@ function respellBarsInKey(bars: ReadingBar[], keySpec: string, fifths: number): 
   const scale = scaleFromKeySignature(keySpec);
   const sig = signature(fifths);
   let chord: Chord | null = null;
+  let tiedMidi: number | null = null;
   for (const bar of bars) {
     const state = new Map<string, string>();
     const barStart = bar.notes[0]?.startBeat ?? 0;
-    let tiedIn = false;
-    for (const note of bar.notes) {
+    for (const [at, note] of bar.notes.entries()) {
       if (note.rest) {
-        tiedIn = false;
+        tiedMidi = null;
         continue;
       }
+      const tiedIn = tiedMidi === note.midi;
       chord = activeChordInBar(bar, note.startBeat - barStart, chord);
       const written = note.midi + 12;
       const { step, alter, octave } = parseSpelledPitch(spellInChord(chord, scale, note.midi, fifths < 0), written);
@@ -898,8 +904,8 @@ function respellBarsInKey(bars: ReadingBar[], keySpec: string, fifths: number): 
         const current = state.get(key) ?? sig[step] ?? "";
         note.accidental = acc !== current ? ((acc === "" ? "n" : acc) as ReadingNote["accidental"]) : null;
       }
-      state.set(key, acc);
-      tiedIn = Boolean(note.tieToNext);
+      if (at > 0 || !tiedIn) state.set(key, acc);
+      tiedMidi = note.tieToNext ? note.midi : null;
     }
   }
 }

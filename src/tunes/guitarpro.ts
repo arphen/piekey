@@ -760,10 +760,15 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
       const repeatEl = child(mb, "Repeat");
       const repStart = repeatEl?.getAttribute("start") === "true";
       const altEnd = clean(childText(mb, "AlternateEndings"));
-      if (repStart || altEnd) {
+      // Each bar of an ending names it: the bracket opens at the first and closes at the last
+      const endingOf = (bar: Element | undefined) => bar ? clean(childText(bar, "AlternateEndings")) : "";
+      const closes = (bar: Element | undefined) => bar !== undefined && child(bar, "Repeat")?.getAttribute("end") === "true";
+      const altStarts = Boolean(altEnd) && (endingOf(masterBars[mi - 1]) !== altEnd || closes(masterBars[mi - 1]));
+      const altStops = Boolean(altEnd) && (endingOf(masterBars[mi + 1]) !== altEnd || closes(mb));
+      if (repStart || altStarts) {
         out.push('<barline location="left">');
         if (repStart) out.push('<repeat direction="forward"/>');
-        if (altEnd) {
+        if (altStarts) {
           const nums = altEnd.split(/\s+/).join(",");
           out.push(`<ending number="${esc(nums)}" type="start">${esc(nums)}.</ending>`);
         }
@@ -919,10 +924,10 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
       // Right barline: backward repeat / volta stop
       const repEnd = repeatEl?.getAttribute("end") === "true";
       const repCount = Number(repeatEl?.getAttribute("count") ?? "2") || 2;
-      if (repEnd || altEnd) {
+      if (repEnd || altStops) {
         out.push('<barline location="right">');
         if (repEnd) out.push(`<repeat direction="backward" times="${repCount}"/>`);
-        if (altEnd) {
+        if (altStops) {
           const nums = altEnd.split(/\s+/).join(",");
           out.push(`<ending number="${esc(nums)}" type="stop"/>`);
         }

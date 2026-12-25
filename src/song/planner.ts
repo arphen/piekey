@@ -667,7 +667,7 @@ export function planCurriculum(deck: Deck, store: Store, day: string, opts: Curr
 
   // 3. every selected song: the lead first, then the others as the deck has them
   const songs: string[] = [];
-  for (const c of deck.cards) if (c.family === "melody" && !skip?.has(c.tuneId) && !songs.includes(c.tuneId)) songs.push(c.tuneId);
+  for (const c of deck.cards) if (isSong(c) && !skip?.has(c.tuneId) && !songs.includes(c.tuneId)) songs.push(c.tuneId);
   songs.sort((a, b) => Number(b === opts.tuneId) - Number(a === opts.tuneId));
   const history = chronologicalAttempts(store.history ?? []);
   const ready = (id: string, seen = new Set<string>()): string | undefined => {
@@ -681,7 +681,7 @@ export function planCurriculum(deck: Deck, store: Store, day: string, opts: Curr
     // what is left of the song's share once last session's leftovers are in
     const room = quota - (owedBy.get(tune) ?? 0);
     if (room <= 0) return out;
-    const melody = deck.cards.filter((c) => c.family === "melody" && c.tuneId === tune && !c.once && !excluded(c.id));
+    const melody = deck.cards.filter((c) => isSong(c) && c.tuneId === tune && !c.once && !excluded(c.id));
     const goal = opts.goal?.tuneId === tune ? opts.goal : null;
     if (goal) {
       const demonstrated = new Set(goalProgress(goal, store).taskIds);

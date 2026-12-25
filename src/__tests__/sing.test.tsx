@@ -361,7 +361,7 @@ describe("Sing mode — GP vocal lyrics, phrases, pitch tracking & SingStar scor
   });
 
   it("knows how old a pitch reading is, where a recording sits, and that an old saved octave setting was no choice", () => {
-    expect(pitchAgeMs({ buf: new Float32Array(4096), sampleRate: 48000 }, 30)).toBeCloseTo(30 + 42.7 + 25, 0);
+    expect(pitchAgeMs(220, 30)).toBeCloseTo(30 + 29.1 + 25, 0);
     expect(trackPosition(8, 96, 100)).toBeCloseTo(5.1, 5);
     memStorage.set(SING_PREFS_KEY, JSON.stringify({ octaveFree: false, tolerance: "strict" }));
     expect(loadSingPrefs()).toMatchObject({ octaveFree: true, tolerance: "strict", songs: {} });
