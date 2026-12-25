@@ -23,8 +23,7 @@ export async function decodeBackingAudioFile(file: File): Promise<LoadedBackingA
   ensureAudio();
   const ctx = audioContext();
   if (!ctx) throw new Error("Audio engine is unavailable in this browser.");
-  const arrayBuf = await file.arrayBuffer();
-  const buffer = await ctx.decodeAudioData(arrayBuf.slice(0));
+  const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
   return { name: file.name, durationS: buffer.duration, buffer };
 }
 
@@ -140,7 +139,13 @@ export class BackingAudioPlayer {
 
   stop(): void {
     // Also one that was let go of but plays on until the next pass
-    for (const source of this.sounding.keys()) source.stop();
+    for (const source of this.sounding.keys()) {
+      try {
+        source.stop();
+      } catch {
+        // over already; its `ended` is on the way
+      }
+    }
     this.sounding.clear();
     this.source = null;
     this.gain = null;

@@ -12,6 +12,7 @@ import {
   sameTuneContent,
   saveLibrary,
   type TuneEntry,
+  withLibraryOperation,
 } from "../tunes/library";
 import { loadTuneFile, parseMusicXml, type LeadSheet, type MusicXmlPart } from "../tunes/musicxml";
 import { buildTimeline, type Timeline } from "../tunes/order";
@@ -278,7 +279,7 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
   const octave = useMemo(() => vocalOctaveShift(activeEntry.xml, partId, parts), [activeEntry.xml, partId, parts]);
   const timeline = useMemo(() => buildSingTimeline(sheet, rawTimeline, transpose, octave), [sheet, rawTimeline, transpose, octave]);
   const phrases = useMemo(() => buildVocalPhrases(sheet, timeline), [sheet, timeline]);
-  const chords = useMemo(() => buildChordMarks(sheet, timeline), [sheet, timeline]);
+  const chords = useMemo(() => buildChordMarks(sheet, timeline, transpose), [sheet, timeline, transpose]);
   const sections = useMemo(() => buildSectionMarks(sheet, timeline), [sheet, timeline]);
 
   const baseBpm = sheet.tempo ?? 96;
@@ -296,6 +297,8 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
   const liveCentsErrRef = useRef<number | null>(null);
   const verdictRef = useRef<VerdictBanner | null>(null);
   const lastSungBeatRef = useRef<number | null>(null); // null: this pass has not begun to be judged
+  const lastHeardBeatRef = useRef<number | null>(null); // the same without the lag of being heard
+  const startedAtRef = useRef(0);
   const runningRef = useRef(false); // a run that has not been stopped by hand or judged yet
   const runRangeRef = useRef<{ from: number; to: number; loop: boolean }>({ from: 0, to: timeline.total, loop: false });
 
@@ -412,14 +415,21 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
 
   /** Whether the last line has been sung: an outro need not be sat through. */
   const allSung = useCallback(() => {
-    const { phrases: lines, timeline: tl } = live.current;
-    const end = Math.min(runRangeRef.current.to, lines.length ? lines[lines.length - 1].endBeat : tl.total);
-    return !runRangeRef.current.loop && lastSungBeatRef.current !== null && lastSungBeatRef.current >= end - 0.5;
+    const { phrases: lines, timeline: tl, bpm: tempo } = live.current;
+    const range = runRangeRef.current;
+    if (range.loop) return false;
+    const end = Math.min(range.to, lines.length ? lines[lines.length - 1].endBeat : tl.total);
+    // What is judged trails what sounds by a beat or more at a fast tempo: the end counts from what sounded
+    const heard = lastHeardBeatRef.current ?? lastSungBeatRef.current;
+    if (heard !== null) return heard >= end - 0.5;
+    // Nothing at all came in from the microphone: over if it has played for as long as it lasts
+    return performance.now() - startedAtRef.current >= ((end - range.from) * 60_000) / tempo - 250;
   }, []);
 
   useEffect(() => {
     if (playing) {
       runningRef.current = true;
+      startedAtRef.current = performance.now();
     } else if (runningRef.current) {
       runningRef.current = false;
       if (allSung()) endRun();
@@ -445,7 +455,7 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
         liveCentsErrRef.current = null;
       } else {
         // What the frame holds was sung a moment ago: judge it, and draw it, where the music was then.
-        const sung = heard - ((pitchAgeMs(frame, inputLag()) / 1000 + PAINT_LEAD_S) * l.bpm) / 60;
+        const sung = heard - ((pitchAgeMs(tracked.frequency, inputLag()) / 1000 + PAINT_LEAD_S) * l.bpm) / 60;
         const last = lastSungBeatRef.current;
         if (range.loop && last !== null && sung < last - 1.5) endPass();
         if (sung >= range.from) {
@@ -467,6 +477,7 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
         }
       }
 
+      if (heard !== null) lastHeardBeatRef.current = heard;
       if (l.playing && heard !== null && frame.now - lastHudPush >= HUD_MS) {
         lastHudPush = frame.now;
         pushHud(sc, heard);
@@ -475,7 +486,7 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
   }, [input, endPass, pushHud]);
 
   const startPlayback = useCallback(
-    (fromBeat?: number, overrideLoop?: SingLoop | null) => {
+    (fromBeat?: number, overrideLoop?: SingLoop | null, enterAt?: number) => {
       ensureAudio();
       if (input.status === "idle" || input.status === "error") void input.start();
       const activeLoop = overrideLoop !== undefined ? overrideLoop : loopRange;
@@ -492,13 +503,14 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
       traceRef.current = [];
       verdictRef.current = null;
       lastSungBeatRef.current = null;
+      lastHeardBeatRef.current = null;
       setSummary(null);
       setError(null);
       setPasses([]);
       setIdleBeat(from);
       setHud({ ...EMPTY_HUD, currentPhraseIndex: phraseIndexAt(phrases, from), beforeVocals: from < firstVocalBeat });
       backingPlayer.stop();
-      void playback.play(fromSlot, toSlot, Boolean(activeLoop));
+      void playback.play(fromSlot, toSlot, Boolean(activeLoop), enterAt === undefined ? 0 : enterAt - from);
     },
     [input, loopRange, idleBeat, timeline, phrases, firstVocalBeat, playback, backingPlayer],
   );
@@ -547,7 +559,7 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
       const clamped = Math.max(0, Math.min(timeline.total, beatPos));
       const outside = loopRange !== null && (clamped < loopRange.from || clamped >= loopRange.to);
       if (outside) setLoopRange(null);
-      if (playing) startPlayback(clamped, outside ? null : undefined);
+      if (playing) startPlayback(clamped, outside ? null : undefined, clamped); // inside a loop: from there on, then round
       else {
         setIdleBeat(clamped);
         setHud((prev) => ({ ...prev, currentPhraseIndex: phraseIndexAt(phrases, clamped) }));
@@ -615,18 +627,20 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
         const { xml, name } = await loadTuneFile(file);
         // Validate by parsing
         const parsed = parseMusicXml(xml, name);
-        const existing = await loadLibraryAsync();
-        const dup = existing.find((e) => sameTuneContent(e, { xml }));
-        if (dup) {
-          setTunes(existing);
-          selectTune(dup.id);
-          return;
-        }
-        const entry: TuneEntry = { id: newTuneId(), name: parsed.title || name, xml };
-        const nextList = [entry, ...existing];
-        await saveLibrary(nextList);
-        setTunes(nextList);
-        selectTune(entry.id);
+        const id = await withLibraryOperation(async () => {
+          const existing = await loadLibraryAsync();
+          const dup = existing.find((e) => sameTuneContent(e, { xml }));
+          if (dup) {
+            setTunes(existing);
+            return dup.id;
+          }
+          const entry: TuneEntry = { id: newTuneId(), name: parsed.title || name, xml };
+          const nextList = [entry, ...existing];
+          if (!await saveLibrary(nextList)) throw new Error("The song could not be saved: this browser's storage is full. Make room and try again.");
+          setTunes(nextList);
+          return entry.id;
+        });
+        selectTune(id);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Could not import that score file.");
       }

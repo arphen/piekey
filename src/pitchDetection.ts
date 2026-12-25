@@ -72,6 +72,11 @@ export function rootMeanSquare(buffer: Float32Array<ArrayBufferLike>): number {
 }
 
 /** The costly half: periodicity (NSDF) of the newest samples. Independent of the tuning. */
+const WINDOW_S = 0.032;
+
+/** How long before the end of a buffer the middle of what `analysePitch` compares lies, in seconds, for a pitch of `hz`. */
+export const pitchAgeS = (hz: number) => WINDOW_S / 2 + 1 / MIN_FREQUENCY - 1 / (2 * hz);
+
 export function analysePitch(buffer: Float32Array<ArrayBufferLike>, sampleRate: number): PitchAnalysis {
   const rms = rootMeanSquare(buffer);
   const none: PitchAnalysis = { rms, sampleRate, peaks: [], best: 0 };
@@ -88,7 +93,7 @@ export function analysePitch(buffer: Float32Array<ArrayBufferLike>, sampleRate: 
   const maxLag = Math.floor(sampleRate / MIN_FREQUENCY);
   // The newest samples only, and no more of them than the lowest string needs (about two and a
   // half periods): a new note is heard as soon as it fills this window, not the whole buffer.
-  const windowSize = Math.min(buffer.length - maxLag - 1, Math.round(sampleRate * 0.032));
+  const windowSize = Math.min(buffer.length - maxLag - 1, Math.round(sampleRate * WINDOW_S));
   const from = buffer.length - windowSize - maxLag - 1;
   if (windowSize < 256 || maxLag <= minLag) return none;
 

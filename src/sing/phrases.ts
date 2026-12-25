@@ -4,6 +4,7 @@ import { parseChord } from "../song/harmony";
 import { voiceChords } from "../song/voicings";
 import type { LeadSheet, MusicXmlPart } from "../tunes/musicxml";
 import type { Timeline, Voice } from "../tunes/order";
+import { transposeKey, transposeChord } from "../tunes/campfire";
 
 export interface VocalPhrase {
   index: number;
@@ -222,13 +223,15 @@ export function buildVocalPhrases(sheet: LeadSheet, tl: Timeline): VocalPhrase[]
 }
 
 /** Extract timeline-aligned chord symbols for the highway ruler. */
-export function buildChordMarks(sheet: LeadSheet, tl: Timeline): VocalChordMark[] {
+export function buildChordMarks(sheet: LeadSheet, tl: Timeline, transpose = 0): VocalChordMark[] {
+  const flats = /b|^(F|Dm|Gm|Cm)$/.test(transposeKey(sheet.keySignature, transpose));
   const marks: VocalChordMark[] = [];
   for (const slot of tl.slots) {
     const bar = sheet.bars[slot.bar];
     if (!bar?.chordSymbols.length) continue;
-    bar.chordSymbols.forEach((sym, i) => {
-      if (!sym || sym === "N.C.") return;
+    bar.chordSymbols.forEach((written, i) => {
+      if (!written || written === "N.C.") return;
+      const sym = transposeChord(written, transpose, flats);
       const offset =
         bar.chordBeats?.[i] ?? (bar.chordSymbols.length > 1 ? (i * slot.beats) / bar.chordSymbols.length : 0);
       const beat = slot.start + offset;

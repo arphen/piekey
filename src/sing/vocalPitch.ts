@@ -1,6 +1,6 @@
 import type { InputFrame } from "../listen/useInput";
 import { pitchClassToName } from "../musicTheory";
-import { analysePitch, choosePitch, type DetectorTuning } from "../pitchDetection";
+import { analysePitch, choosePitch, type DetectorTuning, pitchAgeS } from "../pitchDetection";
 
 /**
  * Vocal-tuned pitch detection & contour smoothing on top of Piekey's shared NSDF analyzer.
@@ -62,12 +62,12 @@ export function selectChannelBuffer(
 }
 
 /**
- * How long ago the pitch in a frame was sung, in ms: the input's lag, half the analysis window (its
- * reading is of the middle of it) and the tracker's smoothing. A tenth of a second is a whole
+ * How long ago the pitch in a frame was sung, in ms: the input's lag, the middle of what the pitch is read from
+ * (the last stretch of the buffer, not all of it) and the tracker's smoothing. A tenth of a second is a whole
  * short note at speed, so a voice is judged against where the music was then, not where it is now.
  */
-export function pitchAgeMs(frame: Pick<InputFrame, "buf" | "sampleRate">, inputLagMs: number): number {
-  return inputLagMs + (frame.buf.length / 2 / frame.sampleRate) * 1000 + TRACKER_LAG_MS;
+export function pitchAgeMs(hz: number | null, inputLagMs: number): number {
+  return inputLagMs + pitchAgeS(hz ?? 220) * 1000 + TRACKER_LAG_MS;
 }
 const TRACKER_LAG_MS = 25; // the median and the glide hold the contour back about a frame
 

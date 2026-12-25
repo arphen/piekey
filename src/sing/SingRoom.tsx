@@ -61,7 +61,7 @@ export function SingRoom({ input, onClose, initialTuneId }: SingRoomProps) {
   // Space plays and stops; R restarts; Esc closes what is on top
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keys.current = (e) => {
-    if (isTextEntryTarget(e.target)) return;
+    if (isTextEntryTarget(e.target) || document.querySelector('dialog[open], [aria-modal="true"]:not(.sing-results-veil)')) return;
     if (isSpaceKey(e)) {
       if (!claimSpace(e)) return;
       if (sing.playing) sing.stop();
@@ -93,10 +93,14 @@ export function SingRoom({ input, onClose, initialTuneId }: SingRoomProps) {
   const { importScoreFile, loadBackingAudio } = sing;
   const takeFiles = useCallback(
     (files: FileList | null) => {
-      for (const file of [...(files ?? [])]) {
-        if (SCORE_FILE.test(file.name)) void importScoreFile(file);
-        else if (AUDIO_FILE.test(file.name) || file.type.startsWith("audio/")) void loadBackingAudio(file);
-      }
+      const all = [...(files ?? [])];
+      const scores = all.filter((file) => SCORE_FILE.test(file.name));
+      const audio = all.filter((file) => !scores.includes(file) && (AUDIO_FILE.test(file.name) || file.type.startsWith("audio/")));
+      // The score first: choosing a song lets go of the recording of the one before
+      void (async () => {
+        for (const file of scores) await importScoreFile(file);
+        for (const file of audio) await loadBackingAudio(file);
+      })();
     },
     [importScoreFile, loadBackingAudio],
   );

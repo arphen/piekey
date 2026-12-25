@@ -276,7 +276,7 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
   }, [tl, stop]);
 
   const play = useCallback(
-    async (fromSlot: number, toSlot?: number, loop = false) => {
+    async (fromSlot: number, toSlot?: number, loop = false, enterBeats = 0) => {
       stop();
       const token = generation.current;
       ensureAudio();
@@ -289,6 +289,7 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
       const b = Math.max(a, Math.min(toSlot ?? t.slots.length - 1, t.slots.length - 1));
       const from = t.slots[a].start;
       const length = t.slots[b].start + t.slots[b].beats - from;
+      const enter = loop ? Math.max(0, Math.min(length - 0.25, enterBeats)) : 0; // come in this far into the first pass
       const spb0 = 60 / mixRef.current.bpm;
       const barBeats = Math.max(2, Math.round(t.slots[a].beats));
       const breathBeats = (b: PlaybackMix["breath"]) => (!loop || !b ? 0 : typeof b === "number" ? Math.max(0, Math.round(b)) : barBeats);
@@ -386,8 +387,8 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
         loop,
         first: ranged[0] ?? -1,
         last: ranged[ranged.length - 1] ?? -1,
-        segs: [{ r: 0, time: t0, spb: spb0 }],
-        nextR: 0,
+        segs: [{ r: enter, time: t0, spb: spb0 }],
+        nextR: enter,
         timer: 0,
         pending: [],
         pass: { iter: 0, results: blank(), wrong: [], offsets: [], at: t.targets.map(() => null), start: startPerf },
@@ -771,7 +772,8 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
 
         // what is being heard right now (from the device's own clock), a paint ahead so it shows as it sounds
         const heard = heardTime(ctx) + PAINT_LEAD_S;
-        const r = rOf(heard);
+        const at = rOf(heard);
+        const r = at < enter ? -1 : at;
         // Count-in buffers were scheduled at the opening tempo, even if the player changes it.
         const countPosition = (heard - s.t0) / spb0;
         const curSpan = r < 0 ? s.iters[0] : iterAt(r);
@@ -795,7 +797,7 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
             ? Math.max(1, Math.min(curSpan.breath + s.barBeats, Math.ceil(beatsLeftInPass - 1e-9)))
             : 0;
         if (nextReentry !== reentryRef.current) setReentry((reentryRef.current = nextReentry));
-        const beat = s.from + (r < 0 ? 0 : s.loop ? Math.min(pos, curSpan.len - 1e-6) : Math.min(r, s.length - 1e-6));
+        const beat = s.from + (r < 0 ? enter : s.loop ? Math.min(pos, curSpan.len - 1e-6) : Math.min(r, s.length - 1e-6));
         // Read the same output clock as the notation cursor; never pulse on lookahead scheduling.
         const gap = mixRef.current.gap;
         const gapCycle = gap ? gap.on + gap.off : 0;
@@ -874,7 +876,7 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
       position.current = (throughGaps = false) => {
         if (session.current !== s || ctx.state !== "running") return null;
         const r = rOf(heardTime(ctx) + PAINT_LEAD_S);
-        if (r < 0 || (!s.loop && r >= s.length)) return null;
+        if (r < enter || (!s.loop && r >= s.length)) return null;
         const curSpan = iterAt(r);
         const pos = r - curSpan.r0;
         if (pos >= curSpan.len) return null;
