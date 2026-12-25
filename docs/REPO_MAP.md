@@ -371,7 +371,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/actions/autosave.ts` — `persistActiveSession:8`, `scheduleAutoSave:103`
 - `src/looper/actions/core.ts` — `Setter:21`, `LooperSettings:24`, `LooperCore:49`, `LooperNow:94`, `LooperSetters:116`, `createLooperCore:165`
 - `src/looper/actions/exporting.ts` — `renderWav:9`, `exportWav:61`
-- `src/looper/actions/index.ts` — `bindLooperActions:88`
+- `src/looper/actions/index.ts` — `ACTIONS:13`
 - `src/looper/actions/readouts.ts` — `getPhase:7`, `getTakeProgress:10`
 - `src/looper/actions/recording.ts` — `prepareForRecording:15`, `startRecordingPoll:43`, `beginFirstLayer:84`, `endTakeAtBar:223`, `armOverdub:316`, `cancelPendingRecord:359`, `pedalPress:389`, `togglePlayStop:471`, `listenForStrum:505`, `listenForSwitch:528`
 - `src/looper/actions/rig.ts` — `updateMonitor:9`, `setMonitorMode:27`, `wakeMonitor:31`, `toggleMonitor:41`, `setMonitorOutputId:46`, `updatePedalboard:51`, `applyPedalPreset:60`, `resetPedalboard:69`, `updateVocalboard:76`, `applyVocalPreset:85`, `resetVocalboard:94`, `togglePrintPedals:101`, `toggleSwitchTrigger:110`, `setSwitchSensitivity:126`, `setInputChannel:132`, `getInputLevel:138` (+2 more)
@@ -406,7 +406,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/trackRack.ts` — `LayerPlaybackConfig:13`, `TrackStrip:23`, `fxLeadSamples:61`, `RackOutput:66`, `TrackRack:68`
 - `src/looper/tuneWorker.ts` — `TuneRequest:5`
 - `src/looper/tuner.ts` — `Tuner:14`
-- `src/looper/useLooper.ts` — `useLooper:45`
+- `src/looper/useLooper.ts` — `useLooper:46`
 - `src/looper/useLooperKeys.ts` — `useLooperKeys:10`
 - `src/looper/useLooperReadouts.ts` — `RING_R:6`, `RING_C:7`, `useLooperReadouts:9`
 - `src/looper/vocalboard.ts` — `VocalDelayDivision:28`, `VOCAL_DELAY_DIVISIONS:30`, `vocalDelaySeconds:37`, `VocalBoardState:42`, `VocalBoardPatch:54`, `VocalBoardPreset:66`, `VOCAL_MODULE_DESCRIPTIONS:75`, `defaultVocalBoardState:84`, `VOCAL_BOARD_PRESETS:98`, `countActiveVocalModules:190`, `hasVocalProcessing:203`, `mergeVocalBoardPatch:215`, `loadVocalBoardState:274`, `saveVocalBoardState:286`, `vocalTopologyKey:295`, `BuiltVocalGraph:307` (+8 more)
@@ -434,6 +434,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/pitchDetection.ts` — `DetectedPitch:3`, `DetectionResult:13`, `DetectorTuning:25`, `DEFAULT_TUNING:31`, `setDetectorTuning:34`, `setTuningOffset:41`, `midiOfFrequency:46`, `PitchAnalysis:51`, `rootMeanSquare:66`, `pitchAgeS:78`, `analysePitch:80`, `choosePitch:128`, `detectPitchFromBuffer:139`, `frequencyToDetectedPitch:143`
 - `src/platform/PlatformStatus.tsx` — `PlatformStatus:6`
 - `src/platform/PracticeWindowBoundary.tsx` — `PracticeWindowBoundary:8`
+- `src/platform/bind.ts` — `bindTo:6`
 - `src/platform/download.ts` — `downloadBlob:5`
 - `src/platform/idb.ts` — `openDatabase:5`, `ensureStore:29`, `read:33`, `commit:41`, `createQueue:53`, `Pcm:63`, `createPcmCache:69`, `PCM16_BYTES:107`, `float32ToInt16:110`, `int16ToFloat32:119`
 - `src/platform/platform.css`
@@ -522,6 +523,20 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/scaleShapes.ts` — `ShapeLetter:15`, `OwnShape:18`, `ShapeBook:25`, `ShapeOption:31`, `SHAPES_KEY:38`, `MAX_OWN:39`, `EMPTY_SHAPES:42`, `cagedShapes:53`, `shapeOptions:61`, `findShape:66`, `baseOf:72`, `shapeOf:76`, `variantId:80`, `shapeBounds:92`, `ownBounds:104`, `shapeWindow:109` (+6 more)
 - `src/song/score-flow.css`
 - `src/song/scoreZoom.ts` — `LOOKAHEAD:11`, `SCALE:13`, `ZOOM_NAMES:14`, `autoZoom:18`, `zoomLevel:19`, `useScoreZoom:60`
+- `src/song/session/attention.ts` — `everySecond:12`, `waitForNote:58`, `hearPlaying:77`, `countTime:86`, `wakeFromRest:107`, `watchInput:127`
+- `src/song/session/core.ts` — `Setter:25`, `SessionCore:27`, `SessionNow:79`, `SessionSetters:155`, `createSessionCore:205`
+- `src/song/session/course.ts` — `begin:23`, `start:45`, `finish:50`, `snapshot:88`, `resumeFrom:129`, `resume:159`, `keepGoing:179`, `exit:222`, `skip:234`, `prev:262`, `next:278`, `finishAfterPass:310`, `continueWithoutScoring:317`, `swap:338`, `advance:352`
+- `src/song/session/inTime.ts` — `recordRun:7`, `feelNotes:20`
+- `src/song/session/index.ts` — `ACTIONS:9`
+- `src/song/session/judgePass.ts` — `judgePass:36`
+- `src/song/session/opening.ts` — `openCard:17`, `introTimer:150`, `wakeByNote:161`, `afterListening:187`, `startLoop:199`
+- `src/song/session/ownPace.ts` — `countTake:21`, `chordsDone:81`, `searchDone:95`, `soundMissedNote:126`, `padUnderPace:148`, `followPulse:178`
+- `src/song/session/phases.ts` — `changeMemoryStage:13`, `enterTime:35`, `nextPhase:50`, `hear:74`, `togglePause:90`, `go:111`, `again:136`, `tempo:189`, `stayOn:202`, `act:211`, `askHear:217`
+- `src/song/session/progress.ts` — `keepStore:8`, `updateSettings:15`, `setMeta:21`, `setLoopMode:28`, `persistBars:33`, `checkpointCleanBpm:45`, `restoreExcluded:68`
+- `src/song/session/results.ts` — `conditionsFor:13`, `commitBanked:31`, `feel:104`, `conclude:111`, `concludePlayed:226`, `accept:240`
+- `src/song/session/rules.ts` — `INTRO_NEW_MS:32`, `INTRO_MS:33`, `NEXT_TAKE_MS:34`, `START_TIME_MS:35`, `RESULT_MS:36`, `SKIPPED_MS:37`, `WAKE_GUARD_MS:38`, `MAX_UNCLEAN:39`, `PULSE_NOTES:40`, `PULSE_SPREAD:41`, `UNDER:42`, `WARM_IN:43`, `WARM_STEP:44`, `MIN_BPM:45`, `MAX_BPM:46`, `OPEN_TOP:47` (+29 more)
+- `src/song/session/spots.ts` — `bandSpotConfig:9`, `startSpot:17`, `startBandSpot:40`, `restoreUnit:67`, `endSpot:79`, `spotAt:108`, `acceptSpot:115`, `dismissSpot:122`
+- `src/song/session/types.ts` — `Phase:5`, `MemoryStage:7`, `PassEntry:9`, `ActKind:19`, `Outcome:21`, `SessionOptions:43`
 - `src/song/sessionSet.ts` — `SESSION_SET_KEY:10`, `loadSessionSet:30`, `subscribeSessionSet:34`, `resolveSessionSet:40`, `saveSessionSet:46`, `toggleSessionTune:53`, `addSessionTune:61`, `SessionSetApi:68`, `useSessionSet:78`
 - `src/song/shapeBook.ts` — `loadShapeBook:25`, `subscribeShapeBook:32`, `useShapeBook:37`, `chooseShape:42`, `keepOwnShape:51`
 - `src/song/song.css`
@@ -540,7 +555,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/useGoals.ts` — `useGoals:4`
 - `src/song/useHeardPass.ts` — `useHeardPass:16`
 - `src/song/usePracticeHistory.ts` — `usePracticeHistory:11`
-- `src/song/useSession.ts` — `Phase:69`, `PassEntry:126`, `ActKind:136`, `Outcome:138`, `SessionOptions:173`, `useSession:184`, `SessionApi:2450`
+- `src/song/useSession.ts` — `ActKind:37`, `Outcome:37`, `PassEntry:37`, `Phase:37`, `SessionOptions:37`, `useSession:40`, `SessionApi:523`
 - `src/song/useThemePicker.ts` — `useThemePicker:14`
 - `src/song/visit.ts` — `PassQuality:17`, `DEFAULT_TARGET_ACCURACY:19`, `MIN_TARGET_ACCURACY:20`, `MAX_TARGET_ACCURACY:21`, `GAP_CLEAN:23`, `GAP_MINOR:24`, `ABOVE_STEP:25`, `MAX_STEP:26`, `MAX_STEP_SHARE:27`, `CONFIRM_CLEANS:28`, `MANUAL_HOLD_CLEANS:29`, `DOWN_SHARE:30`, `ORIENTATION:31`, `AFTER_PAUSE:32`, `BURST_SHARE:33`, `BURST_MAX_STEP:34` (+24 more)
 - `src/song/voicings.ts` — `VoicingNote:10`, `Voicing:17`, `voiceChords:75`

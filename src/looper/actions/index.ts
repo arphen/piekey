@@ -1,4 +1,4 @@
-// The looper's buttons: the functions of this folder that the room calls, tied to its core.
+// The looper's buttons: the functions of this folder that the room calls.
 import * as arranging from "./arranging";
 import * as exporting from "./exporting";
 import * as readouts from "./readouts";
@@ -9,9 +9,8 @@ import * as songParts from "./songParts";
 import * as syncCheck from "./syncCheck";
 import * as tempo from "./tempo";
 import * as tracks from "./tracks";
-import type { LooperCore } from "./core";
 
-const ACTIONS = {
+export const ACTIONS = {
   setArrangementMode: arranging.setArrangementMode,
   autoBuildArrangement: arranging.autoBuildArrangement,
   addBlock: arranging.addBlock,
@@ -81,10 +80,3 @@ const ACTIONS = {
   toggleSolo: tracks.toggleSolo,
   removeLayer: tracks.removeLayer,
 };
-
-type Bound<T> = { [K in keyof T]: T[K] extends (core: LooperCore, ...args: infer A) => infer R ? (...args: A) => R : never };
-
-/** The same functions for as long as the room is open. */
-export function bindLooperActions(core: LooperCore): Bound<typeof ACTIONS> {
-  return Object.fromEntries(Object.entries(ACTIONS).map(([name, action]) => [name, (...args: unknown[]) => (action as (...all: unknown[]) => unknown)(core, ...args)])) as Bound<typeof ACTIONS>;
-}

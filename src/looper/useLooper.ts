@@ -32,7 +32,8 @@ import { classifyInputForSwitch, type SwitchSensitivity } from "./switchDetector
 import { type LooperApi, type LooperPhase, type PendingCutState, type LooperLayer, type CalibrationStatus, type SessionSaveState } from "./looperApi";
 import { type InputApi } from "../listen/useInput";
 import { createLooperCore } from "./actions/core";
-import { bindLooperActions } from "./actions/index";
+import { ACTIONS } from "./actions/index";
+import { bindTo } from "../platform/bind";
 import { type LoopSessionSummary, loadLoopLibraryIndex } from "./library";
 import { persistActiveSession } from "./actions/autosave";
 import { resumeLastSession } from "./actions/sessions";
@@ -44,7 +45,7 @@ import { followPartChange } from "./actions/songParts";
 /** The looper room's state and buttons. What the buttons do is in `actions/`; here is what is shown, and what keeps the engine in step with it. */
 export function useLooper(input: InputApi, initialBpm = 92, active = true): LooperApi {
   const [core] = useState(createLooperCore);
-  const [actions] = useState(() => bindLooperActions(core));
+  const [actions] = useState(() => bindTo(core, ACTIONS));
 
   const [phase, setPhase] = useState<LooperPhase>("empty");
   const [bpm, setBpmState] = useState(() => clampToolBpm(initialBpm));
