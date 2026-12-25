@@ -7,14 +7,15 @@ import { ProgressView } from "../components/ProgressView";
 
 const sound = vi.hoisted(() => ({
   start: vi.fn<() => Promise<void>>(async () => undefined),
-  source: { disconnect: vi.fn() },
+  source: { connect: vi.fn(), disconnect: vi.fn() },
   createSource: vi.fn(),
+  gain: { gain: { value: 1 }, disconnect: vi.fn() },
   connect: vi.fn(),
   destination: {},
 }));
 vi.mock("tone", () => ({
   start: sound.start,
-  getContext: () => ({ rawContext: { createMediaElementSource: sound.createSource } }),
+  getContext: () => ({ rawContext: { createMediaElementSource: sound.createSource, createGain: () => sound.gain } }),
   getDestination: () => sound.destination,
   connect: sound.connect,
 }));
@@ -97,7 +98,9 @@ it("plays and compares through one shared output with reachable pause, restart a
   await mount();
   await press("Play reference recording");
   expect(media).toHaveLength(1);
-  expect(sound.connect).toHaveBeenCalledWith(sound.source, sound.destination);
+  expect(sound.source.connect).toHaveBeenCalledWith(sound.gain);
+  expect(sound.connect).toHaveBeenCalledWith(sound.gain, sound.destination);
+  expect(sound.gain.gain.value).toBeCloseTo(0.501, 3); // a finished recording does without the make-up gain
   const audio = media[0];
   await act(async () => { audio.currentTime = 24; audio.dispatchEvent(new Event("timeupdate")); });
   await press("Pause reference recording");
@@ -142,6 +145,8 @@ it("stops on comparison changes, ignores a stale start, and releases media and B
   expect(revoked).toHaveBeenCalledWith("blob:take-2");
   play.mockRejectedValueOnce(new Error("blocked"));
   await press("Play reference recording");
+  // the pause this failure causes is reported afterwards and must not hide it
+  await act(async () => { audio.dispatchEvent(new Event("timeupdate")); audio.dispatchEvent(new Event("pause")); });
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("Audio could not start");
   await act(async () => root!.unmount());
   root = undefined;

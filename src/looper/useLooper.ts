@@ -98,6 +98,7 @@ import {
   hasVocalProcessing,
   loadVocalBoardState,
   mergeVocalBoardPatch,
+  printedVocalFx,
   renderVocalBoardOffline,
   saveVocalBoardState,
   VOCAL_BOARD_PRESETS,
@@ -1345,7 +1346,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     // The tone strip stays transparent ("clean") on a printed guitar, so the track sounds as it did in the headphones.
     const tone: LayerTone = isVoice ? "voice" : baked ? "clean" : mix.tone;
     const fx: LayerFx = isVoice
-      ? defaultLayerFx(baked ? "clean" : "voice")
+      ? baked
+        ? printedVocalFx(snap.vocalboard, snap.monitorSettings.fxMix / 100)
+        : defaultLayerFx("voice")
       : baked
         ? printedTrackFx(snap.pedalboard, snap.monitorSettings.fxMix / 100)
         : { ...mix.fx };
@@ -1672,7 +1675,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         name: isVoiceCapture ? "Voice" : mix.name,
         tone,
         fx: isVoiceCapture
-          ? (willPrintVocal ? defaultLayerFx("clean") : defaultLayerFx("voice"))
+          ? (willPrintVocal ? printedVocalFx(snap.vocalboard, snap.monitorSettings.fxMix / 100) : defaultLayerFx("voice"))
           : willPrintGuitar
             ? printedTrackFx(snap.pedalboard, snap.monitorSettings.fxMix / 100)
             : { ...mix.fx },

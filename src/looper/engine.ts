@@ -3,10 +3,19 @@ import { ensureAudio } from "../audio/context";
 import { inputLag, nativeContext, heardTime } from "../audio/latency";
 import { clickBuffer, OneShots } from "../audio/samples";
 import { playDrum } from "../audio/voices";
-import { categoryRoomScale, createBus, type ManagedBus } from "../audio/volume";
+import {
+  categoryRoomScale,
+  createBus,
+  MAKEUP_TRIM,
+  masterGainDb,
+  readAudioVolume,
+  subscribeAudioVolume,
+  type ManagedBus,
+} from "../audio/volume";
 import { resolveArrangementCycle, totalArrangementCycles, type ArrangementBlock } from "./arrangement";
 import { encodeWavStereo, normalizeStereoMix } from "./dsp";
 import type { ReverbType } from "./fxDsp";
+import { ampLatencySamples } from "./fxBlocks";
 import { buildLayerFx, buildReverbBus, layerFxKey, layerReverbSend, layerReverbType, type LayerFxGraph } from "./layerFx";
 import {
   defaultLayerFx,
@@ -288,6 +297,20 @@ const SWAP_FADE_S = 0.012;
 /** Changes to playing audio are booked this far ahead: the audio thread works in bursts of up to ~25 ms. */
 const SWAP_LEAD_S = 0.04;
 
+/**
+ * Direct monitoring skips the master chain, which would delay it by some 12 ms, so it follows the volume
+ * control here instead. Never above 1: nothing after it would stop it clipping.
+ */
+function monitorLevel(enabled: boolean): number {
+  const v = readAudioVolume();
+  return enabled ? Math.min(1, 0.8 * MAKEUP_TRIM * 10 ** (masterGainDb(v.master, v.muted) / 20)) : 0;
+}
+
+/** A driven track comes out of its effects this many samples late, so its audio has to go in that much early. */
+function fxLeadSamples(fx: LayerFx): number {
+  return fx.drive > 1 ? ampLatencySamples({ drive: { type: fx.driveType ?? "od", gain: fx.drive, tone: 55 }, cab: "direct" }) : 0;
+}
+
 type WorkletMessage =
   | { type: "chunk"; startFrame: number; data: Float32Array }
   | { type: "switch"; frame: number; hp15Db: number; ratio15To12: number; hp15ToRmsDb: number };
@@ -311,6 +334,7 @@ export class LooperAudioEngine {
   private captureSink: GainNode | null = null;
   private monitorGain: GainNode | null = null;
   private monitorEnabled = false;
+  private unfollowVolume: (() => void) | null = null;
 
   // Frame-indexed capture ring buffer.
   private chunks: CaptureChunk[] = [];
@@ -369,7 +393,8 @@ export class LooperAudioEngine {
     await Tone.start();
     const raw = Tone.getContext().rawContext as AudioContext;
     const native = nativeContext(raw);
-    if (raw.state === "suspended") await raw.resume();
+    // Not only "suspended": iOS leaves it "interrupted" after a call. While that lasts it refuses, no reason to give up
+    if (raw.state !== "running") await raw.resume().catch(() => undefined);
     this.rawCtx = raw;
     this.nativeCtx = native;
 
@@ -533,10 +558,11 @@ export class LooperAudioEngine {
 
     // Optional live direct monitoring (OFF by default to prevent speaker feedback).
     const mon = native.createGain();
-    mon.gain.value = this.monitorEnabled ? 0.8 : 0;
+    mon.gain.value = monitorLevel(this.monitorEnabled);
     src.connect(mon);
     mon.connect(native.destination);
     this.monitorGain = mon;
+    this.unfollowVolume = subscribeAudioVolume(() => this.applyMonitorLevel());
 
     let attachedWorklet = false;
     if (native.audioWorklet && typeof AudioWorkletNode !== "undefined") {
@@ -582,7 +608,6 @@ export class LooperAudioEngine {
       }
     }
     if (gen !== this.captureGen) return false; // also when the worklet failed to load after being replaced
-
     if (!attachedWorklet && typeof native.createScriptProcessor === "function") {
       this.fallbackSwitchDetector = createSwitchDetector(native.sampleRate, this.switchSensitivity);
       const proc = native.createScriptProcessor(2048, 2, 1);
@@ -625,6 +650,8 @@ export class LooperAudioEngine {
   detachInputStream(): void {
     this.captureGen++;
     this.attaching = null;
+    this.unfollowVolume?.();
+    this.unfollowVolume = null;
     if (this.captureWorklet) {
       this.captureWorklet.port.onmessage = null;
       this.captureWorklet.port.postMessage({ cmd: "close" }); // it would keep running unheard otherwise
@@ -647,8 +674,12 @@ export class LooperAudioEngine {
 
   setMonitor(enabled: boolean): void {
     this.monitorEnabled = enabled;
+    this.applyMonitorLevel();
+  }
+
+  private applyMonitorLevel(): void {
     if (this.monitorGain && this.nativeCtx) {
-      this.monitorGain.gain.setTargetAtTime(enabled ? 0.8 : 0, this.nativeCtx.currentTime, 0.015);
+      this.monitorGain.gain.setTargetAtTime(monitorLevel(this.monitorEnabled), this.nativeCtx.currentTime, 0.015);
     }
   }
 
@@ -1330,7 +1361,7 @@ export class LooperAudioEngine {
   queueTakeStart(config: LayerPlaybackConfig, startFrame: number): boolean {
     const raw = this.rawCtx;
     if (!raw || !this.transportPlaying || config.samples.length === 0 || this.layers.has(config.id)) return false;
-    const startS = startFrame / raw.sampleRate;
+    const startS = (startFrame - fxLeadSamples(config.fx ?? defaultLayerFx(config.tone))) / raw.sampleRate;
     if (startS < raw.currentTime + 0.012) return false;
     const ch = this.createLayerChannel(config);
     if (!ch) return false;
@@ -1375,10 +1406,13 @@ export class LooperAudioEngine {
     if (patch.pan !== undefined) ch.pan = patch.pan;
     if (patch.tone !== undefined) ch.tone = patch.tone;
     if (patch.muted !== undefined) ch.muted = patch.muted;
+    const lead = fxLeadSamples(ch.fx);
     if (patch.fx) ch.fx = { ...ch.fx, ...patch.fx };
     this.applyToneStrip(ch);
     this.applyLayerFx(ch);
     this.applyLayerGains();
+    // Drive went on or off while playing: back in step with the others
+    if (fxLeadSamples(ch.fx) !== lead && ch.source && !ch.opening) this.playLayerSource(ch);
   }
 
   setSolo(id: string | null): void {
@@ -1537,6 +1571,9 @@ export class LooperAudioEngine {
     const vol = off.createGain();
     vol.gain.value = layer.volume * p.gainTrim;
     const panner = off.createStereoPanner();
+    // As playback's panner, which always works in stereo: by itself this one takes 3 dB off a mono track
+    panner.channelCount = 2;
+    panner.channelCountMode = "explicit";
     panner.pan.value = Math.max(-1, Math.min(1, layer.pan));
 
     src.connect(hpf);
@@ -1598,20 +1635,23 @@ export class LooperAudioEngine {
 
     const sr = this.sampleRate;
     const loopDur = this.loopSamples / sr;
-    const songEndS = totalCycles * loopDur;
+    // Room before Beat 1 for driven tracks to start early in; cut off again below
+    const pre = Math.max(0, ...audible.map((ch) => fxLeadSamples(ch.fx)));
     try {
-      const off = new OfflineAudioContext(2, this.loopSamples * totalCycles + Math.round(sr * this.exportTailS(audible)), sr);
+      const off = new OfflineAudioContext(2, pre + this.loopSamples * totalCycles + Math.round(sr * this.exportTailS(audible)), sr);
       const master = off.createGain();
       const reverb = this.offlineReverbs(off, master);
       for (const ch of audible) {
-        this.renderTrackOffline(off, ch, loopDur, 0, songEndS, master, reverb, (gate) => {
+        const startS = (pre - fxLeadSamples(ch.fx)) / sr;
+        const songEndS = startS + totalCycles * loopDur;
+        this.renderTrackOffline(off, ch, loopDur, startS, songEndS, master, reverb, (gate) => {
           if (useBlocks) {
             for (let cyc = 0; cyc < totalCycles; cyc++) {
               const isOn = (c: number) => {
                 const blk = resolveArrangementCycle(blocks, c)?.block;
                 return !blk || blk.activeLayerIds.includes(ch.id) ? 1 : 0;
               };
-              const t = cyc * loopDur;
+              const t = startS + cyc * loopDur;
               if (cyc === 0) gate.setValueAtTime(isOn(0), 0);
               else if (isOn(cyc) !== isOn(cyc - 1)) {
                 gate.setValueAtTime(isOn(cyc - 1), Math.max(0, t - 0.006));
@@ -1629,8 +1669,8 @@ export class LooperAudioEngine {
       master.connect(off.destination);
 
       const rendered = await off.startRendering();
-      const outL = new Float32Array(rendered.getChannelData(0));
-      const outR = new Float32Array(rendered.getChannelData(1));
+      const outL = rendered.getChannelData(0).slice(pre);
+      const outR = rendered.getChannelData(1).slice(pre);
       normalizeStereoMix(outL, outR);
       return encodeWavStereo(outL, outR, sr);
     } catch {
@@ -1695,17 +1735,20 @@ export class LooperAudioEngine {
     const tracks = valid.map((sec) => sec.layers.filter((l) => !l.muted).map((l) => ({ ...l, fx: l.fx ?? defaultLayerFx(l.tone) })));
     const bodySamples = valid.reduce((sum, sec) => sum + sec.loopSamples * sec.repeats, 0);
     const busiest = Math.max(...tracks.map((t) => t.length));
+    // Room before the first bar for driven tracks to start early in; cut off again below
+    const pre = Math.max(0, ...tracks.flat().map((t) => fxLeadSamples(t.fx)));
 
     try {
-      const off = new OfflineAudioContext(2, bodySamples + Math.round(sr * this.exportTailS(tracks.flat())), sr);
+      const off = new OfflineAudioContext(2, pre + bodySamples + Math.round(sr * this.exportTailS(tracks.flat())), sr);
       const master = off.createGain();
       const reverb = this.offlineReverbs(off, master);
       let fromS = 0;
       valid.forEach((sec, i) => {
         const loopDur = sec.loopSamples / sr;
-        const start = fromS;
-        const end = start + loopDur * sec.repeats;
+        const lengthS = loopDur * sec.repeats;
         for (const layer of tracks[i]) {
+          const start = fromS + (pre - fxLeadSamples(layer.fx)) / sr;
+          const end = start + lengthS;
           this.renderTrackOffline(off, layer, loopDur, start, end, master, reverb, (gate) => {
             gate.setValueAtTime(0, start);
             gate.linearRampToValueAtTime(1, start + 0.008);
@@ -1713,14 +1756,14 @@ export class LooperAudioEngine {
             gate.linearRampToValueAtTime(0, end);
           });
         }
-        fromS = end;
+        fromS += lengthS;
       });
       master.gain.value = busiest > 1 ? 1 / Math.sqrt(busiest * 0.78) : 0.96;
       master.connect(off.destination);
 
       const rendered = await off.startRendering();
-      const outL = new Float32Array(rendered.getChannelData(0));
-      const outR = new Float32Array(rendered.getChannelData(1));
+      const outL = rendered.getChannelData(0).slice(pre);
+      const outR = rendered.getChannelData(1).slice(pre);
       normalizeStereoMix(outL, outR);
       return encodeWavStereo(outL, outR, sr);
     } catch {
@@ -1931,7 +1974,7 @@ export class LooperAudioEngine {
     const raw = this.rawCtx;
     if (!raw || this.loopSamples <= 0) return;
     const sr = raw.sampleRate;
-    const cycleFrame = Math.round(this.cycleStartTime * sr);
+    const cycleFrame = Math.round(this.cycleStartTime * sr) - fxLeadSamples(ch.fx);
     const soonest = Math.ceil((raw.currentTime + SWAP_LEAD_S) * sr);
     // Starting from silence on Beat 1 may cut it closer than a swap: a late start is moved into the loop below
     const frame = Math.max(cycleFrame, cycleFrame >= Math.ceil((raw.currentTime + 0.006) * sr) ? cycleFrame : soonest);

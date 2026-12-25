@@ -15,25 +15,36 @@ import { attachMasterVolume } from "./volume";
 //   come and go.
 
 let ready = false;
+let context: Tone.Context | null = null;
 
 export function ensureAudio(): void {
   if (ready) return;
-  ready = true;
+  const made: Tone.ToneAudioNode[] = [];
+  const keep = <T extends Tone.ToneAudioNode>(node: T): T => {
+    made.push(node);
+    return node;
+  };
   try {
-    Tone.setContext(new Tone.Context({ latencyHint: "playback", lookAhead: 0.2 }));
+    if (!context) {
+      context = new Tone.Context({ latencyHint: "playback", lookAhead: 0.2 });
+      Tone.setContext(context);
+    }
     const dest = Tone.getDestination();
     dest.volume.value = 0;
-    const hpf = new Tone.Filter({ frequency: 28, type: "highpass", rolloff: -12 });
-    const comp = new Tone.Compressor({ threshold: -15, ratio: 2.0, knee: 14, attack: 0.018, release: 0.22 });
-    const master = new Tone.Volume(0);
-    const limiter = new Tone.Compressor(LIMITER);
-    const trim = new Tone.Gain(10 ** (-LIMITER_MAKEUP_DB / 20) / CEILING_RANGE);
-    const ceiling = new Tone.WaveShaper(ceilingShape, 8193);
+    const hpf = keep(new Tone.Filter({ frequency: 28, type: "highpass", rolloff: -12 }));
+    const comp = keep(new Tone.Compressor({ threshold: -15, ratio: 2.0, knee: 14, attack: 0.018, release: 0.22 }));
+    const master = keep(new Tone.Volume(0));
+    const limiter = keep(new Tone.Compressor(LIMITER));
+    const trim = keep(new Tone.Gain(10 ** (-LIMITER_MAKEUP_DB / 20) / CEILING_RANGE));
+    const ceiling = keep(new Tone.WaveShaper(ceilingShape, 8193));
     dest.chain(hpf, comp, master, limiter, trim, ceiling);
     attachMasterVolume(master);
-    watchOutputs();
-    warmAudioBanks();
+    ready = true;
   } catch {
-    /* no Web Audio (tests) */
+    // no Web Audio (tests), or the browser had none to give just now: the next call tries again
+    for (const node of made) node.dispose();
+    return;
   }
+  watchOutputs();
+  warmAudioBanks();
 }

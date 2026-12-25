@@ -6,6 +6,21 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Voice effects, studio takes and levels (2026-12-25)
+
+From a second code review; each finding was measured before anything was changed.
+
+- **Voice board (`src/looper/vocalboard.ts`)**: warmth starts from nothing instead of jumping at 1 %, and lifts quiet singing by 6 dB at most (was 12). The doubler bends both sides by 9 cents (was 24 and 36). The compressor's automatic make-up gain is taken out: normal singing sat on the safety ceiling in the headphones. The gate runs in the audio graph, the same live and printed. Switching a module mid-phrase no longer clicks.
+- **Printed voice takes** used to be folded to mono, which cancelled doubler, ping-pong and spring. The tone is still printed, while doubler, echo and reverb become the track's own effects (`printedVocalFx`), as for guitar, and balance as they do in the headphones. The slap echo stays in the take. Older takes are unchanged.
+- **Studio (`src/studio/engine.ts`)**: opening the input twice at once doubled a take, and in that case overdubs landed 72-180 ms late (now under 0.1 ms with a known round trip). Playback was 5.5 dB hot. Click and count-in follow the click balance. An export has the same room as playback (`encode.ts`).
+- **Looper engine**: a track with drive on played 4 ms behind the others, live and in exports. Hard panning is as wide in exports as live. Direct monitoring follows master volume and mute without added delay.
+- **Effects (`fxBlocks.ts`, `fxDsp.ts`)**: ping-pong echo fades like the tape echo, auto-wah is as loud as bypass, and the hall is no louder than the other reverbs. In the live rig, a dry/effect blend no longer combs.
+- **Shared audio (`src/audio/`)**: takes play back 6 dB lower, at their recorded level. Sound could stay off after unmuting just as the music ended. The player's display ran about 70 ms ahead of the sound, now 12. Whispered note names in Free play threw an error every time and were never heard; they are now, and are on by default (W). A chosen output device is no longer lost at start. Recordings without a stated type are labelled mp4 or webm, and saving gives up waiting after 4 s. Audio that failed to open is tried again.
+- **Recordings under Sing**: a tempo change before the recording's first note moves its start as well; stop also silences a source that was let go.
+- **Checked and not bugs**: tube-stage DC shift, echo wow on one side, power stage aliasing, the od pedal's dry blend, the cabinet at 96 kHz, `linearRampTo(-Infinity)`, the global Transport.
+- **Left**: the filters' 1.7 dB corner lift (the amp voices were set with it; flat corners would thin the low E), the compressor's lift of hiss at 100, chorus depth instead of level in a blended guitar print, and the Studio click against older takes, which is off by about a round trip.
+- **Verified:** `make check`; Chromium with a real electric guitar and a synthetic voice, live against looper for all 14 presets: within 2 dB once the looper's own 7 dB is allowed for. **Not verified:** by ear, a real voice, microphone or interface, Safari, iPhone or Firefox.
+
 ## Microphone on iPhone and iPad (2026-12-24)
 
 - **Opening the input (`src/listen/useInput.ts`)**: when the browser refuses the raw-audio settings, simpler ones are tried in turn, ending with a plain microphone; a refused permission stops at once. The audio is woken inside the tap that asks for it, and a tap or click anywhere wakes it again when the browser has paused it. The tuner shows the reason when the input fails.

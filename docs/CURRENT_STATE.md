@@ -88,6 +88,7 @@ delivery notes there, newest first, and change this file only where a feature's 
 
 | Date | Area |
 | --- | --- |
+| 2026-12-25 | [Voice effects, studio takes and levels](CHANGELOG.md#voice-effects-studio-takes-and-levels-2026-12-25) |
 | 2026-12-24 | [Microphone on iPhone and iPad](CHANGELOG.md#microphone-on-iphone-and-ipad-2026-12-24) |
 | 2026-12-24 | [Playback that is not distorted](CHANGELOG.md#playback-that-is-not-distorted-2026-12-24) |
 | 2026-12-24 | [Review fixes: looper, strings, Sing](CHANGELOG.md#review-fixes-looper-strings-sing-2026-12-24) |

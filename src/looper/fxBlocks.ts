@@ -39,6 +39,10 @@ class Rack {
     g.gain.value = value;
     return g;
   }
+  /**
+   * Low and high passes read `q` in dB: the default lifts the corner by 1.7 dB, a flat one is -3. The amp
+   * voices, speakers and levels were set with that lift; flat corners would thin the low E by 7-10 dB.
+   */
   filter(type: BiquadFilterType, hz: number, q = 0.707, db = 0): BiquadFilterNode {
     const f = this.add(this.ctx.createBiquadFilter());
     f.type = type;
@@ -309,7 +313,8 @@ export function buildWah(ctx: BaseAudioContext, initial: WahSettings): FxStage<W
     rack.set(sweep.gain, 1500 + d * 2900); // cents
     rack.set(low.Q, 5 + d * 9);
     rack.set(bandMix.gain, 0.8 + d * 1.2);
-    rack.set(out.gain, 0.9);
+    // A deeper sweep rings louder; measured on played guitar, this keeps the pedal as loud as without it
+    rack.set(out.gain, dbToGain(-1.9 - d * 1.8));
   }, initial);
 }
 
@@ -473,9 +478,9 @@ export function buildEcho(ctx: BaseAudioContext, initial: EchoSettings, pingPong
     const s = clamp(seconds, 0.05, 1.8);
     rack.set(left.delayTime, s, 0.03);
     if (right) rack.set(right.delayTime, s, 0.03);
-    // A ping-pong trip covers two repeats, so it gets the square root's worth of loss
+    // A ping-pong trip covers two repeats, so it gets the loss of both and fades like the tape echo
     const f = Math.min(0.94, (clamp(fb, 0, 100) / 100) * 1.06);
-    rack.set(feedback.gain, pingPong ? Math.pow(f, 1.5) : f, 0.02);
+    rack.set(feedback.gain, pingPong ? f * f : f, 0.02);
     rack.set(wet.gain, (clamp(mix, 0, 100) / 100) * 1.05, 0.02);
   }, initial);
 }

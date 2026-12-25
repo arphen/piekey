@@ -86,6 +86,30 @@ describe("capture completion", () => {
     expect(recorder.getPendingTakes()).toEqual([]);
   });
 
+  it("keeps the audio when the browser never reports the stop, and names Safari's untyped mp4", async () => {
+    vi.useFakeTimers();
+    let rec: { ondataavailable: ((event: { data: Blob }) => void) | null } | undefined;
+    vi.stubGlobal("MediaRecorder", class {
+      static isTypeSupported = (type: string) => type === "audio/mp4";
+      state = "inactive";
+      mimeType = "";
+      ondataavailable: ((event: { data: Blob }) => void) | null = null;
+      constructor() { rec = this; }
+      start() { this.state = "recording"; }
+      stop() { this.state = "inactive"; }
+    });
+    try {
+      const recorder = await import("../audio/recorder");
+      const recording = recorder.record({} as MediaStream);
+      rec!.ondataavailable!({ data: new Blob(["sound"]) });
+      const kept = recording.stop();
+      await vi.advanceTimersByTimeAsync(5000);
+      const audio = await kept;
+      expect(audio?.size).toBe(5);
+      expect(audio?.type).toBe("audio/mp4");
+    } finally { vi.useRealTimers(); }
+  });
+
   it("shares one final capture between repeated stop calls", async () => {
     const stop = vi.fn();
     vi.stubGlobal("MediaRecorder", class {

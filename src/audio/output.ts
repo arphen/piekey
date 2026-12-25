@@ -49,14 +49,15 @@ export async function listOutputs(): Promise<OutputDevice[]> {
     .map((d, i) => ({ id: d.deviceId, label: d.label || `Output ${i + 1}` }));
 }
 
-let current = SYSTEM_OUTPUT; // what the context is pointed at now
+const routed = new WeakMap<Sinkable, string>(); // where each context is pointed: ensureAudio() replaces Tone's first one
+let turn = 0; // the newest choice or device change wins over one still under way
 
 async function route(id: string): Promise<boolean> {
   const s = sink();
   if (!s) return false;
   try {
     await s.setSinkId(id);
-    current = id;
+    routed.set(s, id);
     setOutputSetup(id);
     return true;
   } catch {
@@ -66,6 +67,7 @@ async function route(id: string): Promise<boolean> {
 
 /** Send the app's sound to a device and remember it. False when this browser (or the device) won't have it. */
 export async function setOutput(id: string): Promise<boolean> {
+  const mine = ++turn;
   const ok = await route(id);
   if (ok)
     try {
@@ -73,6 +75,8 @@ export async function setOutput(id: string): Promise<boolean> {
     } catch {
       // for this visit only
     }
+  // Refused, or devices came and went meanwhile: settle on what is remembered now.
+  if (!ok || mine !== turn) void restoreOutput();
   return ok;
 }
 
@@ -83,10 +87,15 @@ export async function setOutput(id: string): Promise<boolean> {
  */
 export async function restoreOutput(): Promise<void> {
   if (!sink()) return;
+  const mine = ++turn;
   const want = savedOutput();
   const there = want === SYSTEM_OUTPUT || (await listOutputs().catch(() => [])).some((d) => d.id === want);
   const to = there ? want : SYSTEM_OUTPUT;
-  if (to !== current) await route(to);
+  const s = sink();
+  if (s && mine === turn) {
+    if (to !== (routed.get(s) ?? SYSTEM_OUTPUT)) await route(to);
+    else setOutputSetup(to);
+  }
   // a context that lost its device may have stopped: wake it
   try {
     const ctx = Tone.getContext();

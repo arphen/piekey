@@ -258,6 +258,11 @@ export function int16ToFloat32(pcm: Int16Array): Float32Array {
   return out;
 }
 
+/** Turns the mix down gently as tracks are stacked, in playback and export alike. */
+export function mixTrim(audibleTracks: number): number {
+  return 1 / Math.sqrt(1 + Math.max(0, audibleTracks - 1) * 0.35);
+}
+
 /** Returns true when exporting this project needs stereo (panning, room reverb, or multi-track width). */
 export function needsStereoExport(meta: StudioRecordingMeta, soloId: string | null): boolean {
   const active = meta.tracks.filter((t) => (soloId ? t.id === soloId : !t.muted));
