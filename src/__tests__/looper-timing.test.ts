@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanRawLoopTake, loopFromSecondPass, wrapLoopBuffer } from "../looper/dsp";
-import { LooperAudioEngine, WORKLET_CODE } from "../looper/engine";
+import { LooperAudioEngine } from "../looper/engine";
 import { Tuner } from "../looper/tuner";
+import { captureWorklet } from "../audio/capture";
+import { LOOPER_CAPTURE } from "../looper/loopCapture";
 
 const SR = 48000;
 const ms = (v: number) => Math.round((v / 1000) * SR);
@@ -54,10 +56,10 @@ describe("looper takes on the beat", () => {
 });
 
 interface EngineInsides {
-  bpm: number;
+  clock: { bpm: number };
   nativeCtx: unknown;
   init(): Promise<number>;
-  ingestChunk(startFrame: number, data: Float32Array, fallback: boolean): void;
+  ingestChunk(startFrame: number, data: Float32Array, onThread: boolean): void;
 }
 const inside = (engine: LooperAudioEngine) => engine as unknown as EngineInsides;
 
@@ -97,7 +99,7 @@ describe("looper engine", () => {
   it("keeps a finished take's audio while the next one is armed", () => {
     const engine = new LooperAudioEngine();
     const feed = (from: number, to: number) => {
-      for (let f = from; f < to; f += 2048) inside(engine).ingestChunk(f, new Float32Array(2048).fill(0.5), false);
+      for (let f = from; f < to; f += 2048) inside(engine).ingestChunk(f, new Float32Array(2048).fill(0.5), true);
     };
     engine.beginCaptureRetention(0);
     feed(0, SR * 8);
@@ -112,7 +114,7 @@ describe("looper engine", () => {
     const engine = new LooperAudioEngine();
     const loopSamples = Math.round(10.3 * SR); // 4 bars at 93.2
     engine.loadPartLayers([], { bpm: 93, beatsPerBar: 4, totalBeats: 16, loopSamples });
-    expect((16 * 60) / inside(engine).bpm).toBeCloseTo(loopSamples / SR, 6);
+    expect((16 * 60) / inside(engine).clock.bpm).toBeCloseTo(loopSamples / SR, 6);
   });
 });
 
@@ -151,7 +153,7 @@ describe("the recorder on the audio thread", () => {
       const chunks: { startFrame: number; data: Float32Array }[] = [];
       const scope: { currentFrame: number; Recorder?: new () => { process(inputs: Float32Array[][]): boolean } } = { currentFrame: 0 };
       class Processor { port = { onmessage: null, postMessage: (m: { type: string; startFrame: number; data: Float32Array }) => { if (m.type === "chunk") chunks.push(m); } }; }
-      new Function("scope", "AudioWorkletProcessor", "registerProcessor", "sampleRate", `with (scope) {${WORKLET_CODE}}`)(
+      new Function("scope", "AudioWorkletProcessor", "registerProcessor", "sampleRate", `with (scope) {${captureWorklet(LOOPER_CAPTURE)}}`)(
         scope, Processor, (_: string, C: typeof scope.Recorder) => { scope.Recorder = C; }, SR);
       const recorder = new scope.Recorder!();
       for (let b = 0; b < 64; b++) {

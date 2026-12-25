@@ -2,24 +2,9 @@
 
 import { type LooperCore } from "./core";
 import { type TakeProgress } from "../looperApi";
+import { type LoopPosition } from "../loopClock";
 
-export function getPhase(core: LooperCore) {
-  return core.engine?.getTransportPhase() ?? {
-    playing: false,
-    countingIn: false,
-    countInBeat: 0,
-    countInBeats: 0,
-    cycle: 0,
-    phase: 0,
-    beatInLoop: 0,
-    beatInBar: 0,
-    barIndex: 0,
-    heardTimeS: 0,
-    arrangementBlockIndex: -1,
-    arrangementRepeatIndex: 0,
-    arrangementTotalCycles: 0,
-  };
-}
+export const getPhase = (core: LooperCore): LoopPosition => core.engine.getTransportPhase();
 
 /** Live bar/beat/cycle counter for an active recording or multi-cycle overdub pass. */
 export function getTakeProgress(core: LooperCore): TakeProgress | null {

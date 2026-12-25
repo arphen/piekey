@@ -1,7 +1,7 @@
 // The loop as a WAV file.
 
 import { type LooperCore } from "./core";
-import { type ExportPartSection } from "../engine";
+import { type ExportPartSection } from "../mixdown";
 import { toPlaybackConfig } from "../workspace";
 import { downloadBlob } from "../../platform/download";
 import { getActivePart } from "./stage";

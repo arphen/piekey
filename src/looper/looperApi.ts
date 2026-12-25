@@ -10,7 +10,7 @@ import { type SongPartSummary, type PartPlayMode } from "./parts";
 import { type ArrangementBlock } from "./arrangement";
 import { type BeatSignal } from "../song/pulse";
 import { type LoopSessionSummary } from "./library";
-import { type TransportPhase } from "./engine";
+import { type LoopPosition } from "./loopClock";
 
 export type LooperPhase =
   | "empty"
@@ -143,7 +143,7 @@ export interface LooperApi {
   sessionName: string;
   sessionStarred: boolean;
   sessionSaveState: SessionSaveState;
-  getPhase(): TransportPhase;
+  getPhase(): LoopPosition;
   getTakeProgress(): TakeProgress | null;
   getInputLevel(): number;
   getMonitorMeters(): MonitorMeters;

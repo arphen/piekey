@@ -1,14 +1,13 @@
 // Sample-accurate studio capture & multi-track playback engine on Piekey's shared AudioContext.
-// Captures clean uncompressed PCM via AudioWorklet (with ScriptProcessor fallback), automatically
-// choosing the active channel on 2-input audio interfaces (e.g. Scarlett 2i2) so guitar recordings
-// never end up stuck on one ear.
+// Recording itself (the audio thread, the choice between an interface's two inputs) is audio/capture.
 
 import * as Tone from "tone";
+import { MicCapture, type CaptureKind } from "../audio/capture";
 import { ensureAudio } from "../audio/context";
 import { inputLag, nativeContext } from "../audio/latency";
 import { roomSend } from "../audio/room";
 import { clickBuffer, OneShots } from "../audio/samples";
-import { createBus, directMonitorGain, MAKEUP_TRIM, subscribeAudioVolume, type ManagedBus } from "../audio/volume";
+import { createBus, MAKEUP_TRIM, type ManagedBus } from "../audio/volume";
 import { loadLooperRoundTripMs } from "../looper/presets";
 import {
   mixTrim,
@@ -18,86 +17,7 @@ import {
   type WaveformPeak,
 } from "./model";
 
-const WORKLET_NAME = "piekey-studio-capture";
-export const WORKLET_CODE = `
-class PiekeyStudioCapture extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.mode = "auto";
-    this.avg0 = 0;
-    this.avg1 = 0;
-    this.pick = 0;
-    this.prev = 0;
-    this.mix = new Float32Array(128);
-    this.buf = new Float32Array(1024);
-    this.fill = 0;
-    this.startFrame = 0;
-    this.nextFrame = 0;
-    this.closed = false;
-    this.port.onmessage = (e) => {
-      if (e.data && typeof e.data.mode === "string") this.mode = e.data.mode;
-      if (e.data && e.data.close) this.closed = true;
-    };
-  }
-  process(inputs) {
-    if (this.closed) return false;
-    const input = inputs[0];
-    if (!input || input.length === 0) return true;
-    const ch0 = input[0];
-    if (!ch0 || ch0.length === 0) return true;
-    const ch1 = input.length > 1 && input[1] && input[1].length === ch0.length ? input[1] : null;
-
-    if (this.mode === "auto" && ch1) {
-      let s0 = 0, s1 = 0;
-      for (let i = 0; i < ch0.length; i++) { s0 += ch0[i] * ch0[i]; s1 += ch1[i] * ch1[i]; }
-      this.avg0 = this.avg0 * 0.92 + Math.sqrt(s0 / ch0.length) * 0.08;
-      this.avg1 = this.avg1 * 0.92 + Math.sqrt(s1 / ch1.length) * 0.08;
-      // Only a channel with a signal may take over: between notes, hiss alone would decide, and the next
-      // note's attack would be recorded from the wrong input
-      if (this.avg1 > 0.002 && this.avg1 > this.avg0 * 1.65) this.pick = 1;
-      else if (this.avg0 > 0.002 && this.avg0 > this.avg1 * 1.65) this.pick = 0;
-    }
-
-    // Chrome sometimes gives a block the number of the one before it; blocks only ever follow on
-    const frame = Math.max(currentFrame, this.nextFrame);
-    this.nextFrame = frame + ch0.length;
-
-    const n = ch0.length;
-    const use = ch1 && (this.mode === "ch2" || (this.mode === "auto" && this.pick === 1)) ? 1 : 0;
-    let src = use === 1 ? ch1 : ch0;
-    if (ch1 && (this.mode === "sum" || use !== this.prev)) {
-      if (this.mix.length !== n) this.mix = new Float32Array(n);
-      const from = this.prev === 1 ? ch1 : ch0;
-      for (let i = 0; i < n; i++) {
-        const w = (i + 1) / n; // a short fade between channels, so the change is not a click
-        this.mix[i] = this.mode === "sum" ? (ch0[i] + ch1[i]) * 0.5 : from[i] * (1 - w) + src[i] * w;
-      }
-      src = this.mix;
-    }
-    this.prev = use;
-
-    if (this.fill === 0) this.startFrame = frame;
-    let offset = 0;
-    while (offset < n) {
-      const take = Math.min(this.buf.length - this.fill, n - offset);
-      this.buf.set(src.subarray(offset, offset + take), this.fill);
-      this.fill += take;
-      offset += take;
-      if (this.fill >= this.buf.length) {
-        const out = this.buf;
-        this.port.postMessage({ startFrame: this.startFrame, data: out }, [out.buffer]);
-        this.buf = new Float32Array(1024);
-        this.fill = 0;
-        this.startFrame = frame + offset;
-      }
-    }
-    return true;
-  }
-}
-try { registerProcessor("${WORKLET_NAME}", PiekeyStudioCapture); } catch (_) {}
-`;
-
-const registeredWorklets = new WeakSet<AudioContext>();
+export const STUDIO_CAPTURE: CaptureKind = { name: "piekey-studio-capture-v2", chunk: 1024, smooth: 0.92, ratio: 1.65 };
 
 export interface StudioTrackPlayback {
   id: string;
@@ -145,20 +65,10 @@ export class StudioAudioEngine {
   private clickBus: ManagedBus | null = null;
   private shots = new OneShots();
 
-  // Capture graph
-  private captureStream: MediaStream | null = null;
-  private captureGen = 0; // bumped by every attach and detach, so an overtaken attach can tell and give up
-  private attaching: { stream: MediaStream; done: Promise<boolean> } | null = null;
-  private captureSource: MediaStreamAudioSourceNode | null = null;
-  private captureNode: AudioNode | null = null;
-  private captureSink: GainNode | null = null;
-  private monitorGain: GainNode | null = null;
-  private monitorEnabled = false;
-  private unfollowVolume: (() => void) | null = null;
-  private channelMode: InputChannelMode = "auto";
-  private spAvg0 = 0;
-  private spAvg1 = 0;
-  private spPick = 0;
+  private readonly input = new MicCapture(STUDIO_CAPTURE, async () => { await this.init(); return this.nativeCtx; }, {
+    chunk: (startFrame, data) => this.ingestChunk(startFrame, data),
+    closed: () => { this.meter = { rms: 0, peak: 0, clipped: false }; },
+  });
 
   // Live capture state
   private capturing = false;
@@ -234,21 +144,11 @@ export class StudioAudioEngine {
   }
 
   setChannelMode(mode: InputChannelMode): void {
-    this.channelMode = mode;
-    if (this.captureNode && "port" in this.captureNode) {
-      (this.captureNode as AudioWorkletNode).port.postMessage({ mode });
-    }
+    this.input.setChannel(mode);
   }
 
   setMonitor(enabled: boolean): void {
-    this.monitorEnabled = enabled;
-    this.applyMonitorLevel();
-  }
-
-  private applyMonitorLevel(): void {
-    if (this.monitorGain && this.nativeCtx) {
-      this.monitorGain.gain.setTargetAtTime(this.monitorEnabled ? directMonitorGain() : 0, this.nativeCtx.currentTime, 0.015);
-    }
+    this.input.setMonitor(enabled);
   }
 
   getLiveMeter(): LiveInputMeter {
@@ -264,133 +164,11 @@ export class StudioAudioEngine {
   }
 
   attachInputStream(stream: MediaStream | null): Promise<boolean> {
-    if (!stream) {
-      this.detachInputStream();
-      return Promise.resolve(false);
-    }
-    if (this.captureStream === stream && this.captureNode) return Promise.resolve(true);
-    // Asked for by the room and again by Record: two captures at once would write alternating slices into
-    // the same take.
-    if (this.attaching?.stream === stream) return this.attaching.done;
-    const done = this.openCapture(stream);
-    const job = { stream, done };
-    this.attaching = job;
-    void done.catch(() => undefined).then(() => {
-      if (this.attaching === job) this.attaching = null;
-    });
-    return done;
-  }
-
-  private async openCapture(stream: MediaStream): Promise<boolean> {
-    this.detachInputStream();
-    const gen = this.captureGen;
-    await this.init();
-    const native = this.nativeCtx;
-    if (!native || gen !== this.captureGen) return false;
-
-    this.captureStream = stream;
-    const src = native.createMediaStreamSource(stream);
-    const sink = native.createGain();
-    sink.gain.value = 0;
-    sink.connect(native.destination);
-    this.captureSource = src;
-    this.captureSink = sink;
-
-    const mon = native.createGain();
-    mon.gain.value = this.monitorEnabled ? directMonitorGain() : 0;
-    src.connect(mon);
-    mon.connect(native.destination);
-    this.monitorGain = mon;
-    this.unfollowVolume = subscribeAudioVolume(() => this.applyMonitorLevel());
-
-    let attachedWorklet = false;
-    if (native.audioWorklet && typeof AudioWorkletNode !== "undefined") {
-      try {
-        if (!registeredWorklets.has(native)) {
-          const blob = new Blob([WORKLET_CODE], { type: "application/javascript" });
-          const url = URL.createObjectURL(blob);
-          try {
-            await native.audioWorklet.addModule(url);
-            registeredWorklets.add(native);
-          } finally {
-            URL.revokeObjectURL(url);
-          }
-        }
-        if (gen !== this.captureGen) return false; // detached or replaced meanwhile
-        const node = new AudioWorkletNode(native, WORKLET_NAME, {
-          numberOfInputs: 1,
-          numberOfOutputs: 1,
-          channelCount: 2,
-        });
-        node.port.postMessage({ mode: this.channelMode });
-        node.port.onmessage = (event: MessageEvent<{ startFrame: number; data: Float32Array }>) => {
-          if (event.data?.data) this.ingestChunk(event.data.startFrame, event.data.data);
-        };
-        src.connect(node);
-        node.connect(sink);
-        this.captureNode = node;
-        attachedWorklet = true;
-      } catch {
-        attachedWorklet = false;
-      }
-    }
-
-    if (gen !== this.captureGen) return false;
-    if (!attachedWorklet) {
-      const sp = native.createScriptProcessor(2048, 2, 1);
-      sp.onaudioprocess = (event: AudioProcessingEvent) => {
-        const ch0 = event.inputBuffer.getChannelData(0);
-        const ch1 = event.inputBuffer.numberOfChannels > 1 ? event.inputBuffer.getChannelData(1) : null;
-        const out = new Float32Array(ch0.length);
-        if (this.channelMode === "sum" && ch1) {
-          for (let i = 0; i < ch0.length; i++) out[i] = (ch0[i] + ch1[i]) * 0.5;
-        } else if (this.channelMode === "ch2" && ch1) {
-          out.set(ch1);
-        } else if (this.channelMode === "auto" && ch1) {
-          let s0 = 0;
-          let s1 = 0;
-          for (let i = 0; i < ch0.length; i++) { s0 += ch0[i] * ch0[i]; s1 += ch1[i] * ch1[i]; }
-          this.spAvg0 = this.spAvg0 * 0.85 + Math.sqrt(s0 / ch0.length) * 0.15;
-          this.spAvg1 = this.spAvg1 * 0.85 + Math.sqrt(s1 / ch1.length) * 0.15;
-          if (this.spAvg1 > 0.002 && this.spAvg1 > this.spAvg0 * 1.65) this.spPick = 1;
-          else if (this.spAvg0 > 0.002 && this.spAvg0 > this.spAvg1 * 1.65) this.spPick = 0;
-          out.set(this.spPick === 1 ? ch1 : ch0);
-        } else {
-          out.set(ch0);
-        }
-        this.ingestChunk(Math.round(native.currentTime * native.sampleRate) - out.length, out);
-      };
-      src.connect(sp);
-      sp.connect(sink);
-      this.captureNode = sp;
-    }
-
-    return true;
+    return this.input.attach(stream);
   }
 
   detachInputStream(): void {
-    this.captureGen++;
-    this.attaching = null;
-    this.unfollowVolume?.();
-    this.unfollowVolume = null;
-    if (this.captureNode && "port" in this.captureNode) {
-      const { port } = this.captureNode as AudioWorkletNode;
-      port.onmessage = null;
-      port.postMessage({ close: true }); // it would keep running unheard otherwise
-    }
-    try { this.captureSource?.disconnect(); } catch { /* ignore */ }
-    try { this.captureNode?.disconnect(); } catch { /* ignore */ }
-    try { this.captureSink?.disconnect(); } catch { /* ignore */ }
-    try { this.monitorGain?.disconnect(); } catch { /* ignore */ }
-    if (this.captureNode && "onaudioprocess" in this.captureNode) {
-      (this.captureNode as ScriptProcessorNode).onaudioprocess = null;
-    }
-    this.captureStream = null;
-    this.captureSource = null;
-    this.captureNode = null;
-    this.captureSink = null;
-    this.monitorGain = null;
-    this.meter = { rms: 0, peak: 0, clipped: false };
+    this.input.detach();
   }
 
   private ingestChunk(startFrame: number, chunk: Float32Array): void {

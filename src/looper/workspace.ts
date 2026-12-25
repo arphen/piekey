@@ -3,7 +3,7 @@
 
 import { type LooperLayer } from "./looperApi";
 import { type ArrangementBlock } from "./arrangement";
-import { type LayerPlaybackConfig } from "./engine";
+import { type LayerPlaybackConfig } from "./trackRack";
 import { type InputChannelMode, type LayerTone, type LayerFx, defaultLayerMix, defaultLayerFx } from "./presets";
 import { type MonitorSettings, type PedalboardState, hasPedalProcessing, printedTrackFx, renderPedalboardOffline } from "./pedalboard";
 import { type VocalBoardState, hasVocalProcessing, printedVocalFx, renderVocalBoardOffline } from "./vocalboard";

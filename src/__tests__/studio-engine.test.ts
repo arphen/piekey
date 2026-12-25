@@ -66,14 +66,16 @@ import { BASE_MAKEUP_DB, resetAudioVolumeForTests, setAudioVolume } from "../aud
 import { LooperAudioEngine } from "../looper/engine";
 import { defaultLayerFx } from "../looper/presets";
 import { renderProjectMix } from "../studio/encode";
-import { StudioAudioEngine, WORKLET_CODE, type StudioTrackPlayback } from "../studio/engine";
+import { captureWorklet } from "../audio/capture";
+import { StudioAudioEngine, STUDIO_CAPTURE, type StudioTrackPlayback } from "../studio/engine";
 import type { StudioRecordingMeta } from "../studio/model";
 
 const SR = 48000;
 type Gain = { gain: { value: number } };
 interface Insides {
   masterGain: Gain;
-  monitorGain: Gain;
+  capture: { monitorGain: Gain };
+  input: { monitorGain: Gain };
   ingestChunk(startFrame: number, data: Float32Array): void;
 }
 const inside = (e: StudioAudioEngine | LooperAudioEngine) => e as unknown as Insides;
@@ -172,7 +174,7 @@ describe("studio takes", () => {
     const sent: { startFrame: number; data: Float32Array }[] = [];
     const scope: { currentFrame: number; made: (new () => Processor) | null } = { currentFrame: 0, made: null };
     class Base { port = { onmessage: null, postMessage: (m: (typeof sent)[number]) => sent.push(m) }; }
-    const load = new Function("scope", "AudioWorkletProcessor", "registerProcessor", `with (scope) { ${WORKLET_CODE} }`);
+    const load = new Function("scope", "AudioWorkletProcessor", "registerProcessor", `with (scope) { ${captureWorklet(STUDIO_CAPTURE)} }`);
     load(scope, Base, (_: string, made: new () => Processor) => { scope.made = made; });
     const p = new scope.made!();
     for (let b = 0; b < 48; b++) {
@@ -192,7 +194,7 @@ describe("live monitoring and waking up", () => {
       const e = make();
       e.setMonitor(true);
       await e.attachInputStream({} as MediaStream);
-      const level = () => inside(e).monitorGain.gain.value;
+      const level = () => (_name === "studio" ? inside(e).input : inside(e).capture).monitorGain.gain.value;
       expect(level()).toBeCloseTo(1, 5); // as loud as a take of it plays back
       expect(inside(e).masterGain.gain.value * 10 ** (BASE_MAKEUP_DB / 20)).toBeCloseTo(1, 5);
       setAudioVolume({ master: 50 });

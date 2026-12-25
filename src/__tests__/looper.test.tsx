@@ -22,7 +22,7 @@ import {
   wrapLoopBuffer,
 } from "../looper/dsp";
 import { detectLoopTransients } from "../looper/onsets";
-import { LooperAudioEngine } from "../looper/engine";
+import { partsPcm } from "../looper/mixdown";
 import {
   deleteLoopSession,
   duplicateLoopSession,
@@ -1212,10 +1212,9 @@ describe("looper DSP alignment & audio conditioning", () => {
     expect(nextChainTarget(parts, "p2", 0)).toEqual({ partId: "p1", repeatIndex: 0, wrapped: true });
 
     // Multi-part PCM WAV export concatenates Part A (2000 samples x 2) + Part B (4000 samples x 1) = 8000 frames!
-    const engine = new LooperAudioEngine();
     const aBuf = new Float32Array(2000).fill(0.25);
     const bBuf = new Float32Array(4000).fill(-0.3);
-    const wav = engine.exportPartsWavPcm([
+    const wav = partsPcm([
       {
         loopSamples: 2000,
         repeats: 2,
@@ -1226,11 +1225,10 @@ describe("looper DSP alignment & audio conditioning", () => {
         repeats: 1,
         layers: [{ id: "l2", samples: bBuf, volume: 0.9, pan: 0, tone: "clean", muted: false }],
       },
-    ]);
+    ], 48000);
     expect(wav).not.toBeNull();
     expect(wav!.byteLength).toBe(44 + 8000 * 4);
     expect(String.fromCharCode(wav![0], wav![1], wav![2], wav![3])).toBe("RIFF");
-    engine.dispose();
 
     // Base-block retention: tiling a 4-bar native block to 16 bars repeats it cleanly x4 without mutating the base block,
     // and removing the 16-bar accidental overdub reduces requiredPartBars right back to 4 bars!
