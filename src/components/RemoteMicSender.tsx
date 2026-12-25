@@ -9,7 +9,7 @@ import {
 } from "../listen/remoteMic";
 import { rootMeanSquare } from "../pitchDetection";
 import { Glyph } from "./Glyph";
-import "../listen/remote-mic.css";
+import micStyles from "../listen/remote-mic.css?inline";
 
 type SenderPhase = "ready" | "connecting" | "connected" | "interrupted" | "disconnected" | "error";
 
@@ -331,6 +331,7 @@ export default function RemoteMicSender({
 
   return (
     <div className="rm-sender">
+      <style>{micStyles}</style>
       <header className="rm-sender-head">
         <span className="rm-sender-brand">
           <Glyph name="melody" size={18} />

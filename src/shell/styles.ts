@@ -1,0 +1,34 @@
+// Every stylesheet of the app, in the order they build on each other. The rooms are loaded on demand; were
+// their styles too, the order (and with it which rule wins) would depend on which room was opened first.
+import "../pool/pool.css";
+import "../nav/nav.css";
+import "../ear/ear.css";
+import "../overview/unit-card.css";
+import "../song/atmosphere.css";
+import "../listen/remote-mic.css";
+import "../platform/platform.css";
+import "../song/song.css";
+import "../tools/tools.css";
+import "../song/freeplay-room.css";
+import "../song/tune-picker.css";
+import "../looper/looper.css";
+import "../studio/studio.css";
+import "../sing/sing.css";
+import "../song/coach-flow.css";
+import "../components/volume-control.css";
+import "../song/score-flow.css";
+import "../overview/focus.css";
+import "../triads/triads.css";
+import "../overview/overview.css";
+import "../overview/home.css";
+import "../song/curriculum.css";
+import "../components/goal-chooser.css";
+import "../overview/progress.css";
+import "../tunes/campfire.css";
+import "../tunes/tunes.css";
+import "../tunes/library.css";
+import "../sync/sync.css";
+import "../practice.css";
+import "../shell.css";
+import "../fonts.css";
+import "../styles.css";

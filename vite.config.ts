@@ -68,6 +68,11 @@ function offlineShell(): Plugin {
       const publicFile = (name: string) => readFileSync(join(projectRoot, "public", name));
       // The caches are named after what is in them: a deployment that changes nothing downloads nothing,
       // and the instruments (large, and rarely new) outlive a change to the app.
+      const isPicture = (name: string) => name.endsWith(".webp");
+      const pictures = assets.filter(isPicture).sort();
+      const pictureHash = createHash("sha256");
+      for (const name of pictures) pictureHash.update(name); // their names carry a hash of what is in them
+      const pictureRevision = pictureHash.digest("hex").slice(0, 16);
       const shellHash = createHash("sha256");
       for (const name of [...assets].sort()) {
         const file = bundle[name];
@@ -79,7 +84,7 @@ function offlineShell(): Plugin {
       for (const { name } of readdirSync(join(projectRoot, "public", "audio"), { withFileTypes: true }).filter((entry) => entry.isFile()).sort((a, b) => a.name.localeCompare(b.name))) audioHash.update(name).update(publicFile(`audio/${name}`));
       const audioRevision = audioHash.digest("hex").slice(0, 16);
       const notices = assets.filter((name) => name.startsWith("licenses/"));
-      const shell = [...assets.filter((name) => !name.startsWith("licenses/")), ...stable];
+      const shell = [...assets.filter((name) => !name.startsWith("licenses/") && !isPicture(name)), ...stable];
       this.emitFile({
         type: "asset",
         fileName: "sw.js",
@@ -87,6 +92,8 @@ function offlineShell(): Plugin {
 const PREFIX = "fretboard-shell:" + ROOT.pathname + ":";
 const CACHE = PREFIX + "${revision}";
 const AUDIO_CACHE = PREFIX + "audio:${audioRevision}";
+const PICTURE_CACHE = PREFIX + "pictures:${pictureRevision}";
+const PICTURES = ${JSON.stringify(pictures)}.map(path => new URL(path, ROOT).href);
 const SHELL_ASSETS = ${JSON.stringify(shell.sort())}.map(path => new URL(path, ROOT).href);
 const NOTICES = ${JSON.stringify(notices.sort())}.map(path => new URL(path, ROOT).href);
 const ASSETS = [...SHELL_ASSETS, ...NOTICES];
@@ -97,13 +104,21 @@ self.addEventListener("install", event => {
   const fresh = url => new Request(url, { cache: "reload" });
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL_ASSETS.map(fresh))
     // One license text that fails to load must not keep the app from working offline.
-    .then(() => Promise.allSettled(NOTICES.map(url => cache.add(fresh(url)))))));
+    .then(() => Promise.allSettled(NOTICES.map(url => cache.add(fresh(url)))))).then(() => { void fetchPictures(); }));
 });
+
+// The water's textures are most of the download and the app works without them: they come after it, in their
+// own time, and stay when the app changes. One that is shown sooner is kept from there.
+async function fetchPictures() {
+  if (navigator.connection && navigator.connection.saveData) return;
+  const cache = await caches.open(PICTURE_CACHE);
+  for (const url of PICTURES) if (!await cache.match(url)) await cache.add(url).catch(() => undefined);
+}
 
 // Leave an update waiting until every old app window closes. Never reload a practice session.
 self.addEventListener("activate", event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(
-    keys.filter(key => key.startsWith(PREFIX) && key !== CACHE && key !== AUDIO_CACHE).map(key => caches.delete(key))
+    keys.filter(key => key.startsWith(PREFIX) && key !== CACHE && key !== AUDIO_CACHE && key !== PICTURE_CACHE).map(key => caches.delete(key))
   )));
 });
 
@@ -113,9 +128,9 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET" || url.origin !== ROOT.origin || !url.pathname.startsWith(ROOT.pathname)) return;
   if (ASSETS.includes(url.href)) {
     event.respondWith(caches.open(CACHE).then(cache => cache.match(request, { ignoreVary: true })).then(cached => cached || fetch(request)));
-  } else if (url.href.startsWith(AUDIO_PREFIX)) {
-    // Lazy-loaded CC0 instrument sprites: cache on first fetch so playback works offline afterwards.
-    event.respondWith(caches.open(AUDIO_CACHE).then(cache => cache.match(request, { ignoreVary: true }).then(cached => cached || fetch(request).then(resp => {
+  } else if (PICTURES.includes(url.href) || url.href.startsWith(AUDIO_PREFIX)) {
+    // Textures and the lazy-loaded CC0 instrument sprites: kept on first fetch, so they are there offline afterwards.
+    event.respondWith(caches.open(url.href.startsWith(AUDIO_PREFIX) ? AUDIO_CACHE : PICTURE_CACHE).then(cache => cache.match(request, { ignoreVary: true }).then(cached => cached || fetch(request).then(resp => {
       if (resp && resp.status === 200) cache.put(request, resp.clone());
       return resp;
     }))));

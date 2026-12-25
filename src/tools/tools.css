@@ -682,7 +682,8 @@
 
 .guitar-tools-input { min-width: 0; justify-self: end; }
 .guitar-tools .input-bar { justify-content: flex-end; flex-wrap: nowrap; gap: 8px; margin: 0; }
-.guitar-tools .input-bar button {
+.guitar-tools .input-bar button,
+.fp-standalone .input-bar button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -696,7 +697,8 @@
   color: var(--ink-soft);
   font-size: 11px;
 }
-.guitar-tools .input-bar button:hover { border-color: rgba(86, 232, 112, 0.48); color: var(--ink); }
+.guitar-tools .input-bar button:hover,
+.fp-standalone .input-bar button:hover { border-color: rgba(86, 232, 112, 0.48); color: var(--ink); }
 .guitar-tools .guitar-tools-resume { min-height: 36px; padding: 6px 12px; border: 1px solid rgba(86, 232, 112, 0.44); border-radius: 999px; color: var(--tool-accent); font-size: 11px; }
 .guitar-tools .input-bar .input-meter,
 .guitar-tools .input-bar .input-heard { display: none; }

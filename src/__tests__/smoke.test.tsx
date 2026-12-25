@@ -11,6 +11,7 @@ import type { Attempt, Store } from "../song/leitner";
 vi.mock("../practice.css", () => ({}));
 vi.mock("../overview/overview.css", () => ({}));
 import App from "../App";
+import MainApp from "../shell/MainApp";
 
 const shell = vi.hoisted(() => ({
   overview: { songs: [] as SongSummary[], currentTuneId: null as string | null, loading: true, error: null as string | null },
@@ -24,7 +25,8 @@ const archive = vi.hoisted(() => ({ result: { status: "unavailable" } as Practic
 vi.mock("../song/usePracticeHistory", () => ({ usePracticeHistory: () => archive }));
 vi.mock("../listen/useInput", () => ({ useInput: () => shell.input }));
 vi.mock("../overview/useSongSummaries", () => ({ useSongSummaries: () => shell.overview, cachedSong: () => undefined }));
-vi.mock("../components/SongCoach", () => ({ openPractice: () => undefined }));
+vi.mock("../components/SongCoach", () => ({ SongCoach: () => null }));
+vi.mock("../audio/openPractice", () => ({ openPractice: () => undefined }));
 vi.mock("../components/GuitarNav", () => ({ GuitarNav: () => null }));
 vi.mock("../components/Score", () => ({ Score: () => null }));
 vi.mock("../components/FreePlay", () => ({ FreePlay: () => <div>standalone metronome</div> }));
@@ -69,17 +71,30 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+/** Rooms are fetched when they open; here from memory, but still not in the same breath. */
+const settle = async () => {
+  for (let wait = 0; wait < 200 && (!wait || host?.querySelector(".room-opening")); wait++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+};
+
 async function mountShell() {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(<App />));
+  await act(async () => root!.render(<MainApp />));
+  await settle();
   return host;
 }
 
 async function press(label: string) {
   const button = [...host!.querySelectorAll("button")].find((item) => item.textContent?.includes(label));
   await act(async () => button!.click());
+  await settle();
+}
+
+/** An instrument from the Tools menu. */
+async function pick(tool: string) {
+  await act(async () => host!.querySelector<HTMLButtonElement>(".tab-menu > button")!.click());
+  await press(tool);
 }
 
 it("opens free play from the real overview without an imported tune and returns home", async () => {
@@ -156,13 +171,13 @@ it("keeps AbyssalWater live and updates scene & topbar across Practice, Free pla
   expect(water().classList.contains("is-home")).toBe(true);
   expect(water().classList.contains("is-suspended")).toBe(false);
 
-  await press("Tuner");
+  await pick("Tuner");
   expect(currentTab()).toBe("Tuner");
   expect(water().classList.contains("is-tuner")).toBe(true);
   expect(water().classList.contains("is-suspended")).toBe(false);
   expect(element.querySelector(".guitar-tools.is-tuner")).toBeTruthy();
 
-  await press("Metronome");
+  await pick("Metronome");
   expect(currentTab()).toBe("Metronome");
   expect(water().classList.contains("is-metronome")).toBe(true);
   expect(water().classList.contains("is-suspended")).toBe(false);
@@ -184,11 +199,11 @@ it("keeps AbyssalWater live and updates scene & topbar across Practice, Free pla
   expect(currentTab()).toBe("Free play");
   expect(element.querySelector('[role="dialog"][aria-label="free play"]')).toBeTruthy();
 
-  await press("Tuner");
+  await pick("Tuner");
   expect(currentTab()).toBe("Tuner");
   expect(element.querySelector(".guitar-tools.is-tuner")).toBeTruthy();
 
-  await press("Metronome");
+  await pick("Metronome");
   expect(currentTab()).toBe("Metronome");
   expect(element.querySelector(".guitar-tools.is-metronome")).toBeTruthy();
 });
@@ -207,6 +222,30 @@ it("launches C thirds directly into a running exercise when clicked on the Home 
     autoStart: "true",
     parked: "false",
   });
+});
+
+it("closes the tool menu with Escape, before the room hears the key", async () => {
+  shell.overview.loading = false;
+  const element = await mountShell();
+  await press("Tools");
+  const menu = () => element.querySelector(".tool-menu");
+  expect([...menu()!.querySelectorAll("strong")].map((item) => item.textContent)).toEqual(["Sing", "Looper", "Record", "Tuner", "Metronome"]);
+  const heard = vi.fn();
+  window.addEventListener("keydown", heard);
+  await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  window.removeEventListener("keydown", heard);
+  expect(menu()).toBeNull();
+  expect(heard).not.toHaveBeenCalled();
+});
+
+it("opens a phone's microphone page without the app", async () => {
+  history.replaceState(null, "", "#mic=not-an-invite");
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  await act(async () => root!.render(<App />));
+  await vi.waitFor(async () => { await act(async () => undefined); expect(host!.querySelector(".rm-sender")).toBeTruthy(); }, 4000);
+  expect(host.querySelector(".app")).toBeNull();
+  history.replaceState(null, "", location.pathname);
 });
 
 it("keeps archive failures unknown with retry and resets history choices for another tune", async () => {

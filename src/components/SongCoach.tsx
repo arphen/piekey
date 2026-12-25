@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
 import { useWakeLock } from "../platform/useWakeLock";
 import { flushSync } from "react-dom";
-import * as Tone from "tone";
-import { ensureAudio } from "../audio/context";
 import { useOutputs } from "../audio/output";
 import type { InputApi } from "../listen/useInput";
 import { mod } from "../musicTheory";
@@ -122,13 +120,6 @@ const IDLE_MS = 2600; // then the corner buttons and the cursor fade
 
 const EMPTY_PLAN: SessionPlan = { ids: [], blocks: [], minutes: 0, why: "", arc: null };
 const NO_TUNES: { sheet: LeadSheet; tl: Timeline }[] = [];
-
-/** Prime sound from the opening click; a new microphone permission remains an explicit choice. Fullscreen is the player's own choice (settings). */
-export function openPractice(input: InputApi) {
-  ensureAudio();
-  void Tone.start().catch(() => undefined);
-  if (input.status === "idle" || input.status === "error") input.autoStart();
-}
 
 /** True once the mouse has been still for a while. */
 function useIdle(enabled: boolean): boolean {

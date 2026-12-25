@@ -183,7 +183,8 @@ function exportedSymbols(rel, text) {
 // `--check` both fail when a folder under src/ has no line here, so a new feature area cannot
 // silently drop out of the navigation the way hand-kept prose does.
 const NAVIGATION = [
-  [["src/App.tsx"], "app shell: Home, Curriculum, Library and Progress tabs plus the Play room, focused modes, tools, Devices, the shared mic input and the `{ tab, song, depth }` route mirrored into history."],
+  [["src/App.tsx"], "the entry: the app itself, or the page a phone opens to be its microphone; neither loads the other."],
+  [["src/shell/"], "app shell: `MainApp` (route, the parked Play room, instruments, Devices, the shared mic input), the `{ tab, song, depth }` route mirrored into history, `TopBar`, screen transitions, rooms loaded on demand, the order of all stylesheets."],
   [["src/core/"], "pure music domain: `contract.ts` shared types, keys/scales, fretboard, patterns, landings, shapes, Roman numerals, tune data."],
   [["src/musicTheory.ts", "src/pitchDetection.ts"], "shared pitch/note-name primitives and microphone analysis."],
   [["src/storage.ts"], "visible browser-save failures, pending writes and retry/read-through helpers."],

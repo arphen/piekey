@@ -28,7 +28,7 @@ import { UnitCard } from "./UnitCard";
 import { Score } from "./Score";
 import { GoalChooser } from "./GoalChooser";
 import { PracticeBriefPanel } from "./PracticeBriefPanel";
-import { openPractice } from "./SongCoach";
+import { openPractice } from "../audio/openPractice";
 import { downloadBlob } from "../platform/download";
 import { partDensity } from "../tunes/learn";
 import { CampfireView } from "./CampfireView";

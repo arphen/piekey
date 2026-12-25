@@ -10,7 +10,8 @@ import type { LeadSheet } from "../tunes/musicxml";
 import { buildTimeline, type Timeline } from "../tunes/order";
 import { Glyph } from "./Glyph";
 import { UnitCard } from "./UnitCard";
-import { openPractice, SongCoach } from "./SongCoach";
+import { openPractice } from "../audio/openPractice";
+import { SongCoach } from "./SongCoach";
 import "../overview/focus.css";
 
 type Mode = Exclude<Focus, "all">;

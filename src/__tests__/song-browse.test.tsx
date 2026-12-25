@@ -53,8 +53,8 @@ vi.mock("../components/Score", () => ({
     </div>
   ),
 }));
+vi.mock("../audio/openPractice", () => ({ openPractice: browser.openPractice }));
 vi.mock("../components/SongCoach", () => ({
-  openPractice: browser.openPractice,
   SongCoach: ({ sheet, initialCardId, skipSongs, onClose, onTune }: { sheet: LeadSheet; initialCardId?: string; skipSongs?: ReadonlySet<string>; onClose(): void; onTune?(id: string): void }) => (
     <div data-coach={sheet.id} data-card={initialCardId} data-skip={skipSongs ? [...skipSongs].join(",") : ""}><button onClick={onClose}>Return to Songs</button><button onClick={() => onTune?.(browser.nextTune)}>Choose another tune</button></div>
   ),
