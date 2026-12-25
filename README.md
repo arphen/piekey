@@ -18,7 +18,7 @@ Source repository: [arphen/piekey](https://github.com/arphen/piekey).
 - **Library** — every song as a card: in/out of the next session, play it, remove
   (practice history is kept), import a score or add a demo. Opening a card shows the song's page:
   the score, a phrase strip filled as each phrase climbs the box, exact start/end passages,
-  listening/looping and launching exactly that passage. Backup tools sit behind **Backup & tools**.
+  listening/looping and launching exactly that passage. Backup tools sit behind **Manage**.
 - **Progress** — musical goals, historical task records, observed practice patterns and recordings.
   Compare any two retained takes with tempo, task, score-version and assistance context.
   Exercise history reads the captured tune journal beyond the recent-attempt limit, with dated
