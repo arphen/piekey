@@ -791,6 +791,28 @@ export class OneShots {
   }
 
   /** Silences everything sounding; `fade` (a time constant, in seconds) lets it die away instead of cutting. */
+  /** Take back what is booked from `atS` on and has not begun; what sounds rings on. */
+  cancelFrom(atS: number): void {
+    const now = rawContext().currentTime;
+    for (const v of this.active) {
+      if (v.start <= now || v.start < atS) continue;
+      try {
+        v.src.stop(now);
+      } catch {
+        /* already ended */
+      }
+      this.active.delete(v);
+    }
+  }
+
+  /** When the latest of the voices still sounding began (audio clock). */
+  lastStart(): number {
+    const now = rawContext().currentTime;
+    let last = -Infinity;
+    for (const v of this.active) if (v.start <= now && v.start > last) last = v.start;
+    return last;
+  }
+
   stopAll(fade = 0.015): void {
     const now = rawContext().currentTime;
     for (const v of this.active) {

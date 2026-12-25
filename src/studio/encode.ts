@@ -521,6 +521,8 @@ export function muxAacToM4a(options: {
   return concatBytes([ftyp, moov, mdat]);
 }
 
+const MAX_QUEUED = 32; // blocks the encoder has not got to
+
 interface AacAudioEncoderConfig extends AudioEncoderConfig {
   aac?: { format?: "aac" | "adts" };
 }
@@ -587,44 +589,48 @@ export async function encodeM4a(mix: RenderedMix): Promise<Uint8Array> {
     },
   });
 
-  const config: AacAudioEncoderConfig = {
-    codec: "mp4a.40.2",
-    sampleRate: targetSr,
-    numberOfChannels: channels,
-    bitrate,
-    aac: { format: "aac" },
-  };
-  const support = await AudioEncoder.isConfigSupported(config);
-  if (!support.supported) {
-    encoder.close();
-    throw new Error("AAC-LC encoding is not supported on this platform.");
-  }
-  encoder.configure(support.config ?? config);
-
-  // Feed planar float32 chunks in 4096-sample blocks (4 AAC frames at a time).
-  const BLOCK = 4096;
-  for (let offset = 0; offset < totalFrames; offset += BLOCK) {
-    if (encoderError) break;
-    const count = Math.min(BLOCK, totalFrames - offset);
-    const planar = new Float32Array(count * channels);
-    planar.set(left.subarray(offset, offset + count), 0);
-    if (right) planar.set(right.subarray(offset, offset + count), count);
-
-    const timestampUs = Math.round((offset / targetSr) * 1_000_000);
-    const audioData = new AudioData({
-      format: "f32-planar",
+  try {
+    const config: AacAudioEncoderConfig = {
+      codec: "mp4a.40.2",
       sampleRate: targetSr,
-      numberOfFrames: count,
       numberOfChannels: channels,
-      timestamp: timestampUs,
-      data: planar,
-    });
-    encoder.encode(audioData);
-    audioData.close();
-  }
+      bitrate,
+      aac: { format: "aac" },
+    };
+    const support = await AudioEncoder.isConfigSupported(config);
+    if (!support.supported) throw new Error("AAC-LC encoding is not supported on this platform.");
+    encoder.configure(support.config ?? config);
 
-  await encoder.flush();
-  encoder.close();
+    // Feed planar float32 chunks in 4096-sample blocks (4 AAC frames at a time).
+    const BLOCK = 4096;
+    for (let offset = 0; offset < totalFrames && !encoderError; offset += BLOCK) {
+      const count = Math.min(BLOCK, totalFrames - offset);
+      const planar = new Float32Array(count * channels);
+      planar.set(left.subarray(offset, offset + count), 0);
+      if (right) planar.set(right.subarray(offset, offset + count), count);
+      const audioData = new AudioData({
+        format: "f32-planar",
+        sampleRate: targetSr,
+        numberOfFrames: count,
+        numberOfChannels: channels,
+        timestamp: Math.round((offset / targetSr) * 1_000_000),
+        data: planar,
+      });
+      try {
+        encoder.encode(audioData);
+      } finally {
+        audioData.close();
+      }
+      // Let it work off what it has: a long recording handed over at once is all in memory twice
+      while (encoder.encodeQueueSize > MAX_QUEUED && !encoderError) await new Promise((resolve) => setTimeout(resolve, 4));
+    }
+    if (!encoderError) await encoder.flush();
+  } catch (error) {
+    // A failed encoder closes itself, and the next call then only says so: the first error is the real one
+    throw encoderError ?? error;
+  } finally {
+    if (encoder.state !== "closed") encoder.close();
+  }
   if (encoderError) throw encoderError;
   if (encodedFrames.length === 0) throw new Error("AAC encoder produced no audio frames.");
 
@@ -654,16 +660,4 @@ export async function exportStudioProject(
   const bytes = encodeWav(mix);
   const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "audio/wav" });
   return { blob, format: "wav", mimeType: "audio/wav", byteLength: bytes.byteLength };
-}
-
-/** Trigger a browser file download with a clean filename. */
-export function triggerAudioDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }

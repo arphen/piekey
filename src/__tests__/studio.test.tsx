@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
+import { float32ToInt16, int16ToFloat32 } from "../platform/idb";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,8 +14,6 @@ import {
 import {
   computePeaks,
   effectiveTrimBounds,
-  float32ToInt16,
-  int16ToFloat32,
   sanitizeFilename,
   type StudioRecordingMeta,
 } from "../studio/model";

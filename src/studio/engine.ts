@@ -126,6 +126,10 @@ interface PlayingChannel {
 
 /** Playback is booked this far ahead: the audio thread works in bursts of up to ~25 ms. */
 const START_LEAD_S = 0.05;
+const COUNT_LEAD_S = 0.04;
+/** Recording starts this long before Beat 1, so an early pick is in the take. */
+const CAPTURE_AHEAD_S = 0.08;
+export const clickBeatS = (bpm: number) => 60 / Math.max(40, Math.min(240, bpm));
 
 export interface LiveInputMeter {
   rms: number;
@@ -185,6 +189,7 @@ export class StudioAudioEngine {
   private countInTimer: number | null = null;
   private nextClickTime = 0;
   private clickBeat = 0;
+  private beatOneAtS: number | null = null; // audio clock
 
   async init(): Promise<number> {
     ensureAudio();
@@ -431,7 +436,8 @@ export class StudioAudioEngine {
   beginCapture(): void {
     this.capturedChunks = [];
     this.capturedSamples = 0;
-    this.captureAgainstS = null;
+    this.captureAgainstS = this.playing ? this.playStartCtxTime : null; // tracks can be booked before recording starts
+    if (this.clickTimer === null) this.beatOneAtS = null;
     this.livePeaks = [];
     this.peakAccMin = 0;
     this.peakAccMax = 0;
@@ -444,6 +450,11 @@ export class StudioAudioEngine {
     this.capturePaused = paused;
   }
 
+  /** The audio clock, seconds. */
+  get clockS(): number {
+    return this.rawCtx?.currentTime ?? 0;
+  }
+
   get isCapturing(): boolean {
     return this.capturing;
   }
@@ -452,7 +463,7 @@ export class StudioAudioEngine {
    * The finished take. An overdub is cut to start where the tracks it was played along to started: those
    * come in a little after recording does, and what was played to them arrives a round trip later.
    */
-  finishCapture(overdub = false): { sampleRate: number; samples: Float32Array } {
+  finishCapture(overdub = false): { sampleRate: number; samples: Float32Array; beatOneS?: number } {
     this.capturing = false;
     this.capturePaused = false;
     const total = this.capturedSamples;
@@ -471,26 +482,34 @@ export class StudioAudioEngine {
     const lead = overdub ? ahead + this.estimatedRoundTripS() * sr : 0;
     const cut = Math.max(0, Math.min(Math.max(0, joined.length - 1), Math.round(lead)));
     const trimmed = cut > 0 ? joined.subarray(cut) : joined;
-    return { sampleRate: this.sampleRate, samples: new Float32Array(trimmed) };
+    // Where the click's Beat 1 lies in the take, so a later overdub's click falls on it again
+    const beatOneS = this.beatOneAtS === null ? undefined : this.beatOneAtS - (this.captureStartFrame + cut) / sr + this.estimatedRoundTripS();
+    return { sampleRate: this.sampleRate, samples: new Float32Array(trimmed), ...(beatOneS === undefined ? {} : { beatOneS }) };
   }
 
   // ---------- Optional click & 1-bar count-in (never mixed into recorded guitar PCM) ----------
 
-  startCountIn(bpm: number, beats: number, onBeat: (beat: number) => void, onDone: () => void): void {
+  /**
+   * One bar of clicks. Returns when the bar is over (audio clock, seconds): what follows, the tracks played along
+   * to and the click, is booked for that moment now, instead of started by a timer that comes late.
+   * `onDone` runs just before it.
+   */
+  startCountIn(bpm: number, beats: number, onBeat: (beat: number) => void, onDone: () => void): number {
     this.stopClick();
     const raw = this.rawCtx;
     const bus = this.clickBus;
-    const beatS = 60 / Math.max(40, Math.min(240, bpm));
-    const now = raw ? raw.currentTime + 0.04 : 0;
-
+    const beatS = clickBeatS(bpm);
+    const from = (raw?.currentTime ?? 0) + COUNT_LEAD_S;
+    const until = from + beats * beatS;
     if (raw && bus) {
       for (let i = 0; i < beats; i++) {
-        this.shots.play(clickBuffer(i === 0), bus.node, now + i * beatS, i === 0 ? 0.82 : 0.56);
+        this.shots.play(clickBuffer(i === 0), bus.node, from + i * beatS, i === 0 ? 0.82 : 0.56);
       }
     }
 
     let step = 0;
     onBeat(0);
+    const waitMs = (atS: number) => Math.max(0, (raw ? atS - raw.currentTime : beatS) * 1000);
     const tick = () => {
       step++;
       if (step >= beats) {
@@ -499,19 +518,23 @@ export class StudioAudioEngine {
         return;
       }
       onBeat(step);
-      this.countInTimer = window.setTimeout(tick, beatS * 1000);
+      this.countInTimer = window.setTimeout(tick, waitMs(step + 1 < beats ? from + (step + 1) * beatS : until - CAPTURE_AHEAD_S));
     };
-    this.countInTimer = window.setTimeout(tick, beatS * 1000);
+    this.countInTimer = window.setTimeout(tick, waitMs(beats > 1 ? from + beatS : until - CAPTURE_AHEAD_S));
+    return until;
   }
 
-  startClick(bpm: number, beatsPerBar = 4): void {
-    this.stopClick();
+  /** The metronome, from `atS` on (or now), `beat` beats into a bar. Leaves a count-in under way alone. */
+  startClick(bpm: number, beatsPerBar = 4, atS?: number, beat = 0): void {
     const raw = this.rawCtx;
     const bus = this.clickBus;
     if (!raw || !bus) return;
-    const beatS = 60 / Math.max(40, Math.min(240, bpm));
-    this.nextClickTime = raw.currentTime + 0.03;
-    this.clickBeat = 0;
+    if (atS === undefined) this.stopClick();
+    else if (this.clickTimer !== null) window.clearInterval(this.clickTimer);
+    const beatS = clickBeatS(bpm);
+    this.nextClickTime = atS ?? raw.currentTime + 0.03;
+    this.clickBeat = beat;
+    this.beatOneAtS = this.nextClickTime - beat * beatS;
 
     const schedule = () => {
       if (!this.rawCtx || !this.clickBus) return;
@@ -552,6 +575,7 @@ export class StudioAudioEngine {
     endS: number,
     soloId: string | null,
     onEnded: () => void,
+    atS?: number, // when to start (audio clock); as soon as possible without it
   ): Promise<void> {
     this.stopPlayback();
     const gen = this.playGen;
@@ -658,13 +682,13 @@ export class StudioAudioEngine {
     this.applyMixTrim(true);
 
     // Only now that every track is built, which takes a while for long ones: they have to start together
-    const startAt = onSample(raw.currentTime + START_LEAD_S);
+    const startAt = onSample(Math.max(raw.currentTime + START_LEAD_S, atS ?? 0));
     this.playStartCtxTime = startAt;
     this.playing = true;
     for (const start of starts) start(startAt);
     if (this.capturing) this.captureAgainstS = startAt;
 
-    const totalMs = Math.max(20, (endS - fromS + START_LEAD_S) * 1000 + 40);
+    const totalMs = Math.max(20, (endS - fromS + startAt - raw.currentTime) * 1000 + 40);
     this.playEndTimer = window.setTimeout(() => {
       this.playEndTimer = null;
       const cb = this.onPlaybackEnded;

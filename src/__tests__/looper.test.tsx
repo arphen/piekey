@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { IDBFactory } from "fake-indexeddb";
+import { float32ToInt16, int16ToFloat32 } from "../platform/idb";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -23,10 +24,8 @@ import {
 import { detectLoopTransients } from "../looper/onsets";
 import { LooperAudioEngine } from "../looper/engine";
 import {
-  decodeLoopPcm16,
   deleteLoopSession,
   duplicateLoopSession,
-  encodeLoopPcm16,
   formatLoopAge,
   formatLoopBytes,
   listLoopSessions,
@@ -1339,7 +1338,7 @@ describe("looper DSP alignment & audio conditioning", () => {
     // PCM16 round-trip fidelity + sample-rate linear resampling (44.1 kHz -> 48 kHz)
     const src = new Float32Array(256);
     for (let i = 0; i < src.length; i++) src[i] = Math.sin((2 * Math.PI * i) / 32) * 0.7;
-    const decoded = decodeLoopPcm16(encodeLoopPcm16(src));
+    const decoded = int16ToFloat32(float32ToInt16(src));
     expect(decoded.length).toBe(src.length);
     for (let i = 0; i < src.length; i++) {
       expect(Math.abs(decoded[i] - src[i])).toBeLessThan(1e-4);

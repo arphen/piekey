@@ -403,7 +403,15 @@ export class LooperAudioEngine {
   }
 
   get sampleRate(): number {
-    return this.rawCtx?.sampleRate ?? 48000;
+    if (this.rawCtx) return this.rawCtx.sampleRate;
+    // Asked before anything has played, when a saved loop is opened: the device decides, not a guess. A loop
+    // fitted to the wrong rate plays slow and flat.
+    try {
+      ensureAudio();
+      return Tone.getContext().rawContext.sampleRate || 48000;
+    } catch {
+      return 48000;
+    }
   }
 
   /** Current integer sample frame on the shared AudioContext clock. */
@@ -2012,6 +2020,10 @@ export class LooperAudioEngine {
 
     const elapsedSteps = Math.floor((now - firstStepTime) / stepS);
     this.nextScheduledStep = Math.max(startIndex, startIndex + Math.max(0, elapsedSteps));
+    // Restarted on a new grid while playing: hits already booked for it must not sound as well, and the one just
+    // heard is not played again
+    this.shots.cancelFrom(firstStepTime - 0.05);
+    const heardS = this.shots.lastStart();
 
     const schedule = () => {
       if (!this.transportPlaying || !this.rawCtx || !this.grooveBus) return;
@@ -2032,7 +2044,7 @@ export class LooperAudioEngine {
         const t = this.cycleStartTime + step * curStepS + swingOffset;
         if (t > horizon) break;
         this.nextScheduledStep++;
-        if (t < this.rawCtx.currentTime - 0.04) continue;
+        if (t < this.rawCtx.currentTime - 0.04 || Math.abs(t - heardS) < 0.06) continue;
 
         const counting = step < 0;
         const beatNum = Math.floor(step / 2);

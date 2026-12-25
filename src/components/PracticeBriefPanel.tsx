@@ -1,3 +1,4 @@
+import { downloadBlob } from "../platform/download";
 import { useMemo, useRef, useState } from "react";
 import { GOAL_LABELS } from "../song/goals";
 import type { BriefDays, BriefScope, PracticeBrief } from "../agent/brief";
@@ -41,12 +42,7 @@ export function PracticeBriefPanel({ brief, scope, days, hasTune, busy, onScope,
   const download = () => {
     if (!brief) return;
     try {
-      const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `fretboard-practice-brief-${brief.window.endDay}.json`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadBlob(new Blob([json], { type: "application/json" }), `fretboard-practice-brief-${brief.window.endDay}.json`);
     } catch {
       setStatus("The download could not start. Copy the brief instead.");
     }

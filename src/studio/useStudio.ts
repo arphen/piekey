@@ -1,8 +1,9 @@
+import { downloadBlob } from "../platform/download";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { InputApi } from "../listen/useInput";
 import { clampToolBpm } from "../tools/timing";
-import { exportStudioProject, isM4aEncodingSupported, triggerAudioDownload } from "./encode";
-import { StudioAudioEngine, type LiveInputMeter, type StudioTrackPlayback } from "./engine";
+import { exportStudioProject, isM4aEncodingSupported } from "./encode";
+import { StudioAudioEngine, type LiveInputMeter, type StudioTrackPlayback, clickBeatS } from "./engine";
 import {
   computePeaks,
   defaultRecordingTitle,
@@ -96,7 +97,6 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
   const [statusNote, setStatusNote] = useState("Ready to record. Hit Record or press R.");
   const [error, setError] = useState("");
 
-  const audioCacheRef = useRef(new Map<string, { sampleRate: number; samples: Float32Array }>());
   const recordModeRef = useRef<"new" | "overdub">("new");
   const overdubStartSRef = useRef(0);
   const activeIdRef = useRef<string | null>(null);
@@ -166,12 +166,7 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
   // Preload active project's track PCM into memory for instant playback & export.
   useEffect(() => {
     if (!activeProject) return;
-    let alive = true;
-    void loadStudioProjectAudio(activeProject).then((loaded) => {
-      if (!alive) return;
-      for (const [trackId, data] of loaded) audioCacheRef.current.set(trackId, data);
-    });
-    return () => { alive = false; };
+    void loadStudioProjectAudio(activeProject);
   }, [activeProject]);
 
   const persistMeta = useCallback((next: StudioRecordingMeta) => {
@@ -192,41 +187,20 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
     }
   }, [engine]);
 
-  const ensureAudioLoaded = useCallback(async (meta: StudioRecordingMeta) => {
-    const missing = meta.tracks.some((t) => !audioCacheRef.current.has(t.id));
-    if (missing) {
-      const loaded = await loadStudioProjectAudio(meta);
-      for (const [k, v] of loaded) audioCacheRef.current.set(k, v);
-    }
-    const map = new Map<string, { sampleRate: number; samples: Float32Array }>();
-    for (const t of meta.tracks) {
-      const found = audioCacheRef.current.get(t.id);
-      if (found) map.set(t.id, found);
-    }
-    return map;
+  const playableTracks = useCallback(async (meta: StudioRecordingMeta): Promise<StudioTrackPlayback[]> => {
+    const audio = await loadStudioProjectAudio(meta);
+    return meta.tracks.flatMap(({ id, offsetS, volume, pan, tone, muted }) => {
+      const found = audio.get(id);
+      return found ? [{ id, samples: found.samples, sampleRate: found.sampleRate, offsetS, volume, pan, tone, muted }] : [];
+    });
   }, []);
 
   const playFrom = useCallback(async (meta: StudioRecordingMeta, fromS: number) => {
     setError("");
-    const audioMap = await ensureAudioLoaded(meta);
+    const playable = await playableTracks(meta);
     const { startS, endS } = effectiveTrimBounds(meta);
     if (endS <= startS) return;
     const clampedFrom = fromS >= endS - 0.05 || fromS < startS ? startS : fromS;
-    const playable: StudioTrackPlayback[] = [];
-    for (const t of meta.tracks) {
-      const a = audioMap.get(t.id);
-      if (!a) continue;
-      playable.push({
-        id: t.id,
-        samples: a.samples,
-        sampleRate: a.sampleRate,
-        offsetS: t.offsetS,
-        volume: t.volume,
-        pan: t.pan,
-        tone: t.tone,
-        muted: t.muted,
-      });
-    }
     if (playable.length === 0) {
       setError("Audio data for this recording is unavailable.");
       return;
@@ -237,7 +211,7 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
       setPlayheadS(startS);
       setPhase("idle");
     });
-  }, [engine, ensureAudioLoaded]);
+  }, [engine, playableTracks]);
 
   const togglePlayPause = useCallback(() => {
     if (phaseRef.current === "recording" || phaseRef.current === "count-in") return;
@@ -263,44 +237,33 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
     }
   }, [playFrom]);
 
-  const beginLiveCapture = useCallback(async (mode: "new" | "overdub") => {
-    const current = projectsRef.current.find((p) => p.id === activeIdRef.current) ?? null;
+  /**
+   * Everything a take is played to, booked on the audio clock in one go: the tracks so far and the click, whose
+   * Beat 1 is theirs. `beatOneAtS` is where the count-in leads to; without one, recording starts at once.
+   */
+  const bookBacking = useCallback(async (backing: StudioRecordingMeta | null, playable: StudioTrackPlayback[], beatOneAtS: number | null) => {
+    const beatS = clickBeatS(bpm);
+    const { startS, endS } = backing ? effectiveTrimBounds(backing) : { startS: 0, endS: 0 };
+    // How far into the music the first beat after the trim lies, and which beat of its bar that is
+    const beatsIn = Math.ceil((startS - (backing?.beatOneS ?? startS)) / beatS - 1e-6);
+    const untilBeat = Math.max(0, (backing?.beatOneS ?? startS) + beatsIn * beatS - startS);
+    const at = beatOneAtS ?? engine.clockS + 0.15 + untilBeat;
+    overdubStartSRef.current = startS;
+    if (backing && playable.length > 0)
+      await engine.startPlayback(playable, startS, Math.max(endS, backing.durationS), soloRef.current, () => {
+        // Backing tracks finished while user can keep recording tail freely.
+      }, at - untilBeat);
+    if (clickEnabled) engine.startClick(bpm, 4, at, ((beatsIn % 4) + 4) % 4);
+  }, [bpm, clickEnabled, engine]);
+
+  const beginLiveCapture = useCallback((mode: "new" | "overdub", tracks: number) => {
     recordModeRef.current = mode;
     setPhase("recording");
     engine.beginCapture();
-    if (clickEnabled) engine.startClick(bpm, 4);
-
-    if (mode === "overdub" && current && current.tracks.length > 0) {
-      const { startS, endS } = effectiveTrimBounds(current);
-      overdubStartSRef.current = startS;
-      const audioMap = await ensureAudioLoaded(current);
-      if (!engine.isCapturing) return; // stopped while loading
-      const playable: StudioTrackPlayback[] = [];
-      for (const t of current.tracks) {
-        const a = audioMap.get(t.id);
-        if (!a) continue;
-        playable.push({
-          id: t.id,
-          samples: a.samples,
-          sampleRate: a.sampleRate,
-          offsetS: t.offsetS,
-          volume: t.volume,
-          pan: t.pan,
-          tone: t.tone,
-          muted: t.muted,
-        });
-      }
-      if (playable.length > 0) {
-        await engine.startPlayback(playable, startS, Math.max(endS, current.durationS), soloRef.current, () => {
-          // Backing tracks finished while user can keep recording tail freely.
-        });
-      }
-      setStatusNote(`Overdubbing Track ${current.tracks.length + 1}… press Stop or R when finished.`);
-    } else {
-      overdubStartSRef.current = 0;
-      setStatusNote("Recording… play freely, then press Stop or R.");
-    }
-  }, [bpm, clickEnabled, engine, ensureAudioLoaded]);
+    setStatusNote(mode === "overdub" && tracks > 0
+      ? `Overdubbing Track ${tracks + 1}… press Stop or R when finished.`
+      : "Recording… play freely, then press Stop or R.");
+  }, [engine]);
 
   const startRecording = useCallback((mode: "new" | "overdub" = "new") => {
     setError("");
@@ -324,28 +287,31 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
           setError("Could not connect audio input for recording.");
           return;
         }
+        // Loaded before anything is counted: reading long tracks takes longer than a beat
+        const current = projectsRef.current.find((p) => p.id === activeIdRef.current) ?? null;
+        const backing = mode === "overdub" && current && current.tracks.length > 0 ? current : null;
+        const playable = backing ? await playableTracks(backing) : [];
+        const tracks = backing?.tracks.length ?? 0;
         if (countInEnabled) {
           setPhase("count-in");
           setCountInBeat(0);
           setStatusNote("Count-in…");
-          engine.startCountIn(
-            bpm,
-            4,
-            (b) => setCountInBeat(b),
-            () => { void beginLiveCapture(mode); },
-          );
+          const beatOneAtS = engine.startCountIn(bpm, 4, (b) => setCountInBeat(b), () => beginLiveCapture(mode, tracks));
+          await bookBacking(backing, playable, beatOneAtS);
         } else {
-          await beginLiveCapture(mode);
+          beginLiveCapture(mode, tracks);
+          await bookBacking(backing, playable, null);
         }
       } catch (err) {
         setPhase("idle");
         setError(err instanceof Error ? err.message : "Could not start recording.");
       }
     })();
-  }, [beginLiveCapture, bpm, countInEnabled, engine, input]);
+  }, [beginLiveCapture, bookBacking, playableTracks, bpm, countInEnabled, engine, input]);
 
   const stopRecording = useCallback(() => {
     if (phaseRef.current === "count-in") {
+      engine.stopPlayback();
       engine.stopClick();
       setPhase("idle");
       setStatusNote("Count-in cancelled.");
@@ -356,7 +322,7 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
     engine.stopClick();
 
     const mode = recordModeRef.current;
-    const { sampleRate, samples } = engine.finishCapture(mode === "overdub");
+    const { sampleRate, samples, beatOneS } = engine.finishCapture(mode === "overdub");
     setPhase("idle");
 
     if (samples.length < Math.round(sampleRate * 0.15)) {
@@ -393,7 +359,6 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
         trimEndS: current.trimEndS >= current.durationS - 0.05 ? nextDuration : Math.min(current.trimEndS, nextDuration),
         tracks,
       };
-      audioCacheRef.current.set(trackId, { sampleRate, samples });
       persistMeta(nextMeta);
       void saveStudioTrackAudio(nextMeta.id, trackId, sampleRate, samples);
       setPlayheadS(effectiveTrimBounds(nextMeta).startS);
@@ -428,9 +393,9 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
       trimEndS: durationS,
       normalize: true,
       bpm: clickEnabled ? bpm : null,
+      ...(clickEnabled && beatOneS !== undefined ? { beatOneS } : {}),
       tracks: [track],
     };
-    audioCacheRef.current.set(trackId, { sampleRate, samples });
     setActiveId(projectId);
     setSoloId(null);
     setPlayheadS(0);
@@ -525,8 +490,7 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
     if (!current) return;
     stopPlayback();
     const remaining = current.tracks.filter((t) => t.id !== trackId);
-    audioCacheRef.current.delete(trackId);
-    void deleteStudioTrackAudio(trackId);
+    void deleteStudioTrackAudio(current.id, trackId);
     if (remaining.length === 0) {
       void deleteStudioProject(current);
       setProjects((prev) => prev.filter((p) => p.id !== current.id));
@@ -552,7 +516,6 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
     const target = projectsRef.current.find((p) => p.id === id);
     if (!target) return;
     if (activeIdRef.current === id) stopPlayback();
-    for (const t of target.tracks) audioCacheRef.current.delete(t.id);
     setProjects((prev) => {
       const next = prev.filter((p) => p.id !== id);
       if (activeIdRef.current === id) {
@@ -567,38 +530,38 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
     setStatusNote(`Deleted "${target.title}".`);
   }, [stopPlayback]);
 
+  /** The file asked for, or a WAV where this browser turns out not to encode the smaller one. */
+  const exportOrWav = useCallback(async (target: StudioRecordingMeta, format: "m4a" | "wav") => {
+    const audioMap = await loadStudioProjectAudio(target);
+    const solo = target.id === activeIdRef.current ? soloRef.current : null;
+    let result;
+    try {
+      result = await exportStudioProject(target, audioMap, format, solo);
+    } catch (err) {
+      if (format !== "m4a") throw err;
+      result = await exportStudioProject(target, audioMap, "wav", solo);
+      setM4aSupported(false);
+    }
+    return { result, filename: sanitizeFilename(target.title, result.format) };
+  }, []);
+
   const downloadProject = useCallback(async (format: "m4a" | "wav", projectId?: string) => {
     const target = projectsRef.current.find((p) => p.id === (projectId ?? activeIdRef.current));
     if (!target || target.tracks.length === 0) return;
     setError("");
     setExporting(format);
     try {
-      const audioMap = await ensureAudioLoaded(target);
-      let usedFormat = format;
-      let result;
-      try {
-        result = await exportStudioProject(target, audioMap, format, target.id === activeIdRef.current ? soloRef.current : null);
-      } catch (err) {
-        if (format === "m4a") {
-          usedFormat = "wav";
-          result = await exportStudioProject(target, audioMap, "wav", target.id === activeIdRef.current ? soloRef.current : null);
-          setM4aSupported(false);
-          setStatusNote("M4A encoding unavailable in this browser — downloaded lossless WAV instead.");
-        } else {
-          throw err;
-        }
-      }
-      const filename = sanitizeFilename(target.title, usedFormat);
-      triggerAudioDownload(result.blob, filename);
-      if (usedFormat === format) {
-        setStatusNote(`Downloaded ${filename} (${(result.byteLength / (1024 * 1024)).toFixed(2)} MB)`);
-      }
+      const { result, filename } = await exportOrWav(target, format);
+      downloadBlob(result.blob, filename);
+      setStatusNote(result.format === format
+        ? `Downloaded ${filename} (${(result.byteLength / (1024 * 1024)).toFixed(2)} MB)`
+        : "M4A encoding unavailable in this browser — downloaded lossless WAV instead.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Export failed.");
     } finally {
       setExporting(null);
     }
-  }, [ensureAudioLoaded]);
+  }, [exportOrWav]);
 
   const shareProject = useCallback(async (projectId?: string) => {
     const target = projectsRef.current.find((p) => p.id === (projectId ?? activeIdRef.current));
@@ -606,10 +569,7 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
     setError("");
     setExporting("share");
     try {
-      const audioMap = await ensureAudioLoaded(target);
-      const preferred: "m4a" | "wav" = m4aSupported ? "m4a" : "wav";
-      const result = await exportStudioProject(target, audioMap, preferred, target.id === activeIdRef.current ? soloRef.current : null);
-      const filename = sanitizeFilename(target.title, result.format);
+      const { result, filename } = await exportOrWav(target, m4aSupported ? "m4a" : "wav");
       const file = new File([result.blob], filename, { type: result.mimeType });
       await navigator.share({ title: target.title, files: [file] });
       setStatusNote(`Shared ${filename}`);
@@ -619,7 +579,7 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
     } finally {
       setExporting(null);
     }
-  }, [canShareFiles, ensureAudioLoaded, m4aSupported]);
+  }, [canShareFiles, exportOrWav, m4aSupported]);
 
   const importFile = useCallback(async (file: File, target: "new" | "track" = "new") => {
     setError("");
@@ -656,7 +616,6 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
           trimEndS: Math.max(current.trimEndS, nextDuration),
           tracks,
         };
-        audioCacheRef.current.set(trackId, { sampleRate, samples });
         persistMeta(nextMeta);
         void saveStudioTrackAudio(nextMeta.id, trackId, sampleRate, samples);
         setStatusNote(`Added track "${newTrack.name}".`);
@@ -690,7 +649,6 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
           peaks,
         }],
       };
-      audioCacheRef.current.set(trackId, { sampleRate, samples });
       setActiveId(projectId);
       setSoloId(null);
       setPlayheadS(0);

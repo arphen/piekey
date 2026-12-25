@@ -29,6 +29,7 @@ import { Score } from "./Score";
 import { GoalChooser } from "./GoalChooser";
 import { PracticeBriefPanel } from "./PracticeBriefPanel";
 import { openPractice } from "./SongCoach";
+import { downloadBlob } from "../platform/download";
 import { partDensity } from "../tunes/learn";
 import { CampfireView } from "./CampfireView";
 import { claimSpace } from "./keyboard";
@@ -443,12 +444,7 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
     setBusy(true);
     try {
       const backup = await createBackup();
-      const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `fretboard-practice-${backup.createdAt.slice(0, 10)}.json`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadBlob(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }), `fretboard-practice-${backup.createdAt.slice(0, 10)}.json`);
       setNotice("Backup exported: tunes, settings and practice history. Audio recordings are kept on this browser and are not included.");
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "The backup could not be exported.");
@@ -592,12 +588,7 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
   }, [demoToListen, loading, busy, sheet?.id, start]);
   const downloadDemo = (demo: DemoTune) => {
     try {
-      const url = URL.createObjectURL(new Blob([demo.entry.xml], { type: "application/vnd.recordare.musicxml+xml" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${demo.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "guitar-study"}.musicxml`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadBlob(new Blob([demo.entry.xml], { type: "application/vnd.recordare.musicxml+xml" }), `${demo.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "guitar-study"}.musicxml`);
     } catch {
       setLoadError("The score could not be downloaded. You can still open and play it here.");
     }

@@ -123,6 +123,8 @@ export interface StudioRecordingMeta {
   normalize: boolean;
   /** Optional click BPM used during recording. */
   bpm: number | null;
+  /** Where the click's Beat 1 lies on the timeline, when there was a click. */
+  beatOneS?: number;
   tracks: StudioTrackMeta[];
 }
 
@@ -234,26 +236,6 @@ export function computePeaks(samples: Float32Array, buckets = 240): WaveformPeak
       if (s > max) max = s;
     }
     out[b] = { min: Math.round(min * 1000) / 1000, max: Math.round(max * 1000) / 1000 };
-  }
-  return out;
-}
-
-/** Convert Float32 PCM (-1..1) to compact 16-bit signed PCM for IndexedDB storage. */
-export function float32ToInt16(samples: Float32Array): Int16Array {
-  const out = new Int16Array(samples.length);
-  for (let i = 0; i < samples.length; i++) {
-    const clamped = Math.max(-1, Math.min(1, samples[i]));
-    out[i] = clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff);
-  }
-  return out;
-}
-
-/** Convert stored 16-bit signed PCM back to Float32 (-1..1) for playback/mixing. */
-export function int16ToFloat32(pcm: Int16Array): Float32Array {
-  const out = new Float32Array(pcm.length);
-  for (let i = 0; i < pcm.length; i++) {
-    const s = pcm[i];
-    out[i] = s < 0 ? s / 0x8000 : s / 0x7fff;
   }
   return out;
 }

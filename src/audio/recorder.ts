@@ -1,4 +1,5 @@
 // The player's own sound stays recoverable in this page until IndexedDB commits it.
+import { ensureStore, openDatabase } from "../platform/idb";
 import { clearStorageError, reportStorageError } from "../storage";
 import type { AttemptConditions } from "../song/leitner";
 
@@ -38,28 +39,7 @@ function status(id: string, value: RecordingSaveStatus) {
   listeners.forEach((listener) => listener());
 }
 
-function open(): Promise<IDBDatabase | null> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (db: IDBDatabase | null) => {
-      if (settled) { db?.close(); return; }
-      settled = true;
-      resolve(db);
-    };
-    try {
-      const req = indexedDB.open(DB, 1);
-      req.onupgradeneeded = () => {
-        const store = req.result.createObjectStore(STORE, { keyPath: "id" });
-        store.createIndex("tune", "tuneId");
-      };
-      req.onsuccess = () => {
-        req.result.onversionchange = () => req.result.close();
-        finish(req.result);
-      };
-      req.onerror = req.onblocked = () => finish(null);
-    } catch { finish(null); }
-  });
-}
+const open = () => openDatabase(DB, 1, (db) => ensureStore(db, STORE, "id", { name: "tune", on: "tuneId" }));
 
 function all(db: IDBDatabase, tuneId: string): Promise<StoredTake[]> {
   return new Promise((resolve, reject) => {

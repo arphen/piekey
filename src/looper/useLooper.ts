@@ -1,3 +1,4 @@
+import { downloadBlob } from "../platform/download";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Tone from "tone";
 import { savedOutput } from "../audio/output";
@@ -1190,7 +1191,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
             return;
           }
           applyLoadedSession(loaded, true);
-        });
+        }).catch(() => { resumePending = false; }); // reported where it failed; the loop stays the one to open next time
       }
     }
     return () => {
@@ -3196,12 +3197,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       void engine.exportPartsWavWithFx(sections).then((bytes) => {
         if (!bytes) return;
         const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "audio/wav" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `piekey-song-${s.bpm}bpm-${recordedParts.length}parts.wav`;
-        a.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        downloadBlob(blob, `piekey-song-${s.bpm}bpm-${recordedParts.length}parts.wav`);
         setStatusNote(`Exported ${recordedParts.length}-part song WAV.`);
       });
       return;
@@ -3227,14 +3223,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       const bytes = await engine.exportMixWavWithFx(2, activeBlocks);
       if (!bytes) return;
       const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "audio/wav" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = activeBlocks
+      downloadBlob(blob, activeBlocks
         ? `piekey-song-${s.bpm}bpm-${s.blocks.length}blocks.wav`
-        : `piekey-loop-${s.bpm}bpm-${s.activeBars}bars.wav`;
-      a.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        : `piekey-loop-${s.bpm}bpm-${s.activeBars}bars.wav`);
       setStatusNote(
         activeBlocks
           ? `Exported full ${s.blocks.length}-block song WAV with per-track FX.`
@@ -3710,7 +3701,13 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       const gen = ++sessionLoadGenRef.current; // from the click on: a loop asked for earlier must not arrive over this one
       leaveWorkspace(() => void (async () => {
         if (sessionLoadGenRef.current !== gen) return;
-        const loaded = await loadLoopSession(sessionId);
+        let loaded: LoadedLoopSession | null;
+        try {
+          loaded = await loadLoopSession(sessionId);
+        } catch {
+          if (sessionLoadGenRef.current === gen) setError("This loop could not be read just now. It is still saved: try again.");
+          return;
+        }
         if (sessionLoadGenRef.current !== gen) return;
         if (!loaded) {
           setError("Saved loop audio could not be found in browser storage.");

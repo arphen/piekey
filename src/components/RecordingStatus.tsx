@@ -1,3 +1,4 @@
+import { downloadBlob } from "../platform/download";
 import { useState, useSyncExternalStore } from "react";
 import { getPendingTakes, getRecordingSaves, retryPendingTakes, subscribeRecordingSaves, type StoredTake } from "../audio/recorder";
 import type { InputApi } from "../listen/useInput";
@@ -19,13 +20,8 @@ export function RecordingStatus({ ids }: { ids: string[] }) {
 }
 
 export function downloadTake(take: StoredTake): void {
-  const url = URL.createObjectURL(take.blob);
-  const link = document.createElement("a");
-  link.href = url;
   const extension = take.blob.type.includes("mp4") ? "m4a" : take.blob.type.includes("ogg") ? "ogg" : take.blob.type.includes("wav") ? "wav" : "webm";
-  link.download = `guitar-${take.day}-${take.id}.${extension}`;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(take.blob, `guitar-${take.day}-${take.id}.${extension}`);
 }
 
 /** Recovery stays available after leaving the session, with played controls in its settings. */
