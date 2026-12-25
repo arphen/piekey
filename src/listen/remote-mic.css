@@ -335,7 +335,13 @@
 }
 
 /* ---------- Mobile phone sender view (#mic=...) ---------- */
+/* The phone's page comes without the app's stylesheets, and without its fonts: what it needs of them is here. */
+.rm-sender, .rm-sender * { box-sizing: border-box; }
 .rm-sender {
+  --font-ui: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: Fraunces, ui-serif, Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  font-family: var(--font-ui);
   min-height: 100dvh;
   box-sizing: border-box;
   display: grid;

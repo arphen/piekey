@@ -6,6 +6,19 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Rooms on demand and a shorter top bar (2026-12-25)
+
+Second part of the review pass below.
+
+- **Loading (`src/App.tsx`, new `src/shell/`)**: the app was one file of 3.2 MB. The shell with Home is now 0.9 MB, and each room (with the notation library) is fetched when it is opened; once Home is up they are fetched in the background. The page a phone opens to be a microphone loads 0.3 MB instead of all of it (91 kB on the wire), and no longer stores the app on the phone. `App.tsx` only decides between the two; the shell is `shell/MainApp.tsx`, with the route, the top bar and the screen transitions in files of their own.
+- **Styles (`shell/styles.ts`)**: all stylesheets load with the shell in the order they had, so no rule depends on which room was opened first.
+- **Offline (`vite.config.ts`)**: the water's textures (1.9 MB) come after the rest, in a store of their own that an update of the app leaves alone. The app is ready offline without waiting for them.
+- **A room that fails** shows that and a button to open it again, instead of a blank app.
+- **Top bar**: Sing, Looper, Record, Tuner and Metronome are behind one Tools tab, which carries the name of the open one. Eleven tabs did not fit: Metronome was cut off at 1024 px and a phone showed none of the instruments.
+- **Free play**: its Listening and Phone mic buttons have their shape back (same cause as Record below).
+- **Hook dependencies**: every warning outside the looper and the session is fixed, or says why it is meant.
+- **Verified:** `make check` (75 files, 799 tests), the production build; Chromium: twelve screens compared before and after, a session, looper, Record with overdub, Sing, the living pool, rooms opened for the first time while offline, the phone's page up to its Start button. **Not verified:** a real phone, Safari or Firefox.
+
 ## Third review pass (2026-12-25)
 
 From a pasted review of the whole app, each finding checked against the code first. This entry has the bugs; loading, the top bar and the split of the large files follow in their own.
