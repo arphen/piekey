@@ -135,6 +135,7 @@ function validFragments(tx: SyncTransaction, value: unknown): boolean {
   if (tx.kind === "tune") return (value.id === undefined || value.id === tx.key)
     && optional(value.name, (name) => typeof name === "string") && optional(value.xml, (xml) => typeof xml === "string" && xml.length <= 20 * 1024 * 1024)
     && optional(value.partId, (id) => typeof id === "string") && optional(value.voice, (voice) => typeof voice === "string")
+    && optional(value.octaveShift, (shift) => count(Math.abs(Number(shift))) && Math.abs(Number(shift)) <= 2)
     && optional(value.thinOk, (flag) => typeof flag === "boolean");
   if (tx.key.startsWith("guitar-song-deck:") || tx.key === "guitar-skills") {
     return optional(value.history, (history) => Array.isArray(history) && history.every(attempt))
@@ -235,6 +236,11 @@ function validPayload(tx: SyncTransaction, raw: string | null): boolean {
   if (tx.key === "guitar-session-set") return Array.isArray(value) && value.length <= 512 && value.every((id) => typeof id === "string" && id.length > 0 && id.length <= 512);
   if (tx.key.startsWith("guitar-learn:")) return isRecord(value) && count(value.step) && Array.isArray(value.done) && value.done.every(count);
   return true;
+}
+
+/** Whether a store's whole saved text is something the exchange can carry. Restoring anything else would block it for good. */
+export function validStoredValue(key: string, raw: string): boolean {
+  return validPayload({ kind: "storage", key } as SyncTransaction, raw);
 }
 
 export function parseSyncSnapshot(input: unknown): SyncSnapshot {

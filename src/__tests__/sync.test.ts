@@ -40,7 +40,52 @@ beforeEach(() => {
   vi.stubGlobal("IDBKeyRange", IDBKeyRange);
 });
 
+/** Two devices that change one store while apart, exchanged both ways round. */
+function apart(storageKey: string, initial: unknown, a: unknown, b: unknown) {
+  const key = storageKey;
+  const all = [
+    transaction("base", 1, null, initial, { baseline: true, key }),
+    transaction("a", 1, initial, a, { clock: 2, context: { base: 1 }, key }),
+    transaction("b", 1, initial, b, { clock: 3, context: { base: 1 }, key }),
+  ];
+  parseSyncSnapshot(envelope(all));
+  const merged = projectTransactions(all).storage.get(key)!;
+  parseSyncSnapshot(envelope([transaction("check", 1, null, JSON.parse(merged), { baseline: true, key })])); // still something the exchange takes
+  return JSON.parse(merged);
+}
+
 describe("transaction replay", () => {
+  it("counts every device's triad answers, so right never exceeds asked", () => {
+    const triad = (box: number, seen: number, right: number) => ({ v: 1, cards: { c: { box, seen, right, due: "2026-12-20" } } });
+    expect(apart("guitar-triads-v1", triad(2, 2, 1), triad(5, 5, 4), triad(1, 3, 1)).cards.c).toMatchObject({ box: 1, seen: 6, right: 4 });
+  });
+
+  it("keeps both devices' changes to lists: the wishlist, tags, the session's songs and the curriculum", () => {
+    const track = (id: string, more = {}) => ({ id, title: id, artist: "", playlists: ["All"], ...more });
+    const songs = (wishlist: unknown[], tags: string[]) => ({ v: 1, wishlist, tuneTags: { t: tags }, tuneLinks: {} });
+    const merged = apart("guitar-repertoire-v1", songs([track("one"), track("two")], ["slow"]),
+      songs([track("one", { playlists: ["All", "Jazz"] }), track("two"), track("a")], ["slow", "jazz"]), songs([track("one", { skipped: true }), track("b")], ["ballad"]));
+    expect(merged.wishlist).toEqual([track("one", { playlists: ["All", "Jazz"], skipped: true }), track("a"), track("b")]);
+    expect(merged.tuneTags.t).toEqual(["jazz", "ballad"]);
+    expect(apart("guitar-session-set", ["x", "y", "z"], ["x", "z", "a"], ["z", "y", "x"])).toEqual(["z", "x", "a"]);
+    expect(apart("guitar-curriculum-v1", { v: 1, customIds: [], scaleIds: ["scale:C"], foundationIds: [] },
+      { v: 1, customIds: ["custom:a"], scaleIds: ["scale:C", "scale:G"], foundationIds: [] }, { v: 1, customIds: ["custom:b"], scaleIds: ["scale:C", "scale:F"], foundationIds: [] }))
+      .toEqual({ v: 1, customIds: ["custom:a", "custom:b"], scaleIds: ["scale:C", "scale:G", "scale:F"], foundationIds: [] });
+  });
+
+  it("joins histories from before the exchange without breaking pairs of counts or limits", () => {
+    const both = (key: string, a: unknown, b: unknown) => {
+      const raw = projectTransactions([transaction("a", 1, null, a, { baseline: true, key }), transaction("b", 1, null, b, { baseline: true, key, clock: 2 })]).storage.get(key)!;
+      parseSyncSnapshot(envelope([transaction("check", 1, null, JSON.parse(raw), { baseline: true, key })]));
+      return JSON.parse(raw);
+    };
+    const echo = (calls: number, first: number[], intervals: object) => ({ v: 1, level: 3, calls, notes: 9, wrong: 1, ms: 100, first, intervals });
+    expect(both(ECHO_KEY, echo(5, [5, 3], { "+3": [4, 2] }), echo(8, [8, 2], { "+3": [2, 1], "-5": [1, 1] }))).toMatchObject({ calls: 8, first: [8, 3], intervals: { "+3": [4, 2], "-5": [1, 1] } });
+    expect(both(NECK_KEY, { v: 1, frets: { "0:3": [2, 900, 1] } }, { v: 1, frets: { "0:3": [4, 800, 0] } }).frets).toEqual({ "0:3": [4, 900, 1] });
+    const ids = (tag: string) => Array.from({ length: 300 }, (_, i) => `${tag}${i}`);
+    expect(both("guitar-session-set", ids("a"), ids("b"))).toHaveLength(512);
+  });
+
   it("retains both offline attempts, replays a fail, and makes repeated/reordered exchange a no-op", () => {
     const initial = store();
     const baseline = transaction("base", 1, null, initial, { baseline: true });

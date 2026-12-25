@@ -1,7 +1,7 @@
 import { clearStorageError, getStoredItem, pendingStorageWrites, removeStoredItem, reportStorageError, setStoredItem, storedKeys } from "../storage";
 import { loadCompleteLibraryAsync, loadLibraryAsync, parseTuneEntry, saveLibrary, withLibraryOperation, type TuneEntry } from "./library";
 import { recordLibraryChange, recordStorageChange } from "../sync/journal";
-import { syncableStorageKey, validAttemptConditions, validGoalData } from "../sync/model";
+import { syncableStorageKey, validAttemptConditions, validGoalData, validStoredValue, validTune } from "../sync/model";
 import { CURRICULUM_KEY, validCurriculumConfig } from "../song/curriculum";
 import { CARRY_KEY, validCarry } from "../song/carry";
 import { isValidBarBook } from "../song/bars";
@@ -121,7 +121,7 @@ export function parseBackup(raw: string): PracticeBackup {
     throw new Error("That backup format is not supported.");
   const ids = new Set<string>();
   for (const entry of backup.tunes) {
-    if (!entry || typeof entry !== "object" || typeof entry.id !== "string" || !entry.id || typeof entry.name !== "string" || typeof entry.xml !== "string" || entry.xml.length > 20 * 1024 * 1024 || (entry.partId !== undefined && typeof entry.partId !== "string") || (entry.voice !== undefined && typeof entry.voice !== "string") || (entry.thinOk !== undefined && typeof entry.thinOk !== "boolean"))
+    if (!entry || typeof entry !== "object" || typeof entry.id !== "string" || !entry.id || typeof entry.name !== "string" || typeof entry.xml !== "string" || entry.xml.length > 20 * 1024 * 1024 || (entry.partId !== undefined && typeof entry.partId !== "string") || (entry.voice !== undefined && typeof entry.voice !== "string") || (entry.thinOk !== undefined && typeof entry.thinOk !== "boolean") || !validTune(entry))
       throw new Error("The backup contains an invalid tune.");
     if (ids.has(entry.id)) throw new Error("The backup contains duplicate tune identities.");
     ids.add(entry.id);
@@ -139,7 +139,10 @@ export function parseBackup(raw: string): PracticeBackup {
       try { store = JSON.parse(entry); } catch { throw new Error("A practice history in the backup is not readable."); }
       if (!validPracticeStore(store, key === "guitar-skills"))
         throw new Error("A practice history in the backup is invalid.");
-      if (repairCounts(store)) portable[key] = JSON.stringify(store);
+      const repaired = repairCounts(store);
+      // The first versions saved a song's cards without settings; the exchange wants them there
+      const bare = key !== "guitar-skills" && record(store) && store.settings === undefined;
+      if (repaired || bare) portable[key] = JSON.stringify(bare ? { ...store as object, settings: {} } : store);
     }
     if (key === "guitar-goals-v1") {
       let goals: unknown;
@@ -171,6 +174,7 @@ export function parseBackup(raw: string): PracticeBackup {
       try { repertoire = JSON.parse(entry); } catch { throw new Error("The repertoire settings in the backup are not readable."); }
       if (!validRepertoireStore(repertoire)) throw new Error("The repertoire settings in the backup are invalid.");
     }
+    if (!validStoredValue(key, portable[key])) throw new Error(`The backup contains practice data that is not valid (${key}).`);
   }
   return { format: FORMAT, version: 1, createdAt: typeof backup.createdAt === "string" ? backup.createdAt : "", recordings: "excluded", tunes: backup.tunes, storage: portable };
 }

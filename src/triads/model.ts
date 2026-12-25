@@ -3,7 +3,9 @@
 
 export type Naming = "german" | "english";
 
+export const TRIADS_KEY = "guitar-triads-v1";
 export const TOP_BOX = 5;
+export const TRIAD_BOX_DAYS = [0, 0, 1, 3, 7, 16]; // days until a card in each box is due again; box 0 is unseen
 
 export interface TriadState {
   box: number; // 0 unseen, 1..5

@@ -4,6 +4,12 @@ import { addedRows, canonical, isRecord, parseValue, unionTransactions, validGoa
 import { ECHO_KEY } from "../song/echoStats";
 import { FREE_LOG_KEY, MAX_FREE_EPISODES } from "../song/freeSession";
 import { NECK_KEY } from "../song/neckStats";
+import { CARRY_KEY, MAX_ITEMS } from "../song/carry";
+import { CURRICULUM_KEY, CURRICULUM_LIMITS } from "../song/curriculum";
+import { CUSTOM_EXERCISES_KEY, MAX_CUSTOM_EXERCISES } from "../song/customExercises";
+import { MAX_OWN, SHAPES_KEY } from "../song/scaleShapes";
+import { MAX_PLAYLISTS_PER_TRACK, MAX_TAGS_PER_TUNE, MAX_TUNE_LINKS, MAX_TUNE_TAGS, MAX_WISHLIST, REPERTOIRE_KEY } from "../tunes/repertoire";
+import { TRIAD_BOX_DAYS, TRIADS_KEY } from "../triads/model";
 
 type Obj = Record<string, unknown>;
 type Path = string[];
@@ -69,7 +75,51 @@ function patch(current: unknown, before: unknown, after: unknown, tx: SyncTransa
     }
     return next;
   }
+  if (listed(current) && listed(after) && (listed(before) || before === undefined || before === null))
+    return mergeList(current, rows(before), after, tx, resets, path);
   return clone(after);
+}
+
+const itemId = (item: unknown): string | null => typeof item === "string" ? item : typeof obj(item).id === "string" ? obj(item).id as string : null;
+/** A list whose items have names of their own (tune ids, playlists, saved exercises), unlike a tuple of numbers. */
+const listed = (value: unknown): value is unknown[] => Array.isArray(value) && value.every((item) => itemId(item) !== null)
+  && new Set(value.map(itemId)).size === value.length;
+
+/** What one device added, took out, changed or moved in a list, applied to what the other made of it. */
+function mergeList(current: readonly unknown[], before: readonly unknown[], after: readonly unknown[], tx: SyncTransaction, resets: readonly Reset[], path: Path): unknown[] {
+  if (equal(current, before)) return clone([...after]);
+  const old = new Map(before.map((item) => [itemId(item), item])), now = new Map(after.map((item) => [itemId(item), item]));
+  const kept = current.filter((item) => now.has(itemId(item)) || !old.has(itemId(item))).map((item) => {
+    const id = itemId(item)!, change = now.get(id);
+    return change === undefined || equal(change, old.get(id)) ? item : patch(item, old.get(id), change, tx, resets, [...path, id]);
+  });
+  const have = new Set(kept.map(itemId));
+  const next = [...kept, ...after.filter((item) => !old.has(itemId(item)) && !have.has(itemId(item))).map(clone)];
+  const shared = (list: readonly unknown[], other: ReadonlyMap<string | null, unknown>) => list.map(itemId).filter((id) => other.has(id));
+  if (equal(shared(before, now), shared(after, old))) return next;
+  // It was put into another order here: that order holds for the items it knew
+  const place = new Map(after.map((item, index) => [itemId(item), index]));
+  const moved = next.filter((item) => place.has(itemId(item))).sort((a, b) => place.get(itemId(a))! - place.get(itemId(b))!);
+  return next.map((item) => place.has(itemId(item)) ? moved.shift() : item);
+}
+
+/** Two devices' additions can together go past what a store may hold; the oldest entries stay. */
+function bounded(key: string, value: unknown): unknown {
+  const cut = (list: unknown, limit: number) => Array.isArray(list) ? list.slice(0, limit) : list;
+  const cutKeys = (record: unknown, limit: number) => isRecord(record) ? Object.fromEntries(Object.entries(record).slice(0, limit)) : record;
+  if (key === "guitar-session-set") return cut(value, 512);
+  if (!isRecord(value)) return value;
+  if (key === CARRY_KEY) return { ...value, items: cut(value.items, MAX_ITEMS) };
+  if (key === CURRICULUM_KEY) return { ...value, customIds: cut(value.customIds, CURRICULUM_LIMITS.customIds), scaleIds: cut(value.scaleIds, CURRICULUM_LIMITS.scaleIds), foundationIds: cut(value.foundationIds, CURRICULUM_LIMITS.foundationIds) };
+  if (key === CUSTOM_EXERCISES_KEY) return { ...value, exercises: cut(value.exercises, MAX_CUSTOM_EXERCISES) };
+  if (key === SHAPES_KEY) return { ...value, own: Object.fromEntries(Object.entries(obj(value.own)).map(([scale, list]) => [scale, cut(list, MAX_OWN)])) };
+  if (key === REPERTOIRE_KEY) return {
+    ...value,
+    wishlist: rows(value.wishlist).slice(0, MAX_WISHLIST).map((track) => isRecord(track) ? { ...track, playlists: cut(track.playlists, MAX_PLAYLISTS_PER_TRACK) } : track),
+    tuneTags: Object.fromEntries(Object.entries(obj(cutKeys(value.tuneTags, MAX_TUNE_TAGS))).map(([tune, tags]) => [tune, cut(tags, MAX_TAGS_PER_TUNE)])),
+    tuneLinks: cutKeys(value.tuneLinks, MAX_TUNE_LINKS),
+  };
+  return value;
 }
 
 function unionRows(left: unknown, right: unknown): unknown[] {
@@ -97,18 +147,27 @@ function goals(current: unknown, before: unknown, after: unknown): unknown {
 }
 
 /** Legacy aggregates cannot prove whether devices share an ancestor. Keep evidence and flag it. */
-function baselineMerge(left: unknown, right: unknown, path: Path = []): unknown {
+function baselineMerge(left: unknown, right: unknown, tuples = false, path: Path = []): unknown {
   if (equal(left, right)) return clone(left);
   if (left === undefined || left === null) return clone(right);
-  if (Array.isArray(left) && Array.isArray(right)) return unionRows(left, right);
+  if (Array.isArray(left) && Array.isArray(right)) {
+    // A pair or triple of counts (calls and hits, finds and time) stays one: the larger of each
+    if (tuples && left.length === right.length && [...left, ...right].every((n) => typeof n === "number")) return left.map((n, i) => Math.max(n as number, right[i] as number));
+    if (listed(left) && listed(right)) {
+      const other = new Map(right.map((item) => [itemId(item), item]));
+      return [...left.map((item) => other.has(itemId(item)) ? baselineMerge(item, other.get(itemId(item)), tuples, path) : clone(item)),
+        ...right.filter((item) => !left.some((have) => itemId(have) === itemId(item))).map(clone)];
+    }
+    return unionRows(left, right);
+  }
   if (isRecord(left) && isRecord(right)) {
     if (typeof left.attempts === "number" && typeof right.attempts === "number" && typeof left.score === "number")
       return clone(num(left.attempts) >= num(right.attempts) ? left : right);
     const next = { ...left };
-    for (const [key, value] of Object.entries(right)) next[key] = baselineMerge(next[key], value, [...path, key]);
+    for (const [key, value] of Object.entries(right)) next[key] = baselineMerge(next[key], value, tuples, [...path, key]);
     return next;
   }
-  if (typeof left === "number" && typeof right === "number" && ["seen", "clean", "bestCleanBpm", "held", "rounds", "right", "total", "best", "secs"].includes(path[path.length - 1])) return Math.max(left, right);
+  if (typeof left === "number" && typeof right === "number" && ["seen", "clean", "bestCleanBpm", "held", "rounds", "right", "total", "best", "secs", "calls", "notes", "wrong", "ms"].includes(path[path.length - 1])) return Math.max(left, right);
   return clone(right);
 }
 
@@ -322,6 +381,23 @@ function counters(current: unknown, before: unknown, after: unknown, latest: Rea
   }
   return after === undefined ? current : clone(after);
 }
+
+/** The triad cards: every device's answers count. A wrong one sends the card back whoever knew it; a right one climbs from where it is. */
+function triads(current: unknown, before: unknown, after: unknown, tx: SyncTransaction, resets: readonly Reset[]): unknown {
+  const b = obj(before), a = obj(after);
+  const next = obj(patch(current, b, a, tx, resets));
+  const cards = { ...obj(next.cards) };
+  for (const [id, value] of Object.entries(obj(a.cards))) {
+    const path = ["cards", id], local = obj(value), prev = obj(obj(b.cards)[id]), have = obj(obj(obj(current).cards)[id]);
+    if (equal(local, prev) || blocked(tx, path, resets) || resets.some((reset) => reset.tx.id === tx.id && equal(reset.path, path)) || !Object.keys(have).length) continue;
+    const asked = Math.max(0, num(local.seen) - num(prev.seen)), right = Math.min(asked, Math.max(0, num(local.right) - num(prev.right)));
+    const box = right < asked ? num(local.box) : Math.max(0, Math.min(TRIAD_BOX_DAYS.length - 1, num(have.box) + num(local.box) - num(prev.box)));
+    const due = typeof local.due === "string" ? datePlus(local.due, TRIAD_BOX_DAYS[box] - (TRIAD_BOX_DAYS[num(local.box)] ?? 0)) : have.due;
+    cards[id] = { ...have, ...local, box, due, seen: num(have.seen) + asked, right: num(have.right) + right };
+  }
+  return { ...next, cards };
+}
+
 const ECHO_LATEST = new Set(["level", "v"]);
 const NECK_LATEST = new Set(["v"]);
 
@@ -376,7 +452,7 @@ export function projectTransactions(input: readonly SyncTransaction[]): Projecti
       if (unique.has(identity)) continue;
       if (unique.size && kind === "storage") conflicts.push({ kind: "legacy", key, message: "Both devices already had different history before transaction recording. Original snapshots are retained; overlapping legacy totals need review.", transactionIds: baselines.map((entry) => entry.id) });
       value = key === "guitar-goals-v1" ? goals(value, null, baseline)
-        : value === null ? clone(baseline) : baselineMerge(value, baseline);
+        : value === null ? clone(baseline) : baselineMerge(value, baseline, key === ECHO_KEY || key === NECK_KEY);
       unique.add(identity);
     }
     for (const tx of group.filter((entry) => !entry.baseline)) {
@@ -396,6 +472,7 @@ export function projectTransactions(input: readonly SyncTransaction[]): Projecti
       else if (key === "guitar-ear-v1") value = ear(value, before, after, tx, resets);
       else if (key === ECHO_KEY) value = counters(value, before, after, ECHO_LATEST);
       else if (key === NECK_KEY) value = counters(value, before, after, NECK_LATEST);
+      else if (key === TRIADS_KEY) value = triads(value, before, after, tx, resets);
       else if (key === "guitar-goals-v1") value = goals(value, before, after);
       else if (key.startsWith("guitar-learn:")) {
         value = patch(value, before, after, tx, resets);
@@ -403,6 +480,7 @@ export function projectTransactions(input: readonly SyncTransaction[]): Projecti
       } else value = patch(value, before, after, tx, resets);
     }
     if (kind === "storage") {
+      value = bounded(key, value);
       if (key === "guitar-goals-v1" && value !== null && !validGoalData(value))
         throw new Error("The combined musical goals exceed the supported limits or need repair. No goals were discarded. Export both devices before changing their goals.");
       storage.set(key, value === null ? null : typeof value === "string" ? value : canonical(value));

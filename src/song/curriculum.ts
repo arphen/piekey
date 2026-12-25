@@ -37,11 +37,13 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const validIdList = (v: unknown, prefix: string, limit: number): v is string[] =>
   Array.isArray(v) && v.length <= limit && v.every((x) => typeof x === "string" && x.startsWith(prefix) && x.length <= 256);
 
+export const CURRICULUM_LIMITS = { customIds: 128, scaleIds: 256, foundationIds: 64 } as const;
+
 export function validCurriculumConfig(v: unknown): v is CurriculumConfig {
   if (!isRecord(v) || v.v !== 1) return false;
-  return validIdList(v.customIds, "custom:", 128)
-    && validIdList(v.scaleIds, "scale:", 256)
-    && validIdList(v.foundationIds, "tech:", 64);
+  return validIdList(v.customIds, "custom:", CURRICULUM_LIMITS.customIds)
+    && validIdList(v.scaleIds, "scale:", CURRICULUM_LIMITS.scaleIds)
+    && validIdList(v.foundationIds, "tech:", CURRICULUM_LIMITS.foundationIds);
 }
 
 type Listener = () => void;

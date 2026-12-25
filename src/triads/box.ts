@@ -1,8 +1,8 @@
 import { getStoredItem, setStoredItem } from "../storage";
 import { keyId, LAYERS, RINGS, TRIAD_BY_ID, TRIAD_CARDS, type TriadCard } from "./triads";
-import { TOP_BOX, emptyTriads, validTriadStore, type TriadStore } from "./model";
+import { TOP_BOX, TRIAD_BOX_DAYS, TRIADS_KEY, emptyTriads, validTriadStore, type TriadStore } from "./model";
 
-export { TOP_BOX, emptyTriads, validTriadStore, type TriadState, type TriadStore } from "./model";
+export { TOP_BOX, TRIAD_BOX_DAYS, TRIADS_KEY, emptyTriads, validTriadStore, type TriadState, type TriadStore } from "./model";
 
 // The card box (Karteikasten) for triads. A card climbs a box only for an answer that is right and
 // quick: knowing ii of E♭ is F A♭ C after a think is not yet knowing it. A wrong answer sends it back
@@ -11,8 +11,6 @@ export { TOP_BOX, emptyTriads, validTriadStore, type TriadState, type TriadStore
 // weakest of the rest, so a session can be brute-force repetition for as long as the player likes.
 // Progress is portable (a synced setting, merged card by card).
 
-export const TRIADS_KEY = "guitar-triads-v1";
-export const TRIAD_BOX_DAYS = [0, 0, 1, 3, 7, 16]; // days until a card in each box is due again; box 0 is unseen
 export const FAST_MS = 3000; // right within this is known; slower is still being worked out
 const OPEN_SHARE = 0.8; // of a ring's cards known (and those before it) before what follows it opens
 const RECENT = 3; // a card is not asked again until this many others have been

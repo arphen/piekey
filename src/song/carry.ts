@@ -11,7 +11,7 @@ import { glue, isShared, localId } from "./ids";
 // exercise as "<tune>::<id in that tune>", a scale, foundation or recorded exercise by its own id.
 
 export const CARRY_KEY = "guitar-carry-v1";
-const MAX_ITEMS = 64;
+export const MAX_ITEMS = 64;
 
 export interface Carry {
   v: 1;
