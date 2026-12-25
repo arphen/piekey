@@ -261,6 +261,22 @@ describe("session assessment trust", () => {
     expect(session.finished).toBe(true);
   });
 
+  it("counts playing a finished exercise again as a second attempt on top of the first", async () => {
+    input.status = "listening";
+    await act(async () => session.begin([card.id]));
+    await act(async () => session.go("time"));
+    await act(async () => session.finishAfterPass());
+    await pass();
+    expect(session.phase).toBe("result");
+    expect(session.store.cards[card.id].seen).toBe(1);
+    await act(async () => session.again());
+    await act(async () => session.go("time"));
+    await act(async () => session.finishAfterPass());
+    await pass(card, { at: card.tl.targets.map(() => 1) });
+    expect(session.store.cards[card.id].seen).toBe(2);
+    expect(session.store.history).toHaveLength(2);
+  });
+
   it("uses the learner's tempo range when restoring and adjusting an exercise", async () => {
     options = { tempoBounds: { minBpm: 30, targetBpm: 35 } };
     input.status = "listening";

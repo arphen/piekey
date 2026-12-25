@@ -6,6 +6,25 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Whole-app review fixes (2026-12-25)
+
+From two pasted code reviews; each finding was checked against the code first.
+
+- **Sessions (`src/song/useSession.ts`, `resume.ts`)**: playing a finished exercise again is a second attempt on top of the first instead of rewriting it. A visit that was counted before leaving is not counted again on resuming. The best pass is logged with its own tempo. Chords heard in a memory exercise count as help. The plan no longer changes under a running exercise.
+- **Shared exercises (`leitner.ts` `sharedProgress`)**: a tune opened earlier no longer overwrites newer scale and technique progress when it saves; the home map, the summary and Progress read the same copy.
+- **Storage and sync (`src/sync/`)**: baselines stay out of the small synchronous outbox, damaged entries are set aside and repaired, two windows' changes keep their order, excluded cards are not promoted, concurrent ear attempts are kept, and pairing derives its secret from both devices.
+- **Imports (`musicxml.ts`, `guitarpro.ts`, `unzip.ts`)**: string, fret and ties of a chord come from the note that is kept; capo, tuplets, 64ths, tempo limits and more chord names are read; unpacking is limited to 64 MB. The strings of a printed fingering are no longer one off.
+- **Phone microphone (`remoteMic.ts`)**: one phone at a time, and an expired code can only be used again by the phone that had it.
+- **Looper (`src/looper/`)**: a take whose opening was already playing could stay without its effects for good. An early pick at the loop's end is cut, a long take's opening no longer rings into itself, exports wait for effects and autotune, one failed autotune no longer blocks the rest, and a loop asked for earlier no longer opens over a later one.
+- **Sing recordings**: a file chosen during the song comes in at the right place.
+- **Strings (`stringDetect.ts`)**: without clear evidence, calibration keeps every plausible reading instead of only those near a guess.
+- **Home and Progress**: a curriculum without songs can be started from the centre; a foundation's card counts free play as the map does; the zone meter shows the planner's real limits (55, 70, 85 %); days without a finished session count in the totals.
+- **Screens**: the screen lock is asked for again on returning to the page; dialogs hold keyboard focus and give it back (`nav/useDialogFocus.ts`); browser Back closes what is open first; Campfire's slow scroll moves in every browser; the tuner and the Still room rest when nothing happens.
+- **Living pool**: photographs, textures and shader passes that nothing drew are gone.
+- **Offline (`vite.config.ts`)**: caches are named by content, so an unchanged deployment downloads nothing, instruments keep their own cache, and a missing license text does not stop the installation.
+- **Checked and left**: `seen: 0` cards and the timing-trust check (tests require them), journal before write, the lock held until a failed save recovers, the arrangement fingerprint (changing it would orphan saved goals), oversampling the ceiling (its filter overshoots the ceiling).
+- **Verified:** VERIFIED_LINE
+
 ## Voice effects, studio takes and levels (2026-12-25)
 
 From a second code review; each finding was measured before anything was changed.

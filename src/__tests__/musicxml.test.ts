@@ -169,6 +169,12 @@ describe("MusicXML interpreted for practice", () => {
     expect(buildTimeline(sheet).targets.map((target) => [target.t, target.dur])).toEqual([[0, 1], [1, 1]]);
   });
 
+  it("takes string and fret of a chord from the note that is kept, its highest", () => {
+    const tab = (step: string, octave: number, string: number, fret: number, chord = "") => `<note>${chord}<pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type><notations><technical><string>${string}</string><fret>${fret}</fret></technical></notations></note>`;
+    const sheet = parseMusicXml(score(`<measure number="1">${attributes}${tab("C", 4, 2, 1)}${tab("G", 4, 1, 3, "<chord/>")}</measure>`));
+    expect(buildTimeline(sheet).targets[0]).toMatchObject({ string: 1, fret: 3 });
+  });
+
   it("rejects invalid numeric movements before generating notes or exercises", () => {
     expect(() => parseMusicXml(score(`<measure>${attributes}<forward><duration>oops</duration></forward>${note("C")}</measure>`))).toThrow("not a number");
     expect(() => parseMusicXml(score(`<measure>${attributes}<backup><duration>2</duration></backup>${note("C")}</measure>`))).toThrow("outside its measure");

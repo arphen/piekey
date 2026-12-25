@@ -71,6 +71,21 @@ describe("a recording that plays along", () => {
     expect(last().started).toEqual([11.5, 0]);
   });
 
+  it("comes in where the song is when it is chosen halfway, and never past the end of a pass", () => {
+    const p = new BackingAudioPlayer();
+    p.follow(pass(0));
+    expect(audio.sources).toHaveLength(0);
+    audio.now = 12;
+    p.setTrack({ buffer: song(300), baseBpm: 60, offsetMs: 0 });
+    expect(last().started![0]).toBeCloseTo(12.03);
+    expect(last().started![1]).toBeCloseTo(2.03);
+    p.setTrack(null);
+    expect(last().stopped).toBeLessThanOrEqual(12);
+    p.follow({ ...pass(0), beat: 3, time: 13, until: 14 });
+    p.setTrack({ buffer: song(300), baseBpm: 60, offsetMs: -8000 }); // would only begin at 18
+    expect(audio.sources).toHaveLength(1);
+  });
+
   it("goes quiet at once when stopped, also with the next pass already booked", () => {
     const p = player();
     p.follow(pass(0));

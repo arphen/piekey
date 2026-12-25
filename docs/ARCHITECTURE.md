@@ -379,15 +379,8 @@ photograph is already visible and gently flowing; glow, bloom and blobs are earn
 `BeatSignal` serials light the dial's rim on the same frame and drop a ring already at the rim; tuner readings drive a moiré at
 the real beat frequency; SongCoach emits a `bloom` on a clean outcome and a `sweep` on a card
 change. Nothing is read back. The engine (`engine/renderer.ts`, DOM-free) runs stable fluids,
-a two-phase flow map over the crisp photograph (two advected displacement fields, each restarting
-unseen every flow period and crossfaded, so the image keeps flowing without tearing), a ripple height field, note dye, heat
-with buoyant blobs, 34 GPU leaves cut from the algae photograph, bloom and a soft-knee composite.
-The pond also turns through the owner's other pond photographs (`assets/pond-*.webp`, then the
-first again): the host holds each about 48 s, fetches the next only when its turn nears, and turns
-over about 36 s, faster as the groove builds and nearly still while calmed. The composite never
-crossfades: each place turns at its own time on a seeded noise front, the old image streams off
-along a curl of noise while the new arrives against it, and algae thickness height-blends the two
-so new shapes grow out of old ones. The leaf sprites keep sampling the first photograph.
+heat and note dye, and draws only a translucent mist and the tuner moiré over the water underneath:
+no photograph is loaded, and the passes nothing draws (marble, waves, leaves, bloom) are not built.
 `[data-pool]` tokens on room elements become rocks (fluid obstacles), calm lenses (pull back toward
 the resting look so text keeps its contrast) or glass (magnify; the metronome dial). Quality tiers
 Q0–Q3 are governed from GPU timer queries and the pool's own JS time and persist in
