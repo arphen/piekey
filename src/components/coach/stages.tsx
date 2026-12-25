@@ -132,16 +132,17 @@ export function LineStage({ card, session: s, sheet, labels }: { card: Card; ses
   }, [timed, card, beatAt]);
 
   // what was played instead: a shadow on the neck, with a thread to the note that was meant
+  const { shadows, heardString } = s;
   const ghosts = useMemo(() => {
     const out: FretGhost[] = [];
     for (let i = Math.max(seg.from, active - 4); i <= Math.min(seg.to, active); i++) {
-      const m = s.shadows[i];
+      const m = shadows[i];
       const to = card.steps[i];
-      const spot = m != null && to ? ghostSpot(m, to, p, s.heardString(m)) : null;
+      const spot = m != null && to ? ghostSpot(m, to, p, heardString(m)) : null;
       if (spot && to) out.push({ key: `${i}:${m}`, ...spot, to });
     }
     return out;
-  }, [s.shadows, s.heardString, card, seg.from, seg.to, active, p]);
+  }, [shadows, heardString, card, seg.from, seg.to, active, p]);
   // and a ripple on each note as it lands, at the player's own pace
   const landed = s.phase === "pace" && active - 1 >= seg.from ? active - 1 : -1;
   const landedOn = landed >= 0 ? card.steps[landed] : null;
@@ -251,16 +252,17 @@ function SpotNeck({ card, session: s }: { card: Card; session: SessionApi }) {
     return steps.map((st) => ({ string: st.string, fret: st.fret, pc: st.pc, midi: st.midi, name: nice(pitchClassToName(st.pc)), degree: "", role: "scale", inWindow: true, isNextTarget: false }));
   }, [harmonyKey, card, spots]); // eslint-disable-line react-hooks/exhaustive-deps
   const position: Position = useMemo(() => ({ id: "V", label: "", from: card.p, to: card.p + 3 }), [card.p]);
+  const { shadows, heardString } = s;
   const ghosts = useMemo(() => {
     const out: FretGhost[] = [];
     for (let i = Math.max(card.first, active - 3); i <= active; i++) {
-      const m = s.shadows[i];
+      const m = shadows[i];
       const to = card.steps[i];
-      const spot = m != null && to ? ghostSpot(m, to, card.p, s.heardString(m)) : null;
+      const spot = m != null && to ? ghostSpot(m, to, card.p, heardString(m)) : null;
       if (spot && to) out.push({ key: `${i}:${m}`, ...spot, to });
     }
     return out;
-  }, [s.shadows, s.heardString, card, active]);
+  }, [shadows, heardString, card, active]);
   return (
     <>
       <div className="ss-board ss-board--aside is-spot">

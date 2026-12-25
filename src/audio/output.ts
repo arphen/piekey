@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useMemo } from "react";
 import * as Tone from "tone";
 import { setOutputSetup } from "./setup";
 
@@ -141,7 +141,7 @@ export function useOutputs() {
     if (await setOutput(next)) setId(next);
   }, []);
 
-  const all = [{ id: SYSTEM_OUTPUT, label: "System output" }, ...devices];
+  const all = useMemo(() => [{ id: SYSTEM_OUTPUT, label: "System output" }, ...devices], [devices]);
   const cycle = useCallback(() => {
     const at = all.findIndex((d) => d.id === id);
     void choose(all[(at + 1) % all.length].id);

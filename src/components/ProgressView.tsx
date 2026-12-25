@@ -708,6 +708,7 @@ export function ProgressView({ onOpenSong, onStartPractice }: { onOpenSong(tuneI
   const dashboard = useMemo(() => {
     const stores = allStores();
     return buildPracticeDashboard(stores, day, latencyMeasured(), freeInsights, sharedProgress(stores).cards);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the summaries change when the stores read here do
   }, [day, songs, freeInsights]);
 
   const schedulerInsight = useMemo(() => {

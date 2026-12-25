@@ -204,6 +204,7 @@ export function SessionSummary({
     }
     const lit = new Set(s.log.flatMap((o) => (o.result === "skip" ? [] : [o.id, ...o.also.map((a) => a.id)])));
     return buildTree({ cards, credit, tunes: tunesIn, free: loadFreePlay(), lit });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- read from storage after the session has written its store
   }, [s.store, s.log]);
 
   // ---------- what a note does next ----------

@@ -470,6 +470,7 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
     } finally { setBusy(false); }
   };
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `revision` counts the visits that may have written to the store
   const store = useMemo(() => sheet ? loadStore(sheet.id) : null, [sheet, revision]);
   const deck = useMemo(() => sheet && store ? buildDeck(sheet, tl, {
     window: store.settings.window ?? undefined,

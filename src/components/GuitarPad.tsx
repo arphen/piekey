@@ -181,7 +181,7 @@ export function useSummon(input: InputApi, enabled: boolean, onSummon: () => voi
         }
       } else if (midi !== null || (since !== null && frame.now - seen > GAP_MS)) reset();
     });
-  }, [enabled, status, paused, deviceId, subscribe]);
+  }, [enabled, status, paused, deviceId, subscribe, blocked]);
   return ring;
 }
 

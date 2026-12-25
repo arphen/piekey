@@ -74,6 +74,7 @@ export function FocusView({ focus, input, onOpenTunes, onStartPractice, extra }:
   }) : [], [coach, library, sheet?.id]);
 
   const deck = useMemo(() => (sheet && tl ? familiesOnly(buildDeck(sheet, tl), FOCUS_FAMILIES[focus]) : null), [sheet, tl, focus]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `revision` counts the visits that may have written to the store
   const store = useMemo(() => (sheet ? loadStore(sheet.id) : null), [sheet, revision]);
   const next = useMemo(() => (deck && store ? nextUnits(deck, store, 3) : []), [deck, store]);
   const chords = useMemo(

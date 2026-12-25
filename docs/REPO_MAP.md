@@ -5,7 +5,8 @@ Regenerate with `make map-update`; verify with `make map-check`.
 
 ## Navigation
 
-- `src/App.tsx` — app shell: Home, Curriculum, Library and Progress tabs plus the Play room, focused modes, tools, Devices, the shared mic input and the `{ tab, song, depth }` route mirrored into history.
+- `src/App.tsx` — the entry: the app itself, or the page a phone opens to be its microphone; neither loads the other.
+- `src/shell/` — app shell: `MainApp` (route, the parked Play room, instruments, Devices, the shared mic input), the `{ tab, song, depth }` route mirrored into history, `TopBar`, screen transitions, rooms loaded on demand, the order of all stylesheets.
 - `src/core/` — pure music domain: `contract.ts` shared types, keys/scales, fretboard, patterns, landings, shapes, Roman numerals, tune data.
 - `src/musicTheory.ts`, `src/pitchDetection.ts` — shared pitch/note-name primitives and microphone analysis.
 - `src/storage.ts` — visible browser-save failures, pending writes and retry/read-through helpers.
@@ -152,7 +153,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 
 ## src
 
-- `src/App.tsx` — `App:181`
+- `src/App.tsx` — `App:16`
 - `src/__tests__/attacks.test.ts`
 - `src/__tests__/audio-lifecycle.test.tsx`
 - `src/__tests__/audio-scoring.test.ts`
@@ -236,6 +237,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/dsp.ts` — `TAU:3`, `midiToHz:5`, `mulberry32:8`, `seedFromKey:18`, `BiquadType:27`, `biquad:30`, `dcBlock:123`, `normalizeChannels:136`
 - `src/audio/humanize.ts` — `roundRobinDetune:13`, `beatAccent:19`, `melodyVelocity:29`, `StrumNote:43`, `strumChord:57`, `guitarFilterHz:102`
 - `src/audio/latency.ts` — `loadLatency:40`, `saveLatency:44`, `inputLag:57`, `latencyMeasured:65`, `fitLatency:72`, `nativeContext:90`, `heardTime:109`, `heardPerf:117`, `PAINT_LEAD_S:125`, `ctxToPerf:128`, `ClockAnchor:132`, `createClockAnchor:145`
+- `src/audio/openPractice.ts` — `openPractice:6`
 - `src/audio/output.ts` — `SYSTEM_OUTPUT:11`, `OutputDevice:13`, `canChooseOutput:35`, `savedOutput:37`, `listOutputs:45`, `setOutput:71`, `restoreOutput:92`, `watchOutputs:115`, `useOutputs:123`
 - `src/audio/pluck.ts` — `renderPluckBuffer:98`, `BufferPluck:158`, `pluckBuffer:257`
 - `src/audio/recorder.ts` — `TakeMeta:10`, `StoredTake:21`, `RecordingSaveStatus:22`, `Recording:23`, `getPendingTakes:30`, `getRecordingSaves:31`, `subscribeRecordingSaves:32`, `toDrop:53`, `saveTake:59`, `finishTake:97`, `retryPendingTakes:108`, `readAllTakes:124`, `readExportableTakes:137`, `storeTransferredTake:144`, `listTakes:156`, `takeAudio:169` (+1 more)
@@ -262,9 +264,9 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/EarHub.tsx` — `EarHub:11`
 - `src/components/EarView.tsx` — `EarView:51`
 - `src/components/ExerciseRecorder.tsx` — `ExerciseRecorderProps:121`, `ExerciseRecorder:129`
-- `src/components/FocusView.tsx` — `FocusView:30`
+- `src/components/FocusView.tsx` — `FocusView:31`
 - `src/components/FreeFretboard.tsx` — `FreeLabelMode:18`, `FreeFretboardProps:39`, `FreeFretboard:49`
-- `src/components/FreePlay.tsx` — `FreePlay:128`
+- `src/components/FreePlay.tsx` — `FreePlay:130`
 - `src/components/FreePlayView.tsx` — `FreePlayView:16`
 - `src/components/Fretboard.tsx` — `LabelMode:4`, `FretGhost:7`, `FretPulse:15`, `Fretboard:103`
 - `src/components/Glyph.tsx` — `UtilityGlyphName:4`, `Glyph:84`
@@ -275,7 +277,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/LibraryGrid.tsx` — `LibraryGrid:39`
 - `src/components/OverviewView.tsx` — `OverviewView:76`
 - `src/components/PassiveTree.tsx` — `TreeView:9`, `NodeSkinProps:16`, `NodeSkin:25`, `TreeSkins:32`, `stagePoint:39`, `progressClasses:44`, `PassiveTree:49`
-- `src/components/PracticeAtmosphere.tsx` — `PracticeAtmosphere:16`, `BeatPulse:238`
+- `src/components/PracticeAtmosphere.tsx` — `PracticeAtmosphere:16`, `BeatPulse:240`
 - `src/components/PracticeBriefPanel.tsx` — `PracticeBriefPanel:7`
 - `src/components/PracticeHistory.tsx` — `PracticeHistory:59`
 - `src/components/PracticeRoom.tsx` — `RoomLaunch:22`, `sessionLead:31`, `PracticeRoom:50`
@@ -292,7 +294,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/SessionSummary.tsx` — `SessionSummary:88`
 - `src/components/ShapesView.tsx` — `ShapesView:16`
 - `src/components/SkillTree.tsx` — `SkillTree:18`
-- `src/components/SongCoach.tsx` — `RoomSurface:99`, `RoomRequest:101`, `RoomHandle:107`, `openPractice:127`, `SongCoach:161`, `SongCoachRoom:169`
+- `src/components/SongCoach.tsx` — `RoomSurface:97`, `RoomRequest:99`, `RoomHandle:105`, `SongCoach:152`, `SongCoachRoom:160`
 - `src/components/SongMap.tsx` — `SongMap:139`
 - `src/components/SpotifyRepertoirePanel.tsx` — `SpotifyRepertoirePanel:27`
 - `src/components/Transport.tsx` — `Transport:19`
@@ -315,7 +317,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/coach/Running.tsx` — `Running:104`
 - `src/components/coach/marks.tsx` — `BoxPips:14`, `NotationGuide:24`, `ResultMark:68`, `Harm:164`, `WrongNote:186`, `StageBeatRail:227`, `ScoreShadows:281`, `MistakeFlash:399`, `ScoreGlints:465`
 - `src/components/coach/shared.ts` — `FRET_COUNT:12`, `READY_KEYS:18`, `RoomTool:20`, `ScoreLabelMode:22`, `SCORE_LABEL_MODES:24`, `SCORE_LABEL_TITLE:26`, `readScoreLabels:35`, `saveScoreLabels:45`, `NECK_MS:53`, `IV_LABEL:55`, `ghostSpot:76`, `playedName:108`, `degreeOf:111`, `boardNotes:121`, `segmentOf:153`, `shapeOf:168` (+5 more)
-- `src/components/coach/stages.tsx` — `LineStage:30`, `ShapePicker:310`, `FlowStage:343`, `MelodyStage:422`, `ChordStage:531`, `PromptStage:584`, `StringStage:625`, `EchoStage:695`, `ImprovStage:737`
+- `src/components/coach/stages.tsx` — `LineStage:30`, `ShapePicker:312`, `FlowStage:345`, `MelodyStage:424`, `ChordStage:533`, `PromptStage:586`, `StringStage:627`, `EchoStage:697`, `ImprovStage:739`
 - `src/components/goal-chooser.css`
 - `src/components/keyContext.ts` — `KeyContext:4`, `useKey:6`, `RomanContext:13`
 - `src/components/keyboard.ts` — `isSpaceKey:15`, `isTextEntryTarget:23`, `claimSpace:43`
@@ -404,7 +406,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/platform/idb.ts` — `openDatabase:5`, `ensureStore:29`, `read:33`, `commit:41`, `createQueue:53`, `Pcm:63`, `createPcmCache:69`, `PCM16_BYTES:107`, `float32ToInt16:110`, `int16ToFloat32:119`
 - `src/platform/platform.css`
 - `src/platform/practiceWindow.ts` — `PRACTICE_LOCK:7`, `PracticeWindowState:10`, `PracticeWindowSnapshot:11`, `PracticeWindowOptions:17`, `getLocalPracticeActive:31`, `subscribeLocalPractice:32`, `offerParkedPractice:45`, `getLocalPracticeInUse:54`, `keepPracticeWrite:57`, `settlePracticeWrites:62`, `subscribePracticeRecovery:69`, `createPracticeWindow:82`, `practiceMessenger:215`, `whilePracticeIdle:235`
-- `src/pool/PoolRoom.tsx` — `PoolRoom:16`, `usePoolPublisher:52`, `usePoolCalm:66`, `usePoolEmit:72`
+- `src/pool/PoolRoom.tsx` — `PoolRoom:16`, `usePoolPublisher:53`, `usePoolCalm:67`, `usePoolEmit:73`
 - `src/pool/bus.ts` — `PoolAnchor:9`, `PoolEvent:10`, `PublisherProps:17`, `Publisher:28`, `PoolSink:30`, `PoolBus:35`
 - `src/pool/engine/gl.ts` — `Program:3`, `Target:5`, `Pair:12`, `Format:14`, `formats:16`, `compile:28`, `target:67`, `pair:85`, `complete:91`, `release:96`, `releasePair:102`, `image:109`
 - `src/pool/engine/renderer.ts` — `Tier:8`, `TIERS:9`, `Vec2:16`, `Vec3:17`, `Stone:18`, `Flash:19`, `Vortex:20`, `Swirl:21`, `Emitter:22`, `Ring:23`, `Wound:24`, `Heal:25`, `PoolRect:26`, `ROCK:27`, `CALM:28`, `GLASS:29` (+2 more)
@@ -423,6 +425,12 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/reading/index.ts` — `generateReading:1`, `readingToPattern:1`, `keySpecFor:1`, `READING_LEVELS:2`, `readingTitle:2`, `readingLevelFromExercise:2`
 - `src/reading/levels.ts` — `READING_LEVELS:3`, `readingTitle:11`, `readingLevelFromExercise:13`
 - `src/shell.css`
+- `src/shell/MainApp.tsx` — `MainApp:40`
+- `src/shell/TopBar.tsx` — `TopBarProps:77`, `TopBar:92`
+- `src/shell/rooms.tsx` — `PracticeRoom:12`, `TuneView:13`, `CurriculumView:14`, `ProgressView:15`, `FreePlayView:16`, `FocusView:17`, `ScalesView:18`, `TriadsView:19`, `EarHub:20`, `GuitarTools:21`, `LooperView:22`, `StudioView:23`, `SingView:24`, `preloadRooms:27`, `Opening:43`, `RoomBoundary:46`
+- `src/shell/route.ts` — `Tab:10`, `PracticeLaunch:11`, `Route:13`, `KEY_STORAGE:15`, `HOME:16`, `TABS:17`, `TAB_CYCLE:24`, `primaryTab:25`, `ShellTool:26`, `tabRank:27`, `BOUNDARY_SETTLED:50`, `stageReadySelector:51`, `routeOf:61`, `trySaveTune:65`, `VALID_TABS:67`, `toPersistedRoom:68`
+- `src/shell/styles.ts`
+- `src/shell/transition.ts` — `TransitionKind:5`, `PressOrigin:12`, `transitionScreen:32`
 - `src/sing/LyricLine.tsx` — `LyricLine:8`
 - `src/sing/PitchHighway.tsx` — `VerdictBanner:7`, `PitchHighwayData:15`, `PitchHighway:93`, `verdictFromPhraseScore:635`
 - `src/sing/SingResults.tsx` — `SingResults:13`

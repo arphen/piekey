@@ -303,7 +303,7 @@ export function useEarTrainer() {
     [track, q],
   );
 
-  const questionIds = q.kind === "chords" ? q.ids : q.kind === "names" ? q.answer.numerals : [];
+  const questionIds = useMemo(() => (q.kind === "chords" ? q.ids : q.kind === "names" ? q.answer.numerals : []), [q]);
 
   const play = useCallback(
     (withCadence = true) => {

@@ -20,16 +20,17 @@ export function useThemePicker(input: InputApi, catalog: ThemeCatalog, enabled: 
   }, []);
   const status = !enabled ? "off" : input.status === "listening" && !input.paused ? "listening" : "waiting";
 
+  const { deviceId, paused, status: heard, stream, subscribe } = input;
   useEffect(() => {
     reset();
     if (status !== "listening") return;
     let live = true;
-    let source = input.stream?.();
+    let source = stream?.();
     let sampleRate: number | null = null;
     let lastTime: number | null = null;
-    const unsubscribe = input.subscribe((frame) => {
+    const unsubscribe = subscribe((frame) => {
       if (!live) return;
-      const currentSource = input.stream?.();
+      const currentSource = stream?.();
       if (currentSource !== source || (sampleRate !== null && sampleRate !== frame.sampleRate) || (lastTime !== null && frame.now < lastTime)) {
         capture.current = initThemeCapture();
         setSnapshot(emptySnapshot());
@@ -50,7 +51,8 @@ export function useThemePicker(input: InputApi, catalog: ThemeCatalog, enabled: 
       unsubscribe();
       capture.current = initThemeCapture();
     };
-  }, [catalog, enabled, input.deviceId, input.paused, input.status, input.stream, input.subscribe, reset, status]);
+    // Another device, or a pause, starts the theme over
+  }, [catalog, enabled, deviceId, paused, heard, stream, subscribe, reset, status]);
 
   return { status, ...snapshot, reset };
 }

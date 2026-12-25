@@ -107,8 +107,9 @@ export default function DeviceSyncPanel({ onClose, onUpdated }: { onClose: () =>
     const fragment = new URLSearchParams(location.hash.slice(1));
     if (fragment.has("pair")) { fragment.delete("pair"); history.replaceState(history.state, "", `${location.pathname}${location.search}${fragment.size ? `#${fragment}` : ""}`); }
     if (preferences.current.peers.length) void ensureTransport().catch((failure: unknown) => { if (alive.current) setError(errorText(failure)); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a counter, not a node: whatever is still under way must see it move
     return () => { generation.current++; alive.current = false; connection.current?.close(); transport.current?.close(); transport.current = undefined; started.current = undefined; unmuteNav(); };
-    // The dialog owns one foreground connection lifecycle.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the dialog owns one connection, from opening to closing
   }, []);
 
   const pair = async () => {

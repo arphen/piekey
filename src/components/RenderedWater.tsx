@@ -574,6 +574,7 @@ export function RenderedWater({ playing, warmth, flow, hitSerial = 0, beat, leve
       disposed = true;
       window.clearTimeout(retry);
       wake.current = () => undefined;
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- the shared drive, not a node
       level.current.wake = undefined;
       resize?.disconnect();
       if (!resize) window.removeEventListener("resize", resized);

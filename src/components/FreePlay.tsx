@@ -19,6 +19,7 @@ import { GuitarPad, SUMMON_HINT, useSummon, type PadRow } from "./GuitarPad";
 import { isTextEntryTarget } from "./keyboard";
 import { BeatPulse, PracticeAtmosphere } from "./PracticeAtmosphere";
 import { Score } from "./Score";
+import { type FreeEpisode } from "../song/freeSession";
 import "../song/freeplay-room.css";
 
 // Free play ("Drift"): pick up the guitar and play your own routine. The app catches the wind
@@ -32,6 +33,7 @@ const C_MAJOR = makeScale(0, "major");
 const NONE: NoteResult[] = [];
 const MODE_LABEL: Record<ClickMode, string> = { follows: "follows me", steady: "steady", off: "off" };
 const TIGHT = 0.12;
+const NO_EPISODES: FreeEpisode[] = [];
 const FALLBACK_BOARD = initialLiveBoard(5);
 const pace = (p: { bpm: number; division: Division }) => `♩ ${p.bpm} · ${DIVISION_LABEL[p.division]}`;
 
@@ -223,7 +225,7 @@ export function FreePlay({
   const scale = v.key?.scale ?? null;
   const cls = v.classification ?? null;
   const board = v.board ?? FALLBACK_BOARD;
-  const episodes = v.episodes ?? [];
+  const episodes = v.episodes ?? NO_EPISODES;
   const currentEpisode = v.currentEpisode ?? null;
   const whispersOn = v.whispersOn ?? true;
 

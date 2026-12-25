@@ -74,15 +74,16 @@ export function GuitarToolsRoom({ input, onClose, initialTool = "tuner", initial
   const playback = usePlayback(timeline, { bpm, melody: false, chords: false, click: true, countIn, clickSubdivision: division }, input, false, false);
   const beat = useMemo(() => ({ ...playback.beat, beats }), [playback.beat, beats]);
   const tuner = useTuner(input, tool === "tuner" && pad === null);
-  const close = useCallback(() => { playback.stop(); onClose(); }, [playback.stop, onClose]);
+  const { stop } = playback;
+  const close = useCallback(() => { stop(); onClose(); }, [stop, onClose]);
   useEffect(() => {
     if (prevInitialTool.current !== initialTool) {
       prevInitialTool.current = initialTool;
-      if (initialTool === "tuner") playback.stop();
+      if (initialTool === "tuner") stop();
       setTool(initialTool);
       setError("");
     }
-  }, [initialTool, playback.stop]);
+  }, [initialTool, stop]);
   const keyboard = useRef<{ pad: number | null; close(): void; tool: Tool; toggleClick(): void }>({
     pad,
     close,

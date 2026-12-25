@@ -23,6 +23,7 @@ export function GoalChooser({ sheet, deck, onChanged }: { sheet: LeadSheet; deck
     setMinBpm(active?.tempo.minBpm ?? Math.min(60, initial));
     setTargetBpm(active?.tempo.targetBpm ?? initial);
     setMessage("");
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the form starts over for another goal, not while this one is edited
   }, [sheet.id, active?.id, initial]);
   const preview = useMemo(() => {
     if (active && active.kind === kind && active.tempo.minBpm === minBpm && active.tempo.targetBpm === targetBpm && goalMatches(sheet, deck, active))

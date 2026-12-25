@@ -79,6 +79,7 @@ export function CurriculumView({
   const session = useSessionSet(libraryIds);
   const curriculum = useCurriculum();
   const customExercises = useCustomExercises();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- read from storage again when what is stored there may have changed
   const shared = useMemo(() => loadSharedSkills(), [customExercises, curriculum, songs]);
   const ear = useMemo(() => earSummary(), []);
   const triadsKnown = useMemo(() => {

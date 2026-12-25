@@ -757,6 +757,7 @@ export function useFreePlay(input: InputApi, active: boolean) {
     return () => {
       window.clearInterval(id);
       shots.stopAll();
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- the state as it is when the playing stops, not when it began
       quietClock(st.current);
       stopClick.current = () => undefined;
       clickBus.dispose(0.05);

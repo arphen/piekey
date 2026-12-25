@@ -40,10 +40,11 @@ function PoolRoot({ input, parked, children }: { input: InputApi; parked: boolea
   useEffect(() => () => { host.current?.dispose(); host.current = null; }, []);
 
   const listening = living && input.status === "listening" && !input.paused;
+  const { subscribe } = input;
   useEffect(() => {
     if (!listening) return;
-    return input.subscribe((frame) => bus.frame(frame));
-  }, [listening, input.subscribe, bus]);
+    return subscribe((frame) => bus.frame(frame));
+  }, [listening, subscribe, bus]);
 
   return <PoolContext.Provider value={bus}>{children}</PoolContext.Provider>;
 }

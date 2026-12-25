@@ -70,6 +70,7 @@ export function PracticeAtmosphere({
   useEffect(() => publishWaterDrive(drive), []);
   useEffect(() => { if (beat?.active) wakeWaterDrive(); }, [beat?.active, beat?.serial]);
   useEffect(() => { if (decay > 0) wakeWaterDrive(); }, [decay]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a moment is new when its number is, not when its object is
   useEffect(() => { if (stage || moment) wakeWaterDrive(); }, [stage, intensity, moment?.serial]);
   // Inside a pool room this atmosphere publishes to the shared pool, and its canvas moves in here.
   const pooled = usePoolPublisher(room, { playing, warmth, flow, beat, bpm, decay, stage, intensity, moment });
@@ -92,8 +93,9 @@ export function PracticeAtmosphere({
     }
   }, [missSerial]);
 
+  const { status, paused, subscribe } = input;
   useEffect(() => {
-    if (input.status !== "listening" || input.paused) {
+    if (status !== "listening" || paused) {
       energy.current.level = 0;
       energy.current.heard = -Infinity;
       drive.current.level = 0;
@@ -101,7 +103,7 @@ export function PracticeAtmosphere({
       return;
     }
     const detectOnset = createOnsets();
-    return input.subscribe((frame) => {
+    return subscribe((frame) => {
       // Reuse the shared analyser & per-frame pitch cache; no extra detector runs here.
       const lvl = unit(Math.sqrt(frame.rms) * 2.5);
       energy.current.level = lvl;
@@ -134,7 +136,7 @@ export function PracticeAtmosphere({
         }
       }
     });
-  }, [input.status, input.paused, input.subscribe]);
+  }, [status, paused, subscribe]);
 
   useEffect(() => {
     const el = room.current;

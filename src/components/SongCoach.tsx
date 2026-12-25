@@ -185,6 +185,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
   }, [round]); // eslint-disable-line react-hooks/exhaustive-deps
   const rawOwn = useMemo(() => buildDeck(sheet, tl, { window: windowP ?? undefined, round, seen: seenIn(sheet.id), rhythmFrom: rhythmSourceId(initialCardId), passageFrom: initialCardId, shapes: shapeBook, foundations, echo, slowFrets: slowFretsByString }), [sheet, tl, windowP, round, initialCardId, shapeBook, foundations, echo, slowFretsByString]);
   const goals = useGoals();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `goals` changes when the stored goal read here does
   const activeGoal = useMemo(() => (isCurriculumHost ? null : loadActiveGoal(sheet, rawOwn)), [isCurriculumHost, sheet, rawOwn, goals]);
   const own = useMemo(() => goalDeck(rawOwn, activeGoal), [rawOwn, activeGoal]);
   const arrangementFingerprint = useMemo(() => arrangementIdentity(sheet).fingerprint, [sheet]);
@@ -409,6 +410,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
   const [partialRev, setPartialRev] = useState(0);
   const partial = useMemo<PartialSession | null>(
     () => (!running && !chosenCard ? resolvePartialSession(loadPartialSession(sheet.id, focus), deck) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `partialRev` counts the changes to the stored session read here
     [running, chosenCard, sheet.id, focus, deck, partialRev],
   );
   const persistPartial = useCallback(
@@ -1079,7 +1081,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+  }, [setLabels]);
 
   const fam = session.card?.family;
   const between = !menu && !calib && !choosingTune && !tools; // the screens between exercises listen for their own keys

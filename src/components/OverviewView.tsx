@@ -133,6 +133,7 @@ export function OverviewView({
   }), [songs, keys]);
   const map = useMemo(() => practiceMap(mapSongs), [mapSongs]);
   // the shared box (foundations, scales) is re-read whenever the library refreshes
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- read from storage again when the library refreshes
   const shared = useMemo(() => loadSharedSkills(), [revision, songs]);
   // the keystones' own trainers keep their own boxes; re-read with the library like the rest
   const keystoneState = useMemo(() => {
@@ -143,6 +144,7 @@ export function OverviewView({
       ear,
       fill: { triads: triadsFill(triads), ear: ear.fill } as Partial<Record<KeystoneFocus, number>>,
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- read from storage again when the library refreshes
   }, [revision, songs]);
 
   const selectedKeySet = useMemo(() => new Set(selectedKeys), [selectedKeys]);
