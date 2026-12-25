@@ -958,6 +958,29 @@ describe("session assessment trust", () => {
     expect(session.store.sessions).toHaveLength(1);
   });
 
+  it("carries on with the bar that was taken out, and puts it back when the exercise ends", async () => {
+    const [melody] = deck.cards.filter((c) => c.family === "melody" && c.view === "score" && !c.once && !c.run && !c.memory && c.last - c.first > 8);
+    await act(async () => session.begin([melody.id]));
+    await act(async () => session.go("time"));
+    await act(async () => vi.advanceTimersByTime(950));
+    const whole = session.bpm;
+    await act(async () => session.spotAt(melody.from, melody.from + 4));
+    expect(session.spot?.band).toBe(true);
+    const saved = session.snapshot()!;
+    expect(saved.visit).toMatchObject({ spot: { from: session.spot!.from, band: true }, unit: { bpm: whole } });
+    await act(async () => session.exit());
+    await act(async () => session.resumeFrom(JSON.parse(JSON.stringify(saved)), { paused: true }));
+    expect(session.spot).toMatchObject({ from: saved.visit!.spot!.from, band: true });
+    // An older save has no tempo to go back to: then the whole exercise comes back
+    await act(async () => session.exit());
+    await act(async () => session.resumeFrom({ ...saved, visit: { ...saved.visit!, unit: null } }, { paused: true }));
+    expect(session.spot).toBeNull();
+    await act(async () => session.spotAt(melody.from, melody.from + 4));
+    await act(async () => session.next());
+    expect(session.phase).toBe("result");
+    expect(session.spot).toBeNull();
+  });
+
   it("persists bars and clean tempo mid-exercise, restores Exercise 1 operational state paused, and commits banked progress on exit without double-counting", async () => {
     const cards = deck.cards.filter((c) => c.family === "melody" && c.view === "score" && !c.once && !c.run && !c.memory).slice(0, 2);
     expect(cards).toHaveLength(2);

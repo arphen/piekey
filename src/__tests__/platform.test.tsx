@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PracticeWindowBoundary } from "../platform/PracticeWindowBoundary";
-import { createPracticeWindow, keepPracticeWrite, settlePracticeWrites, subscribePracticeRecovery, whilePracticeIdle, type PracticeWindowOptions } from "../platform/practiceWindow";
+import { createPracticeWindow, keepPracticeWrite, settlePracticeWrites, subscribePracticeRecovery, offerParkedPractice, whilePracticeIdle, type PracticeWindowOptions } from "../platform/practiceWindow";
 import { retryPendingTakes, saveTake } from "../audio/recorder";
 import { retryStorageWrites, setStoredItem } from "../storage";
 import { EarHub } from "../components/EarHub";
@@ -132,6 +132,29 @@ describe("one practice window", () => {
     unsupported.start(); unsupported.retry(); await flush();
     expect(unsupported.getSnapshot().state).toBe("unsupported");
     unsupported.stop(); first.stop(); second.stop(); await flush();
+  });
+
+  it("asks whoever holds practice now, not a window that was closed since", async () => {
+    const locks = new Locks(), listen = messaging(), options = { locks, listen, changed() {}, beforeRelease: async () => undefined };
+    const crashed = listen(() => undefined);
+    const owner = createPracticeWindow({ ...options, id: "owner" }), waiting = createPracticeWindow({ ...options, id: "waiting" });
+    owner.start(); await flush(); waiting.start(); await flush();
+    crashed.send({ type: "owner", from: "crashed", to: "waiting" }); await flush();
+    waiting.retry(); await flush(); waiting.poll(); await flush();
+    expect(waiting.getSnapshot().state).toBe("active");
+    waiting.stop(); owner.stop(); await flush();
+  });
+
+  it("sets a room behind another tab aside for an idle job, and opens it again after", async () => {
+    const locks = new Locks(), listen = messaging();
+    Object.defineProperty(navigator, "locks", { configurable: true, value: locks });
+    const parked = createPracticeWindow({ locks, listen, id: "parked", changed() {}, beforeRelease: async () => undefined });
+    parked.start(); await flush();
+    const order: string[] = [];
+    const withdraw = offerParkedPractice(async () => { parked.stop(); order.push("closed"); return () => order.push("open again"); });
+    expect(await whilePracticeIdle(async () => { order.push("job"); })).toBe(true);
+    expect(order).toEqual(["closed", "job", "open again"]);
+    withdraw();
   });
 
   it("holds the same writer lock throughout an idle restore and refuses mutation during practice", async () => {
