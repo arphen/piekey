@@ -152,12 +152,13 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 
 ## src
 
-- `src/App.tsx` — `App:179`
+- `src/App.tsx` — `App:181`
 - `src/__tests__/attacks.test.ts`
 - `src/__tests__/audio-lifecycle.test.tsx`
 - `src/__tests__/audio-scoring.test.ts`
 - `src/__tests__/audio-synth.test.ts`
 - `src/__tests__/backing-audio.test.ts`
+- `src/__tests__/backup-check.test.ts`
 - `src/__tests__/bars.test.ts`
 - `src/__tests__/calibration.test.ts`
 - `src/__tests__/campfire.test.ts`
@@ -234,14 +235,14 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/context.ts` — `buildMaster:21`, `ensureAudio:33`
 - `src/audio/dsp.ts` — `TAU:3`, `midiToHz:5`, `mulberry32:8`, `seedFromKey:18`, `BiquadType:27`, `biquad:30`, `dcBlock:123`, `normalizeChannels:136`
 - `src/audio/humanize.ts` — `roundRobinDetune:13`, `beatAccent:19`, `melodyVelocity:29`, `StrumNote:43`, `strumChord:57`, `guitarFilterHz:102`
-- `src/audio/latency.ts` — `loadLatency:39`, `saveLatency:43`, `inputLag:56`, `latencyMeasured:64`, `fitLatency:71`, `nativeContext:89`, `heardTime:108`, `heardPerf:116`, `PAINT_LEAD_S:124`, `ctxToPerf:127`, `ClockAnchor:131`, `createClockAnchor:144`
-- `src/audio/output.ts` — `SYSTEM_OUTPUT:11`, `OutputDevice:13`, `canChooseOutput:34`, `savedOutput:36`, `listOutputs:44`, `setOutput:70`, `restoreOutput:91`, `watchOutputs:114`, `useOutputs:122`
+- `src/audio/latency.ts` — `loadLatency:40`, `saveLatency:44`, `inputLag:57`, `latencyMeasured:65`, `fitLatency:72`, `nativeContext:90`, `heardTime:109`, `heardPerf:117`, `PAINT_LEAD_S:125`, `ctxToPerf:128`, `ClockAnchor:132`, `createClockAnchor:145`
+- `src/audio/output.ts` — `SYSTEM_OUTPUT:11`, `OutputDevice:13`, `canChooseOutput:35`, `savedOutput:37`, `listOutputs:45`, `setOutput:71`, `restoreOutput:92`, `watchOutputs:115`, `useOutputs:123`
 - `src/audio/pluck.ts` — `renderPluckBuffer:98`, `BufferPluck:158`, `pluckBuffer:257`
-- `src/audio/recorder.ts` — `TakeMeta:9`, `StoredTake:20`, `RecordingSaveStatus:21`, `Recording:22`, `getPendingTakes:29`, `getRecordingSaves:30`, `subscribeRecordingSaves:31`, `toDrop:73`, `saveTake:79`, `finishTake:117`, `retryPendingTakes:128`, `readAllTakes:144`, `readExportableTakes:157`, `storeTransferredTake:164`, `listTakes:176`, `takeAudio:189` (+1 more)
+- `src/audio/recorder.ts` — `TakeMeta:10`, `StoredTake:21`, `RecordingSaveStatus:22`, `Recording:23`, `getPendingTakes:30`, `getRecordingSaves:31`, `subscribeRecordingSaves:32`, `toDrop:53`, `saveTake:59`, `finishTake:97`, `retryPendingTakes:108`, `readAllTakes:124`, `readExportableTakes:137`, `storeTransferredTake:144`, `listTakes:156`, `takeAudio:169` (+1 more)
 - `src/audio/room.ts` — `roomIrBuffer:27`, `roomSend:82`, `attachRoomBus:102`
 - `src/audio/sampleBank.ts` — `BankStatus:18`, `ResolvedSample:20`, `getBankStatus:67`, `subscribeSampleBanks:71`, `sliceSpriteClip:111`, `ensureSampleBank:189`, `guitarBankForTone:229`, `warmAudioBanks:236`, `awaitGuitarToneReady:253`, `resolveGuitarSample:288`, `resolvePianoSample:335`, `resolveBassSample:362`, `resolveDrumSample:388`, `useToneBankStatus:412`, `resetSampleBankForTests:422`
 - `src/audio/samples.ts` — `renderKeysBuffer:72`, `keysBuffer:189`, `padBuffer:192`, `renderPianoBuffer:199`, `pianoBuffer:322`, `renderBassBuffer:329`, `bassBuffer:387`, `renderRideBuffer:393`, `rideBuffer:451`, `renderHatBuffer:454`, `hatBuffer:493`, `renderKickBuffer:500`, `kickBuffer:531`, `renderClickBuffer:538`, `clickBuffer:572`, `renderHarmonicBuffer:578` (+7 more)
-- `src/audio/setup.ts` — `InputSetup:2`, `AudioSetup:7`, `currentInputSetup:14`, `currentAudioSetup:15`, `setInputSetup:16`, `setOutputSetup:17`, `sameInputSetup:18`, `sameAudioSetup:20`
+- `src/audio/setup.ts` — `InputSetup:2`, `AudioSetup:7`, `currentInputSetup:14`, `currentAudioSetup:15`, `setInputSetup:16`, `setOutputSetup:17`, `sameInputSetup:18`, `sameAudioSetup:20`, `rememberPerSetup:36`, `recallPerSetup:44`
 - `src/audio/spriteManifest.ts` — `SpriteBankId:5`, `PitchedClip:15`, `DrumClipKind:20`, `DrumClip:22`, `SPRITE_PATHS:28`, `PITCHED_SPRITES:36`, `DRUM_SPRITES:151`
 - `src/audio/tone.ts` — `GuitarTone:6`, `GuitarToneOption:8`, `GUITAR_TONE_KEY:14`, `DEFAULT_GUITAR_TONE:15`, `GUITAR_TONES:17`, `parseGuitarTone:24`, `readGuitarTone:40`, `setGuitarTone:45`, `subscribeGuitarTone:58`, `useGuitarTone:65`, `resetGuitarToneForTests:77`
 - `src/audio/usePlayer.ts` — `usePlayer:62`
@@ -275,11 +276,11 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/OverviewView.tsx` — `OverviewView:76`
 - `src/components/PassiveTree.tsx` — `TreeView:9`, `NodeSkinProps:16`, `NodeSkin:25`, `TreeSkins:32`, `stagePoint:39`, `progressClasses:44`, `PassiveTree:49`
 - `src/components/PracticeAtmosphere.tsx` — `PracticeAtmosphere:16`, `BeatPulse:238`
-- `src/components/PracticeBriefPanel.tsx` — `PracticeBriefPanel:6`
+- `src/components/PracticeBriefPanel.tsx` — `PracticeBriefPanel:7`
 - `src/components/PracticeHistory.tsx` — `PracticeHistory:59`
 - `src/components/PracticeRoom.tsx` — `RoomLaunch:22`, `sessionLead:31`, `PracticeRoom:50`
 - `src/components/ProgressView.tsx` — `ProgressView:697`
-- `src/components/RecordingStatus.tsx` — `RecordingStatus:13`, `downloadTake:21`, `RecordingRecovery:32`
+- `src/components/RecordingStatus.tsx` — `RecordingStatus:14`, `downloadTake:22`, `RecordingRecovery:28`
 - `src/components/RemoteMicControl.tsx` — `RemoteMicControl:9`
 - `src/components/RemoteMicModal.tsx` — `RemoteMicModal:13`
 - `src/components/RemoteMicSender.tsx` — `openRawPhoneMic:54`, `RemoteMicSender:85`
@@ -298,12 +299,12 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/TriadWheel.tsx` — `TriadWheel:48`
 - `src/components/TriadsView.tsx` — `TriadsView:153`
 - `src/components/TunePicker.tsx` — `TunePicker:14`
-- `src/components/TuneView.tsx` — `PracticeLaunchOptions:44`, `TuneView:62`
+- `src/components/TuneView.tsx` — `PracticeLaunchOptions:45`, `TuneView:63`
 - `src/components/UnitCard.tsx` — `UnitCard:22`
 - `src/components/VolumeControl.tsx` — `VolumePanel:37`, `VolumeControl:233`
 - `src/components/WisteriaArt.tsx` — `scallopPath:12`, `calyxPath:30`, `leafPath:46`, `WisteriaDefs:205`, `WisteriaUnderlay:262`, `CoreMedallion:456`, `HubMedallion:486`, `SkillBlossom:553`, `NotableFrame:600`, `KeystoneFrame:649`, `TravelBead:704`, `PetalCradle:714`, `SongMedallion:728`
-- `src/components/abyssal/ClassicWater.tsx` — `ClassicWater:584`
-- `src/components/abyssal/FlowingWater.tsx` — `FlowingWater:18`
+- `src/components/abyssal/ClassicWater.tsx` — `ClassicWater:587`
+- `src/components/abyssal/FlowingWater.tsx` — `FlowingWater:21`
 - `src/components/abyssal/drive.ts` — `WaterScene:5`, `WaterDrive:19`, `waterDriveWakers:43`, `notifyLive:45`, `poolPace:47`, `setWaterLabOverride:50`, `publishPoolPace:56`, `setLivingPoolActive:61`, `publishWaterDrive:66`, `wakeWaterDrive:77`, `hasLiveAbyssalWater:82`, `useLiveAbyssalWater:92`, `activeWaterDrive:96`
 - `src/components/abyssal/preference.ts` — `useFlowingWater:27`
 - `src/components/abyssal/renderer.ts` — `PHOTO_W:8`, `PHOTO_H:9`, `STEP:11`, `Splat:17`, `Stroke:18`, `CurrentState:21`, `PondLook:35`, `lagoonContext:43`, `LagoonRenderer:62`
@@ -335,7 +336,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/ear/intervals.ts` — `IntervalId:9`, `IntervalFamily:10`, `IntervalDir:11`, `PlayedDir:12`, `IntervalDef:14`, `INTERVAL_DEFS:27`, `INTERVAL_ORDER:174`, `IntervalStage:178`, `INTERVAL_STAGES:196`, `intervalVocab:206`, `intervalMasteryKey:212`, `intervalMasterySummary:217`, `INTERVAL_STAGE_WINDOW:238`, `readyToAdvanceIntervals:240`, `GeneratedInterval:258`, `GenIntervalOptions:265` (+6 more)
 - `src/ear/library.ts` — `MySong:10`, `MY_SONGS:22`, `LIBRARY_SIZE:40`, `spotifyUrl:42`, `isInUserRepertoire:58`, `songsFor:62`, `matchFamous:85`
 - `src/ear/theory.ts` — `Quality:8`, `TrackId:9`, `Mode:10`, `ChordSym:12`, `INTERVALS:25`, `CHORDS:39`, `Stage:72`, `Track:77`, `TRACKS:84`, `vocabulary:116`, `tonicId:120`, `KEY_NAMES:128`, `noteName:133`, `chordName:139`, `pitchClasses:147`, `Rng:154` (+21 more)
-- `src/ear/useEarTrainer.ts` — `EarMode:41`, `ProgressTrack:42`, `TrackProgress:44`, `Settings:53`, `IntervalQuestion:78`, `ChordQuestion:88`, `NameQuestion:99`, `Question:108`, `earSummary:146`, `useEarTrainer:187`, `EarTrainer:645`
+- `src/ear/useEarTrainer.ts` — `EarMode:41`, `ProgressTrack:42`, `TrackProgress:44`, `Settings:53`, `IntervalQuestion:78`, `ChordQuestion:88`, `NameQuestion:99`, `Question:108`, `earSummary:146`, `useEarTrainer:187`, `EarTrainer:651`
 - `src/follow/follower.ts` — `FollowState:46`, `initFollow:72`, `stepFollow:233`, `takeFrom:268`
 - `src/follow/search.ts` — `SearchState:23`, `initSearch:47`, `distance:60`, `SearchOptions:66`, `stepSearch:72`, `searchSummary:113`
 - `src/follow/useFollower.ts` — `useFollower:7`
@@ -346,14 +347,14 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/listen/calibration.ts` — `StringTake:18`, `StringReport:24`, `Profile:31`, `soundsLike:75`, `fitProfile:80`, `loadProfile:122`, `applyProfile:132`, `saveProfile:138`, `initCalibration:151`
 - `src/listen/pitch.ts` — `pitchOf:9`, `midiOf:19`
 - `src/listen/remote-mic.css`
-- `src/listen/remoteMic.ts` — `REMOTE_MIC_PROTOCOL:4`, `REMOTE_MIC_DEVICE_ID:5`, `REMOTE_MIC_INVITE_LIFETIME_MS:6`, `DEFAULT_REMOTE_MIC_ICE_SERVERS:8`, `RemoteMicInvite:13`, `RemoteMicRoute:21`, `RemoteMicMetrics:23`, `RemoteMicNetworkConfig:28`, `RemoteMicHostCallbacks:33`, `RemoteMicHost:45`, `RemoteMicSenderCallbacks:50`, `RemoteMicSenderSession:60`, `encodeRemoteMicInvite:137`, `decodeRemoteMicInvite:141`, `isLocalhostName:154`, `buildRemoteMicUrl:159` (+4 more)
+- `src/listen/remoteMic.ts` — `REMOTE_MIC_PROTOCOL:4`, `REMOTE_MIC_DEVICE_ID:5`, `REMOTE_MIC_INVITE_LIFETIME_MS:6`, `DEFAULT_REMOTE_MIC_ICE_SERVERS:8`, `RemoteMicInvite:13`, `RemoteMicRoute:21`, `RemoteMicMetrics:23`, `RemoteMicNetworkConfig:28`, `RemoteMicHostCallbacks:33`, `RemoteMicHost:45`, `RemoteMicSenderCallbacks:50`, `RemoteMicSenderSession:60`, `encodeRemoteMicInvite:139`, `decodeRemoteMicInvite:143`, `isLocalhostName:156`, `buildRemoteMicUrl:161` (+4 more)
 - `src/listen/spectrum.ts` — `HeardNote:6`, `fft:32`, `spectrumDb:69`, `detectNotes:90`, `strongPitchClasses:133`
 - `src/listen/stringDetect.ts` — `STRING_NAMES:32`, `MAX_DETECT_FRET:33`, `HarmonicSignature:64`, `StringBaseline:76`, `StringModel:84`, `StringCandidate:91`, `StringEstimate:99`, `STOCK_STRING_MODEL:116`, `setActiveStringModel:138`, `getActiveStringModel:142`, `isValidStringModel:146`, `extractHarmonicSignature:435`, `predictBeta:511`, `predictHiLoDb:517`, `fitStringModel:567`, `candidatesForMidi:618` (+5 more)
 - `src/listen/timingAudit.ts` — `TimingSource:17`, `TimingAuditVerdict:18`, `TimingAuditResult:20`, `analyzeTimingAudit:50`, `saveTimingAudit:110`, `loadTimingAudit:119`, `measuredNoiseFloorMs:153`, `isTimingTrusted:165`, `TimingAuditHandle:171`, `startTimingAudit:179`
-- `src/listen/useInput.ts` — `InputFrame:28`, `InputStatus:39`, `RemoteMicStatus:40`, `RemoteMicApi:42`, `InputApi:58`, `useInput:167`
+- `src/listen/useInput.ts` — `InputFrame:29`, `InputStatus:40`, `RemoteMicStatus:41`, `RemoteMicApi:43`, `InputApi:59`, `useInput:168`
 - `src/listen/virtualGuitar.ts` — `VirtualVoice:24`, `VirtualGuitarControl:26`, `virtualGuitarRequested:38`, `renderFrame:50`, `createVirtualGuitar:85`, `useVirtualGuitar:189`
 - `src/looper/EffectsPanel.tsx` — `FxRigTab:24`, `DRIVE_TYPES:26`, `KEY_OPTIONS:32`, `formatDb:34`, `EffectsPanel:258`
-- `src/looper/LooperRoom.tsx` — `LooperView:58`, `LooperRoom:552`
+- `src/looper/LooperRoom.tsx` — `LooperView:59`, `LooperRoom:553`
 - `src/looper/TrackLane.tsx` — `formatPan:29`, `TrackLane:36`
 - `src/looper/arrangement.ts` — `ArrangementBlock:6`, `ResolvedArrangementPosition:14`, `SECTION_NAMES:23`, `MIN_BLOCK_REPEATS:25`, `MAX_BLOCK_REPEATS:26`, `clampBlockRepeats:30`, `createBlock:35`, `totalArrangementCycles:51`, `totalArrangementBars:55`, `resolveArrangementCycle:60`, `toggleLayerInBlock:94`, `addLayerToArrangement:110`, `removeLayerFromArrangement:122`, `duplicateArrangementBlock:132`, `moveArrangementBlock:145`, `removeArrangementBlock:159` (+1 more)
 - `src/looper/autotune.ts` — `AutotuneScale:13`, `AutotuneSettings:15`, `AUTOTUNE_KEYS:23`, `AUTOTUNE_SCALES:25`, `defaultAutotuneSettings:33`, `snapMidiToScale:38`, `detectVocalPitchFrame:67`, `applyVocalAutotune:206`
@@ -362,8 +363,9 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/fxDsp.ts` — `ReverbType:13`, `DriveType:14`, `CabType:15`, `REVERB_TYPES:17`, `CAB_TYPES:24`, `clamp:30`, `dbToGain:34`, `smoothParam:39`, `reverbIrBuffer:171`, `REVERB_PREDELAY_S:188`, `reverbWetGain:191`, `guitarCabIrBuffer:216`, `STAGE_RANGE:237`, `StageCurve:239`, `stageCurve:247`, `makeVocalWarmthCurve:278` (+2 more)
 - `src/looper/irSynth.ts` — `fft:18`, `ResponseCurve:59`, `minimumPhaseIr:79`, `TailBand:112`, `bandedTail:125`, `springResponse:182`
 - `src/looper/layerFx.ts` — `layerReverbType:18`, `layerReverbSend:23`, `layerFxKey:28`, `LayerFxGraph:65`, `buildLayerFx:118`, `buildReverbBus:208`
-- `src/looper/library.ts` — `LOOP_LIBRARY_INDEX_KEY:18`, `LOOP_ACTIVE_SESSION_KEY:19`, `LoopSessionSummary:26`, `StoredLoopLayer:43`, `StoredLoopPart:62`, `StoredLoopSession:73`, `LoadedLoopSession:100`, `loopAudioKey:109`, `newLoopSessionId:113`, `defaultLoopSessionName:118`, `encodeLoopPcm16:125`, `decodeLoopPcm16:134`, `resampleLoopBuffer:143`, `formatLoopBytes:163`, `formatLoopAge:169`, `summarizeLoopSession:182` (+12 more)
+- `src/looper/library.ts` — `LOOP_LIBRARY_INDEX_KEY:19`, `LOOP_ACTIVE_SESSION_KEY:20`, `LoopSessionSummary:25`, `StoredLoopLayer:42`, `StoredLoopPart:61`, `StoredLoopSession:72`, `LoadedLoopSession:99`, `loopAudioKey:113`, `newLoopSessionId:117`, `defaultLoopSessionName:122`, `resampleLoopBuffer:130`, `formatLoopBytes:150`, `formatLoopAge:156`, `summarizeLoopSession:169`, `sortLoopSummaries:192`, `loadLoopLibraryIndex:201` (+10 more)
 - `src/looper/looper.css`
+- `src/looper/looperApi.ts` — `LooperPhase:15`, `LooperLayer:26`, `SessionSaveState:48`, `CalibrationStatus:50`, `PendingCutState:58`, `TakeProgress:64`, `LooperLayerPatch:71`, `LooperApi:83`
 - `src/looper/onsets.ts` — `LoopTransient:7`, `detectLoopTransients:80`
 - `src/looper/panel.tsx` — `Knob:28`, `LcdOption:118`, `Lcd:124`, `PresetKeys:166`, `Pips:199`, `matchPreset:214`, `PanelIconName:253`, `PanelIcon:255`
 - `src/looper/parts.ts` — `PartPlayMode:9`, `SongPartSummary:11`, `ChainPartRef:23`, `ChainTarget:30`, `MIN_PART_REPEATS:36`, `MAX_PART_REPEATS:37`, `MAX_SONG_PARTS:38`, `PART_DEFAULT_NAMES:40`, `partLetter:51`, `defaultPartName:56`, `clampPartRepeats:61`, `nextChainTarget:70`, `totalChainBars:98`, `formatChainLabel:105`, `tileNativeBlock:115`, `requiredPartBars:132` (+1 more)
@@ -372,8 +374,9 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/switchDetector.ts` — `SwitchSensitivity:9`, `SwitchInputKind:10`, `classifyInputForSwitch:23`, `SwitchFlipEvent:31`, `SwitchDetectorThresholds:42`, `SWITCH_THRESHOLDS:53`, `SwitchDetector:106`, `createSwitchDetector:116`, `declickSwitchFrames:212`
 - `src/looper/tuneWorker.ts` — `TuneRequest:5`
 - `src/looper/tuner.ts` — `Tuner:14`
-- `src/looper/useLooper.ts` — `LooperPhase:144`, `LooperLayer:155`, `SessionSaveState:199`, `CalibrationStatus:242`, `PendingCutState:250`, `TakeProgress:256`, `LooperLayerPatch:263`, `LooperApi:275`, `useLooper:443`
+- `src/looper/useLooper.ts` — `useLooper:133`
 - `src/looper/vocalboard.ts` — `VocalDelayDivision:28`, `VOCAL_DELAY_DIVISIONS:30`, `vocalDelaySeconds:37`, `VocalBoardState:42`, `VocalBoardPatch:54`, `VocalBoardPreset:66`, `VOCAL_MODULE_DESCRIPTIONS:75`, `defaultVocalBoardState:84`, `VOCAL_BOARD_PRESETS:98`, `countActiveVocalModules:190`, `hasVocalProcessing:203`, `mergeVocalBoardPatch:215`, `loadVocalBoardState:274`, `saveVocalBoardState:286`, `vocalTopologyKey:295`, `BuiltVocalGraph:307` (+8 more)
+- `src/looper/workspace.ts` — `InternalLayer:13`, `RemovedItem:26`, `MAX_REMOVED_ITEMS:41`, `InternalPart:43`, `toPlaybackConfig:54`, `RecordingJob:66`, `nextSerialFromIds:91`, `TakeSettings:101`, `TakeSound:103`, `takeSoundFor:115`, `newTakeLayer:143`
 - `src/main.tsx`
 - `src/musicTheory.ts` — `ViewMode:1`, `ScaleDefinition:3`, `ParsedScaleQuery:11`, `ChordDefinition:17`, `ParsedChordQuery:26`, `BuiltChord:32`, `SUPPORTED_SCALE_NAMES:311`, `SUPPORTED_CHORD_EXAMPLES:312`, `mod:329`, `noteNameToPitchClass:412`, `pitchClassToName:420`, `parseScaleQuery:424`, `parseChordQuery:451`, `getAnchorIntervals:488`, `buildDiatonicChord:580`, `buildScalePitchClassSet:612` (+2 more)
 - `src/nav/leadKeys.ts` — `CLEAR_MS:8`, `ARM_MS:9`, `LeadState:13`, `createLeadKeys:28`
@@ -394,11 +397,13 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/overview/unit-card.css`
 - `src/overview/useSongSummaries.ts` — `cachedSong:22`, `SongSummaries:40`, `useSongSummaries:49`
 - `src/overview/visual.ts` — `songMonogram:6`, `songAccent:33`, `relativeDay:39`
-- `src/pitchDetection.ts` — `DetectedPitch:3`, `DetectionResult:13`, `DetectorTuning:25`, `DEFAULT_TUNING:31`, `setDetectorTuning:34`, `setTuningOffset:41`, `midiOfFrequency:46`, `PitchAnalysis:51`, `rootMeanSquare:66`, `analysePitch:75`, `choosePitch:123`, `detectPitchFromBuffer:134`, `frequencyToDetectedPitch:138`
+- `src/pitchDetection.ts` — `DetectedPitch:3`, `DetectionResult:13`, `DetectorTuning:25`, `DEFAULT_TUNING:31`, `setDetectorTuning:34`, `setTuningOffset:41`, `midiOfFrequency:46`, `PitchAnalysis:51`, `rootMeanSquare:66`, `pitchAgeS:78`, `analysePitch:80`, `choosePitch:128`, `detectPitchFromBuffer:139`, `frequencyToDetectedPitch:143`
 - `src/platform/PlatformStatus.tsx` — `PlatformStatus:6`
 - `src/platform/PracticeWindowBoundary.tsx` — `PracticeWindowBoundary:8`
+- `src/platform/download.ts` — `downloadBlob:5`
+- `src/platform/idb.ts` — `openDatabase:5`, `ensureStore:29`, `read:33`, `commit:41`, `createQueue:53`, `Pcm:63`, `createPcmCache:69`, `PCM16_BYTES:107`, `float32ToInt16:110`, `int16ToFloat32:119`
 - `src/platform/platform.css`
-- `src/platform/practiceWindow.ts` — `PRACTICE_LOCK:7`, `PracticeWindowState:10`, `PracticeWindowSnapshot:11`, `PracticeWindowOptions:17`, `getLocalPracticeActive:31`, `subscribeLocalPractice:32`, `keepPracticeWrite:42`, `settlePracticeWrites:47`, `subscribePracticeRecovery:54`, `createPracticeWindow:67`, `practiceMessenger:194`, `whilePracticeIdle:214`
+- `src/platform/practiceWindow.ts` — `PRACTICE_LOCK:7`, `PracticeWindowState:10`, `PracticeWindowSnapshot:11`, `PracticeWindowOptions:17`, `getLocalPracticeActive:31`, `subscribeLocalPractice:32`, `offerParkedPractice:45`, `getLocalPracticeInUse:54`, `keepPracticeWrite:57`, `settlePracticeWrites:62`, `subscribePracticeRecovery:69`, `createPracticeWindow:82`, `practiceMessenger:215`, `whilePracticeIdle:235`
 - `src/pool/PoolRoom.tsx` — `PoolRoom:16`, `usePoolPublisher:52`, `usePoolCalm:66`, `usePoolEmit:72`
 - `src/pool/bus.ts` — `PoolAnchor:9`, `PoolEvent:10`, `PublisherProps:17`, `Publisher:28`, `PoolSink:30`, `PoolBus:35`
 - `src/pool/engine/gl.ts` — `Program:3`, `Target:5`, `Pair:12`, `Format:14`, `formats:16`, `compile:28`, `target:67`, `pair:85`, `complete:91`, `release:96`, `releasePair:102`, `image:109`
@@ -424,20 +429,20 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/sing/SingRoom.tsx` — `SingView:26`, `SingRoom:52`
 - `src/sing/SingSetup.tsx` — `Seg:25`, `SingSetup:59`
 - `src/sing/SongMap.tsx` — `SongMap:8`
-- `src/sing/backingAudio.ts` — `LoadedBackingAudio:11`, `decodeBackingAudioFile:19`, `trackPosition:35`, `BackingAudioPlayer:45`
+- `src/sing/backingAudio.ts` — `LoadedBackingAudio:11`, `decodeBackingAudioFile:19`, `trackPosition:34`, `BackingAudioPlayer:44`
 - `src/sing/history.ts` — `SING_HISTORY_KEY:5`, `SING_PREFS_KEY:6`, `SingSongRecord:8`, `SingSongSetup:19`, `SingPrefs:26`, `DEFAULT_SING_PREFS:38`, `loadSingHistory:68`, `recordSingAttempt:80`, `loadSingPrefs:108`, `saveSingPrefs:130`
-- `src/sing/phrases.ts` — `VocalPhrase:8`, `VocalChordMark:21`, `VocalSectionMark:26`, `findVocalPartId:43`, `vocalOctaveShift:81`, `joinSyllables:97`, `LyricSyllable:109`, `phraseSyllables:117`, `buildVocalPhrases:143`, `buildChordMarks:225`, `buildSectionMarks:245`, `buildSingTimeline:263`
+- `src/sing/phrases.ts` — `VocalPhrase:9`, `VocalChordMark:22`, `VocalSectionMark:27`, `findVocalPartId:44`, `vocalOctaveShift:82`, `joinSyllables:98`, `LyricSyllable:110`, `phraseSyllables:118`, `buildVocalPhrases:144`, `buildChordMarks:226`, `buildSectionMarks:248`, `buildSingTimeline:266`
 - `src/sing/scoring.ts` — `SingTolerance:5`, `HitTier:6`, `PhraseVerdict:7`, `SingRank:8`, `ToleranceBounds:10`, `TOLERANCE_PRESETS:17`, `SungSpan:24`, `NoteProgress:30`, `PhraseScore:40`, `WeakPhraseReport:49`, `SingSummary:59`, `FrameEval:73`, `pitchErrorCents:96`, `classifyCents:104`, `rankForScore:112`, `verdictForAccuracy:127` (+1 more)
 - `src/sing/sing.css`
-- `src/sing/useSing.ts` — `SingHudSnapshot:55`, `SingLoop:73`, `SingResult:80`, `SingApi:87`, `phraseIndexAt:163`, `phraseBars:169`, `useSing:175`
+- `src/sing/useSing.ts` — `SingHudSnapshot:56`, `SingLoop:74`, `SingResult:81`, `SingApi:88`, `phraseIndexAt:164`, `phraseBars:170`, `useSing:176`
 - `src/sing/vocalPitch.ts` — `VocalChannel:10`, `VocalGate:11`, `VOCAL_MIN_HZ:13`, `VOCAL_MAX_HZ:14`, `VOCAL_GATE_TUNING:16`, `VocalSample:22`, `TracePoint:36`, `formatMidiNote:42`, `selectChannelBuffer:49`, `pitchAgeMs:69`, `detectVocalPitch:75`, `VocalPitchTracker:101`
 - `src/song/atmosphere.css`
 - `src/song/bars.ts` — `BarMastery:12`, `BarBook:21`, `WEAK_LAND:23`, `HOLD_SHARE:24`, `barKey:27`, `barsHeard:30`, `updateBars:50`, `passageCeiling:67`, `weakBars:74`, `isValidBarBook:85`, `Breakdown:95`, `createBreakdown:112`
-- `src/song/carry.ts` — `CARRY_KEY:13`, `Carry:16`, `validCarry:22`, `loadCarry:29`, `saveCarry:40`, `absoluteId:53`, `carriedIn:58`
+- `src/song/carry.ts` — `CARRY_KEY:13`, `MAX_ITEMS:14`, `Carry:16`, `validCarry:22`, `loadCarry:29`, `saveCarry:40`, `absoluteId:53`, `carriedIn:58`
 - `src/song/coach-flow.css`
 - `src/song/cues.ts` — `previewSound:43`, `padChord:67`, `bassHint:79`, `hintNote:85`, `tickIn:91`, `chime:101`, `glint:112`, `lift:118`, `shimmer:128`, `interlude:151`, `hush:176`, `say:186`
 - `src/song/curriculum.css`
-- `src/song/curriculum.ts` — `CURRICULUM_KEY:16`, `CURRICULUM_STUDY_ID:17`, `CurriculumConfig:19`, `EMPTY_CURRICULUM:29`, `validCurriculumConfig:40`, `loadCurriculum:75`, `saveCurriculum:79`, `subscribeCurriculum:83`, `useCurriculum:88`, `addCurriculumCustom:92`, `removeCurriculumCustom:97`, `toggleCurriculumCustom:102`, `toggleCurriculumScale:108`, `addCurriculumScale:114`, `toggleCurriculumFoundation:119`, `isCurriculumStudyId:125` (+8 more)
+- `src/song/curriculum.ts` — `CURRICULUM_KEY:16`, `CURRICULUM_STUDY_ID:17`, `CurriculumConfig:19`, `EMPTY_CURRICULUM:29`, `CURRICULUM_LIMITS:40`, `validCurriculumConfig:42`, `loadCurriculum:77`, `saveCurriculum:81`, `subscribeCurriculum:85`, `useCurriculum:90`, `addCurriculumCustom:94`, `removeCurriculumCustom:99`, `toggleCurriculumCustom:104`, `toggleCurriculumScale:110`, `addCurriculumScale:116`, `toggleCurriculumFoundation:121` (+9 more)
 - `src/song/customExercises.ts` — `CUSTOM_EXERCISES_KEY:18`, `MAX_CUSTOM_EXERCISES:19`, `MAX_CUSTOM_NOTES:20`, `CustomFamily:22`, `CustomMeter:23`, `CaptureGrid:24`, `CustomNote:26`, `CustomExercise:36`, `CustomExerciseBook:55`, `EMPTY_CUSTOM_BOOK:60`, `HUB_OPTIONS:72`, `SHAPE_TAGS:83`, `DURATION_CHOICES:85`, `isCustomExerciseId:96`, `newCustomExerciseId:100`, `scaleForHub:107` (+22 more)
 - `src/song/deck.ts` — `Family:31`, `Kind:32`, `Rhythm:33`, `Context:35`, `Card:42`, `Deck:91`, `FAMILY_LABEL:98`, `KIND_LABEL:99`, `buildDeck:342`, `rhythmSourceId:1361`, `rhythmStudy:1367`, `noteName:1436`, `mixDecks:1446`, `findCard:1477`, `Focus:1483`, `FOCUS_FAMILIES:1484` (+3 more)
 - `src/song/ear.ts` — `EarTier:8`, `EAR_TIERS:16`, `scaleNotes:24`, `earPhrase:36`, `echoOfTune:89`
@@ -446,7 +451,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/evidence.ts` — `Tally:10`, `Timing:12`, `Evidence:20`, `EvidenceLog:43`, `createEvidence:54`, `timingOf:98`
 - `src/song/fingering.ts` — `MAX_FRET:8`, `Fingered:10`, `Window:15`, `windowAt:21`, `chooseWindow:24`, `fitWindow:36`, `fingerLine:66`, `notesIn:118`
 - `src/song/freeAnalysis.ts` — `TimingTendency:12`, `FreeExerciseStat:14`, `FreeTroubleSpot:35`, `FreeNextRung:44`, `FreeRecommendation:51`, `FreePlayInsights:58`, `buildFreePlayInsights:136`
-- `src/song/freeSession.ts` — `FREE_LOG_KEY:25`, `MAX_FREE_EPISODES:26`, `FreeKind:28`, `NeckZones:30`, `FreeClassification:32`, `FreeEpisode:45`, `FreeSessionBook:68`, `EMPTY_FREE_BOOK:73`, `fretZoneIndex:85`, `detectSpider:93`, `detectStringSkipping:130`, `detectEnclosures:161`, `matchCustomExercise:203`, `inferCagedShape:231`, `canonicalScaleCardId:244`, `ClassifyInput:251` (+15 more)
+- `src/song/freeSession.ts` — `FREE_LOG_KEY:25`, `MAX_FREE_EPISODES:26`, `FreeKind:28`, `NeckZones:30`, `FreeClassification:32`, `FreeEpisode:45`, `FreeSessionBook:68`, `EMPTY_FREE_BOOK:73`, `fretZoneIndex:85`, `detectSpider:93`, `detectStringSkipping:130`, `detectEnclosures:161`, `matchCustomExercise:203`, `inferCagedShape:236`, `canonicalScaleCardId:249`, `ClassifyInput:256` (+15 more)
 - `src/song/freeplay-room.css`
 - `src/song/freeplay.ts` — `Onset:25`, `createOnsets:39`, `KeyGuess:107`, `guessKey:130`, `Pattern:160`, `PATTERN_LABEL:161`, `guessPattern:166`, `Division:194`, `DIVISION_LABEL:195`, `Grid:200`, `readGrid:210`, `steadyGap:241`, `CLICK_MIN:248`, `CLICK_MAX:249`, `clickFor:254`, `Mood:265` (+14 more)
 - `src/song/fretboard.ts` — `Prompt:11`, `STRING_NAMES:18`, `stringPrompts:27`, `thirdPrompts:51`, `tonePrompts:68`
@@ -471,13 +476,13 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/pulse.ts` — `BeatSignal:2`, `IDLE_BEAT:10`
 - `src/song/rand.ts` — `seeded:2`, `shuffled:14`
 - `src/song/reading.ts` — `Known:17`, `KNOWN:24`, `MOTIFS:47`, `READING_LIBRARY:56`, `knownNotes:62`, `knownLine:77`, `pickKnown:102`, `vary:115`, `ReadSpan:151`, `freshLine:163`
-- `src/song/resume.ts` — `PARTIAL_SESSION_KEY:14`, `APP_STATE_KEY:15`, `VisitMemoryStage:19`, `VisitSnapshot:21`, `SessionSnapshot:50`, `PartialSession:61`, `PersistedRoomLaunch:71`, `PersistedAppState:82`, `partialSessionKey:91`, `loadPartialSession:184`, `savePartialSession:189`, `clearPartialSession:199`, `resolvePartialSession:211`, `partialSessionProgress:244`, `loadAppState:250`, `saveAppState:272` (+1 more)
+- `src/song/resume.ts` — `PARTIAL_SESSION_KEY:14`, `APP_STATE_KEY:15`, `VisitMemoryStage:19`, `VisitSnapshot:21`, `SessionSnapshot:52`, `PartialSession:63`, `PersistedRoomLaunch:73`, `PersistedAppState:84`, `partialSessionKey:93`, `loadPartialSession:186`, `savePartialSession:191`, `clearPartialSession:201`, `resolvePartialSession:213`, `partialSessionProgress:246`, `loadAppState:252`, `saveAppState:274` (+1 more)
 - `src/song/reward.ts` — `RewardKind:12`, `MicroReward:14`, `RewardState:26`, `noteToWhisperKey:55`, `createRewardState:87`, `rewardOnNote:104`, `checkPhraseWhisper:116`, `checkPocketReward:176`
 - `src/song/rhythm.ts` — `isolateRhythm:6`, `rhythmSheet:16`
 - `src/song/scaleShapes.ts` — `ShapeLetter:15`, `OwnShape:18`, `ShapeBook:25`, `ShapeOption:31`, `SHAPES_KEY:38`, `MAX_OWN:39`, `EMPTY_SHAPES:42`, `cagedShapes:53`, `shapeOptions:61`, `findShape:66`, `baseOf:72`, `shapeOf:76`, `variantId:80`, `shapeBounds:92`, `ownBounds:104`, `shapeWindow:109` (+6 more)
 - `src/song/score-flow.css`
 - `src/song/scoreZoom.ts` — `LOOKAHEAD:11`, `SCALE:13`, `ZOOM_NAMES:14`, `autoZoom:18`, `zoomLevel:19`, `useScoreZoom:60`
-- `src/song/sessionSet.ts` — `SESSION_SET_KEY:10`, `loadSessionSet:30`, `subscribeSessionSet:34`, `resolveSessionSet:40`, `saveSessionSet:46`, `toggleSessionTune:53`, `addSessionTune:61`, `SessionSetApi:68`, `useSessionSet:76`
+- `src/song/sessionSet.ts` — `SESSION_SET_KEY:10`, `loadSessionSet:30`, `subscribeSessionSet:34`, `resolveSessionSet:40`, `saveSessionSet:46`, `toggleSessionTune:53`, `addSessionTune:61`, `SessionSetApi:68`, `useSessionSet:78`
 - `src/song/shapeBook.ts` — `loadShapeBook:25`, `subscribeShapeBook:32`, `useShapeBook:37`, `chooseShape:42`, `keepOwnShape:51`
 - `src/song/song.css`
 - `src/song/spot.ts` — `Spot:12`, `Trouble:29`, `spotOf:38`, `createTrouble:50`, `spotCard:108`, `fingerFor:126`
@@ -495,24 +500,24 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/song/useGoals.ts` — `useGoals:4`
 - `src/song/useHeardPass.ts` — `useHeardPass:16`
 - `src/song/usePracticeHistory.ts` — `usePracticeHistory:11`
-- `src/song/useSession.ts` — `Phase:69`, `PassEntry:126`, `ActKind:136`, `Outcome:138`, `SessionOptions:173`, `useSession:184`, `SessionApi:2434`
+- `src/song/useSession.ts` — `Phase:69`, `PassEntry:126`, `ActKind:136`, `Outcome:138`, `SessionOptions:173`, `useSession:184`, `SessionApi:2450`
 - `src/song/useThemePicker.ts` — `useThemePicker:14`
 - `src/song/visit.ts` — `PassQuality:17`, `DEFAULT_TARGET_ACCURACY:19`, `MIN_TARGET_ACCURACY:20`, `MAX_TARGET_ACCURACY:21`, `GAP_CLEAN:23`, `GAP_MINOR:24`, `ABOVE_STEP:25`, `MAX_STEP:26`, `MAX_STEP_SHARE:27`, `CONFIRM_CLEANS:28`, `MANUAL_HOLD_CLEANS:29`, `DOWN_SHARE:30`, `ORIENTATION:31`, `AFTER_PAUSE:32`, `BURST_SHARE:33`, `BURST_MAX_STEP:34` (+24 more)
 - `src/song/voicings.ts` — `VoicingNote:10`, `Voicing:17`, `voiceChords:75`
 - `src/storage.ts` — `setStorageChangeRecorder:7`, `StorageIssue:12`, `pendingStorageWrites:22`, `getStoredItem:23`, `storedKeys:26`, `retryStorageWrites:40`, `getStorageIssues:46`, `subscribeStorageIssues:47`, `reportStorageError:52`, `clearStorageError:61`, `setStoredItem:67`, `removeStoredItem:82`
 - `src/studio/StudioRoom.tsx` — `StudioView:38`, `StudioRoom:223`
-- `src/studio/encode.ts` — `RenderedMix:17`, `ExportResult:24`, `renderProjectMix:153`, `encodeWav:266`, `buildAacAudioSpecificConfig:321`, `muxAacToM4a:385`, `isM4aEncodingSupported:531`, `encodeM4a:553`, `exportStudioProject:642`, `triggerAudioDownload:660`
-- `src/studio/engine.ts` — `WORKLET_CODE:22`, `StudioTrackPlayback:102`, `LiveInputMeter:130`, `StudioAudioEngine:136`
-- `src/studio/model.ts` — `StudioTone:6`, `InputChannelMode:7`, `StudioTonePreset:9`, `STUDIO_TONES:22`, `STUDIO_TONE_ORDER:85`, `WaveformPeak:87`, `StudioTrackMeta:92`, `StudioRecordingMeta:110`, `newStudioId:129`, `defaultRecordingTitle:136`, `sanitizeFilename:145`, `projectDurationS:156`, `effectiveTrimBounds:165`, `formatStudioTime:173`, `formatRelativeDate:188`, `formatByteSize:202` (+6 more)
-- `src/studio/storage.ts` — `listStudioProjects:69`, `saveStudioProject:91`, `saveStudioTrackAudio:114`, `loadStudioTrackAudio:149`, `loadStudioProjectAudio:173`, `deleteStudioTrackAudio:205`, `deleteStudioProject:222`, `resetStudioMemoryCacheForTests:243`
+- `src/studio/encode.ts` — `RenderedMix:17`, `ExportResult:24`, `renderProjectMix:153`, `encodeWav:266`, `buildAacAudioSpecificConfig:321`, `muxAacToM4a:385`, `isM4aEncodingSupported:533`, `encodeM4a:555`, `exportStudioProject:648`
+- `src/studio/engine.ts` — `WORKLET_CODE:22`, `StudioTrackPlayback:102`, `clickBeatS:132`, `LiveInputMeter:134`, `StudioAudioEngine:140`
+- `src/studio/model.ts` — `StudioTone:6`, `InputChannelMode:7`, `StudioTonePreset:9`, `STUDIO_TONES:22`, `STUDIO_TONE_ORDER:85`, `WaveformPeak:87`, `StudioTrackMeta:92`, `StudioRecordingMeta:110`, `newStudioId:131`, `defaultRecordingTitle:138`, `sanitizeFilename:147`, `projectDurationS:158`, `effectiveTrimBounds:167`, `formatStudioTime:175`, `formatRelativeDate:190`, `formatByteSize:204` (+4 more)
+- `src/studio/storage.ts` — `listStudioProjects:33`, `saveStudioProject:51`, `saveStudioTrackAudio:74`, `loadStudioProjectAudio:100`, `deleteStudioTrackAudio:126`, `deleteStudioProject:142`, `resetStudioMemoryCacheForTests:164`
 - `src/studio/studio.css`
-- `src/studio/useStudio.ts` — `StudioPhase:28`, `StudioApi:30`, `useStudio:77`
+- `src/studio/useStudio.ts` — `StudioPhase:29`, `StudioApi:31`, `useStudio:78`
 - `src/styles.css`
-- `src/sync/devices.ts` — `RememberedDevice:3`, `DevicePreferences:4`, `loadDevicePreferences:7`, `saveDevicePreferences:20`
+- `src/sync/devices.ts` — `RememberedDevice:3`, `DevicePreferences:4`, `loadDevicePreferences:7`, `saveDevicePreferences:20`, `deviceTransferring:27`, `setDeviceTransferring:28`
 - `src/sync/exchange.ts` — `RecordingDescriptor:12`, `ExchangeProgress:25`, `ExchangeResult:26`, `parseRecordingManifest:36`, `recordingHash:57`, `exchangeState:97`, `createTransferFile:156`, `importTransferFile:169`
-- `src/sync/journal.ts` — `SyncTransaction:5`, `syncableStorageKey:6`, `SyncState:19`, `getSyncState:32`, `subscribeSyncState:33`, `damagedHistory:50`, `clearDamagedHistory:59`, `recordStorageChange:210`, `recordLibraryChange:216`, `recordLibraryRemoval:231`, `bootstrapStorage:248`, `bootstrapLibrary:251`, `withSyncSuppressed:256`, `flushSyncJournal:266`, `readSyncJournal:272`, `PracticeTransactionRead:291` (+2 more)
-- `src/sync/merge.ts` — `Projection:354`, `projectTransactions:357`
-- `src/sync/model.ts` — `SyncTransaction:13`, `SyncSnapshot:31`, `SyncConflict:39`, `MergeResult:46`, `syncableStorageKey:56`, `isRecord:60`, `canonical:65`, `parseValue:71`, `validTune:76`, `validAttemptConditions:97`, `validGoalData:178`, `parseSyncSnapshot:240`, `addedRows:272`, `compactValues:284`, `unionTransactions:315`
+- `src/sync/journal.ts` — `SyncTransaction:5`, `syncableStorageKey:6`, `SyncState:19`, `getSyncState:32`, `subscribeSyncState:33`, `damagedHistory:50`, `clearDamagedHistory:59`, `recordStorageChange:211`, `recordLibraryChange:217`, `recordLibraryRemoval:232`, `bootstrapStorage:249`, `bootstrapLibrary:252`, `withSyncSuppressed:257`, `flushSyncJournal:267`, `readSyncJournal:273`, `PracticeTransactionRead:292` (+2 more)
+- `src/sync/merge.ts` — `Projection:430`, `projectTransactions:433`
+- `src/sync/model.ts` — `SyncTransaction:13`, `SyncSnapshot:31`, `SyncConflict:39`, `MergeResult:46`, `syncableStorageKey:56`, `isRecord:60`, `canonical:65`, `parseValue:71`, `validTune:76`, `validAttemptConditions:97`, `validGoalData:179`, `validStoredValue:242`, `parseSyncSnapshot:246`, `addedRows:278`, `compactValues:290`, `unionTransactions:321`
 - `src/sync/state.ts` — `MergeResult:7`, `SyncConflict:7`, `SyncSnapshot:7`, `SyncTransaction:7`, `parseSyncSnapshot:8`, `flushSyncJournal:9`, `getSyncState:9`, `subscribeSyncState:9`, `initializeSyncJournal:15`, `captureSnapshot:30`, `mergeSnapshot:124`
 - `src/sync/sync.css`
 - `src/sync/transport.ts` — `PairedDevice:3`, `PairInvite:10`, `SyncConnection:18`, `SyncTransportOptions:29`, `SyncTransport:42`, `syncNetworkConfig:51`, `encodePairInvite:149`, `decodePairInvite:153`, `createSyncTransport:468`
@@ -523,28 +528,28 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/tools/useTuner.ts` — `TunerReading:6`, `useTuner:9`
 - `src/tree/layout.ts` — `bearingOf:9`, `polarPoint:14`, `linkPath:21`, `orbitPath:36`, `resolveTree:49`
 - `src/tree/model.ts` — `TreeNodeKind:14`, `Heading:24`, `TreeGroupSpec:26`, `LinkShape:39`, `TreeLinkSpec:41`, `TreeNodeSpec:51`, `TreeSpec:70`, `PlacedNode:78`, `PlacedEdge:87`, `PlacedGroup:97`, `ResolvedTree:105`, `NodeProgress:114`
-- `src/triads/box.ts` — `TOP_BOX:5`, `emptyTriads:5`, `validTriadStore:5`, `TriadState:5`, `TriadStore:5`, `TRIADS_KEY:14`, `TRIAD_BOX_DAYS:15`, `FAST_MS:16`, `loadTriads:20`, `saveTriads:29`, `addDays:37`, `openMap:55`, `openRings:69`, `openCards:76`, `answerTriad:82`, `Drill:100` (+9 more)
-- `src/triads/model.ts` — `Naming:4`, `TOP_BOX:6`, `TriadState:8`, `TriadStore:16`, `emptyTriads:22`, `validTriadState:27`, `validTriadStore:33`
+- `src/triads/box.ts` — `TOP_BOX:5`, `TRIAD_BOX_DAYS:5`, `TRIADS_KEY:5`, `emptyTriads:5`, `validTriadStore:5`, `TriadState:5`, `TriadStore:5`, `FAST_MS:14`, `loadTriads:18`, `saveTriads:27`, `addDays:35`, `openMap:53`, `openRings:67`, `openCards:74`, `answerTriad:80`, `Drill:98` (+9 more)
+- `src/triads/model.ts` — `Naming:4`, `TRIADS_KEY:6`, `TOP_BOX:7`, `TRIAD_BOX_DAYS:8`, `TriadState:10`, `TriadStore:18`, `emptyTriads:24`, `validTriadState:29`, `validTriadStore:35`
 - `src/triads/triads.css`
 - `src/triads/triads.ts` — `Quality:14`, `Mode:15`, `Ask:16`, `Inversion:17`, `TriadKey:19`, `TRIAD_KEYS:29`, `MINOR_KEYS:35`, `RINGS:40`, `FIGURE:47`, `LAYERS:50`, `Triad:59`, `TriadCard:67`, `Choice:78`, `pcOf:89`, `invert:105`, `degreeTriad:114` (+15 more)
 - `src/triads/useTriads.ts` — `PLAY_BOX:28`, `TriadAnswer:31`, `useTriads:40`
 - `src/tunes/agentPrompt.ts` — `MUSICXML_AGENT_PROMPT:2`
 - `src/tunes/arrangement.ts` — `ArrangementIdentity:4`, `arrangementIdentity:10`
-- `src/tunes/backup.ts` — `PracticeBackup:17`, `createBackup:100`, `parseBackup:116`, `restoreBackup:179`
+- `src/tunes/backup.ts` — `PracticeBackup:17`, `createBackup:100`, `parseBackup:116`, `restoreBackup:183`
 - `src/tunes/campfire.css`
 - `src/tunes/campfire.ts` — `CampfireBar:7`, `CampfireSection:16`, `CampfireChord:22`, `CampfireSheet:27`, `transposeKey:49`, `transposeChord:62`, `buildCampfireSheet:78`
 - `src/tunes/catalog.ts` — `LibraryFilter:10`, `CatalogFilter:11`, `LibrarySort:12`, `CatalogSong:14`, `buildCatalog:146`, `filterCatalog:202`
 - `src/tunes/chordName.ts` — `nameVoicing:31`
-- `src/tunes/database.ts` — `writeTuneXml:17`, `readTuneXml:31`
+- `src/tunes/database.ts` — `writeTuneXml:17`, `readTuneXml:20`, `deleteTuneXml:26`
 - `src/tunes/demos.ts` — `DemoStudy:5`, `DemoTune:18`, `BLUE_HOUR_ENTRY:26`, `DEMO_TUNES:33`, `getDemoStudy:65`
 - `src/tunes/demos/blue-hour.musicxml`
 - `src/tunes/flow.ts` — `FlowBar:10`, `FlowSection:20`, `Flow:30`, `flowOf:85`
 - `src/tunes/guitarpro.ts` — `describeGuitarTuning:45`, `inferKeyFromChords:313`, `respellChordFlats:403`, `gpifToMusicXml:421`
 - `src/tunes/learn.ts` — `StepKind:17`, `Step:19`, `MIN_UNIT_NOTES:33`, `buildPlan:37`, `scaleDegreeOf:228`, `DegreeSource:238`, `melodyOverChords:245`, `melodicInterval:285`, `melodyIntervals:297`, `chordLandings:317`, `PartDensity:337`, `partDensity:351`
 - `src/tunes/library.css`
-- `src/tunes/library.ts` — `TuneEntry:9`, `LibraryIssue:24`, `LARGE_TUNE_CHARS:34`, `getLibraryIssues:42`, `subscribeLibraryIssues:43`, `isLibraryBusy:59`, `subscribeLibraryOperations:60`, `withLibraryOperation:66`, `readStored:76`, `writeStored:85`, `loadLibrary:130`, `loadLibraryAsync:138`, `loadCompleteLibraryAsync:166`, `saveLibrary:175`, `removeLibraryEntry:225`, `newTuneId:232` (+5 more)
+- `src/tunes/library.ts` — `TuneEntry:9`, `LibraryIssue:24`, `LARGE_TUNE_CHARS:34`, `getLibraryIssues:42`, `subscribeLibraryIssues:43`, `isLibraryBusy:59`, `subscribeLibraryOperations:60`, `withLibraryOperation:66`, `readStored:76`, `writeStored:85`, `loadLibrary:130`, `loadLibraryAsync:138`, `loadCompleteLibraryAsync:166`, `saveLibrary:175`, `removeLibraryEntry:238`, `newTuneId:245` (+5 more)
 - `src/tunes/musicxml-assets.d.ts`
-- `src/tunes/musicxml.ts` — `CompEvent:13`, `LeadSheet:20`, `MusicXmlOptions:34`, `MusicXmlPart:41`, `MusicXmlSource:48`, `parseMusicXml:320`, `loadTuneFile:907`
+- `src/tunes/musicxml.ts` — `CompEvent:13`, `LeadSheet:20`, `MusicXmlOptions:34`, `MusicXmlPart:41`, `MusicXmlSource:48`, `parseMusicXml:320`, `loadTuneFile:913`
 - `src/tunes/order.ts` — `Slot:8`, `Target:17`, `Voice:35`, `Timeline:41`, `playOrder:53`, `buildTimeline:133`, `slotOfBar:187`, `firstTargetAt:192`, `printedResults:201`
 - `src/tunes/passage.ts` — `PassageRange:5`, `validPassage:7`, `passageOccurrences:13`, `passageLabel:23`, `passageId:33`, `parsePassageId:37`, `passageTimeline:46`
 - `src/tunes/repertoire.ts` — `REPERTOIRE_KEY:5`, `MAX_WISHLIST:6`, `MAX_TUNE_TAGS:7`, `MAX_TAGS_PER_TUNE:8`, `MAX_TUNE_LINKS:9`, `MAX_PLAYLISTS_PER_TRACK:10`, `RepertoireTrack:12`, `RepertoireStore:24`, `EMPTY_REPERTOIRE:31`, `ParsedTrack:38`, `ParsedPlaylist:49`, `PlaylistSuggestion:56`, `ImportResult:61`, `validRepertoireStore:97`, `loadRepertoire:203`, `saveRepertoire:207` (+20 more)

@@ -6,6 +6,26 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Third review pass (2026-12-25)
+
+From a pasted review of the whole app, each finding checked against the code first. This entry has the bugs; loading, the top bar and the split of the large files follow in their own.
+
+- **Exchange and backup (`src/sync/merge.ts`, `model.ts`, `tunes/backup.ts`)**: triads merge (they were left out); two devices' first exchange adds up echo and neck counts instead of failing; lists such as the curriculum and the session's songs merge by entry and keep their limits. A backup is checked with the same rules as an exchange before anything is overwritten.
+- **Practice lock (`platform/practiceWindow.ts`, `App.tsx`)**: a parked room makes way for restoring, updates, Scales, Ear, Triads and Free play, and is reopened afterwards. The lock no longer waits on itself, forgets an owner that is gone, and the open attempt is saved when the page is closed.
+- **Sessions**: choosing another song in the Library no longer replaces the live session; Back does not interrupt a device exchange and reopens the instrument that was open; the loop on a hard spot survives leaving and is cleared when an exercise ends; the last card's result is counted once; a band mix set by hand stays.
+- **Looper (`src/looper/`)**: right sample rate before the engine has started; no doubled drum hits when the tempo changes or a groove is re-anchored; a session that cannot be read says so instead of opening empty and being overwritten, and one with sound missing names the tracks.
+- **Record (`src/studio/`)**: count-in, click and backing are booked on the audio clock from one Beat 1, which is stored with the take. The AAC encoder waits when it falls behind and hands over to WAV when it fails.
+- **Storage of sound (`platform/idb.ts`, new)**: saves and deletes of one session happen in the order they were asked for, and decoded sound kept in memory is bounded.
+- **Input**: calibration and latency belong to the input they were measured on; the phone microphone reconnects after a drop and waits for a working route; "interrupted" on iOS is recovered from; choosing an output starts no audio.
+- **Free play, Triads, water**: Free play shows notes while audio is suspended; an exercise of your own is recognised anywhere in what you play; one strum answers one triad; the water comes back after the graphics chip was lost.
+- **Sing (`src/sing/`, `tunes/usePlayback.ts`)**: the summary comes at every tempo, chords over the text are transposed, jumping inside a loop stays inside it, an import that could not be saved says so, and keys do nothing behind a dialog.
+- **Curriculum (`song/planner.ts`)**: a melody of your own is not taken for one more song.
+- **Imports (`musicxml.ts`, `guitarpro.ts`)**: a note tied over the bar line gets no new sign, and the next one struck does; a broken tempo is ignored; a Guitar Pro ending of several bars is one bracket, so repeats play in the right order.
+- **Library (`tunes/library.ts`, `database.ts`)**: files of large scores are deleted when the tune is replaced or removed.
+- **Record, its look (`studio.css`)**: a general rule had stripped its buttons of their borders, colours and spacing; they are back.
+- **Screens**: opening Ear writes nothing; All/None in Curriculum is one change; a demo tune that could not be saved says so; the drift drawer shows earlier weeks from the start; the score follows a window that only gets taller.
+- **Verified:** `make check` (75 files, 797 tests), the production build, and Chromium with a synthetic microphone: a session, a recording with count-in and click and one on top of it, Sing playing, a looper take and its export, the living pool, starting offline. **Not verified:** by ear, a real guitar, voice, microphone or interface, a phone (also as microphone), Safari or Firefox. Reconnecting a phone, the count-in of Record and a lost graphics chip have no test.
+
 ## Sound review follow-up (2026-12-25)
 
 From a pasted review of the entry below; each finding was checked or measured first.
