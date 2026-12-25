@@ -194,6 +194,13 @@ describe("MusicXML interpreted for practice", () => {
     expect(sheet.bars[0].chordSymbols).toEqual(["C7add13"]);
   });
 
+  it("counts the strings from the right end when the sixth sounds as high as the first", () => {
+    const tuning = [["E", 4], ["A", 3], ["D", 4], ["G", 3], ["B", 3], ["E", 4]].map(([step, octave], i) => `<staff-tuning line="${i + 1}"><tuning-step>${step}</tuning-step><tuning-octave>${octave}</tuning-octave></staff-tuning>`).join("");
+    const fifth = '<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type><notations><technical><string>5</string><fret>1</fret></technical></notations></note>';
+    const sheet = parseMusicXml(score(`<measure number="1">${attributes.replace("</attributes>", `<staff-details>${tuning}<capo>2</capo></staff-details></attributes>`)}${fifth}</measure>`));
+    expect(sheet.bars[0].notes[0]).toMatchObject({ string: 4, fret: 3 });
+  });
+
   it("rejects invalid numeric movements before generating notes or exercises", () => {
     expect(() => parseMusicXml(score(`<measure>${attributes}<forward><duration>oops</duration></forward>${note("C")}</measure>`))).toThrow("not a number");
     expect(() => parseMusicXml(score(`<measure>${attributes}<backup><duration>2</duration></backup>${note("C")}</measure>`))).toThrow("outside its measure");

@@ -6,6 +6,8 @@
 Needs numpy, scipy and ffmpeg with libmp3lame. Sources and revisions: ASSETS.md. Not part of the app build.
 
 - Each note is resampled to concert pitch: the recordings are up to 27 cents out, each its own way.
+- A click that towers over its own note (the softest strokes high up) is rounded off to MAX_PEAK, or evening out
+  the loudness would make it hit the master's limiter on its own.
 - Each clip is stored at the same peak, for the codec's sake. `gain` in the manifest brings it to its
   instrument's loudness (K-weighted, loudest 400 ms), the same for every note and both layers, so a scale
   comes out even and a layer changes the colour of a note, never its level. The drums get the loudness of
@@ -15,6 +17,7 @@ Needs numpy, scipy and ffmpeg with libmp3lame. Sources and revisions: ASSETS.md.
 import hashlib
 import json, os, subprocess, sys
 import numpy as np
+from scipy.ndimage import minimum_filter1d, uniform_filter1d
 from scipy.signal import butter, lfilter, resample_poly, sosfilt
 from fractions import Fraction
 
@@ -26,19 +29,46 @@ GUITAR = [("LowE", 40), ("A", 45), ("D", 50), ("G", 55), ("B", 59), ("HighE", 64
 BASS = [("E", 28), ("A", 33), ("D", 38), ("G", 43)]
 PEAK = 10 ** (-1.5 / 20)
 GAP = 0.08
+MAX_PEAK = 1.0  # dBFS with the gain applied, at full velocity
 
 def load(path, channels=1):
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-f", "f32le", "-ac", str(channels), "-ar", str(SR), "-"], capture_output=True, check=True).stdout
     return np.frombuffer(raw, np.float32).reshape(-1, channels).astype(np.float64)
 
+def k_weighting():
+    """The two filters of ITU-R BS.1770, worked out for SR: the printed coefficients are for 48 kHz."""
+    k = np.tan(np.pi * 1681.974450955533 / SR)
+    q, vh = 0.7071752369554196, 10 ** (3.999843853973347 / 20)
+    vb = vh ** 0.4996667741545416
+    a0 = 1 + k / q + k * k
+    shelf = np.array([vh + vb * k / q + k * k, 2 * (k * k - vh), vh - vb * k / q + k * k]) / a0, np.array([1, 2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0])
+    k, q = np.tan(np.pi * 38.13547087602444 / SR), 0.5003270373238773
+    a0 = 1 + k / q + k * k
+    return shelf, ([1, -2, 1], np.array([1, 2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0]))
+
+K_WEIGHTING = k_weighting()
+
 def loudness(x, window=0.4):
     """LKFS of the loudest window, as heard from two speakers."""
-    y = lfilter([1.53512485958697, -2.69169618940638, 1.19839281085285], [1, -1.69065929318241, 0.73248077421585], x, axis=0)
-    y = lfilter([1, -2, 1], [1, -1.99004745483398, 0.99007225036621], y, axis=0)
+    y = x
+    for b, a in K_WEIGHTING:
+        y = lfilter(b, a, y, axis=0)
     e = (y ** 2).sum(1) * (2 / x.shape[1])
     n = int(window * SR)
     c = np.cumsum(np.r_[0, e, np.zeros(n)])
     return 10 * np.log10((c[n:] - c[:-n]).max() / n + 1e-12)
+
+def rounded(x, want, ceiling):
+    """`x` with its peaks held down so that, brought to loudness `want`, it stays under `ceiling` dBFS."""
+    n = int(.0015 * SR)
+    for _ in range(8):
+        top = 10 ** ((ceiling - want + loudness(x)) / 20)
+        level = np.abs(x).max(1)
+        if level.max() <= top * 1.01:
+            break
+        hold = minimum_filter1d(np.minimum(1, top / np.maximum(level, 1e-9)), 2 * n + 1)
+        x = x * uniform_filter1d(hold, 2 * n + 1)[:, None]
+    return x
 
 def cents_off(x, midi):
     s = x[int(.12 * SR):int(1.3 * SR), 0]
@@ -74,10 +104,11 @@ def note(path, midi):
 def string(midi, strings):
     return next((name for name, low in strings if low <= midi <= low + 4), strings[-1][0])
 
-def pack(name, clips, target, channels=1, quality="2"):
+def pack(name, clips, target, channels=1, quality="2", ceilings={}):
     at, parts, entries = GAP, [np.zeros((int(GAP * SR), channels))], []
     for head, x in clips:
         want = target[head["kind"]] if isinstance(target, dict) else target
+        x = rounded(x, want, ceilings.get(head.get("kind"), MAX_PEAK))
         peak = np.abs(x).max()
         gain = 10 ** ((want - loudness(x)) / 20) * peak / PEAK
         entries.append({**head, "start": round(at, 4), "dur": round(len(x) / SR, 4), "gain": round(gain, 3)})
@@ -94,11 +125,18 @@ def pitched(instrument, layers, midis, path):
     return [({"id": f"{layer}:{m}", "midi": m, "layer": layer}, note(os.path.join(folder, path(m, take)), m)) for layer, take in layers for m in midis]
 
 spelled = lambda m: f"{NAMES[m % 12]}{m // 12 - 1}"
-# The softest finger strokes on the nylon's top strings are close to the noise of the room: a light pick there.
+# The softest finger strokes on the nylon's top strings are close to the noise of the room. The pick is used
+# there as well, darkened to be the soft layer.
 nylon_take = lambda m, take: "Vel02Pick" if take == "Vel01Finger" and m >= 70 else take
 
+def darker(clip):
+    head, x = clip
+    if head["layer"] != "soft" or head["midi"] < 70:
+        return clip
+    return head, .4 * x + .6 * sosfilt(butter(1, 1800, "low", fs=SR, output="sos"), x, axis=0)
+
 def drum(path, seconds, fade=.6):
-    return cut(load(os.path.join(VCSL, path), 2), seconds, fade)
+    return cut(sosfilt(butter(2, 25, "high", fs=SR, output="sos"), load(os.path.join(VCSL, path), 2), axis=0), seconds, fade)
 
 def kick(rr):
     """The cajon's knock over a short bass-drum body: alone it is mostly click."""
@@ -108,7 +146,8 @@ def kick(rr):
     knock = sosfilt(butter(2, 3500, "low", fs=SR, output="sos"), knock, axis=0)
     out = body / np.abs(body).max()
     out[:len(knock)] += .4 * knock / np.abs(knock).max()
-    return np.tanh(1.8 * out)  # rounds off the first spike, which only costs level
+    out = np.tanh(1.8 * out)  # rounds off the first spike, which only costs level
+    return sosfilt(butter(1, 15, "high", fs=SR, output="sos"), out, axis=0)  # and leans to one side doing so
 
 IDIO, HAT = "Idiophones/Struck Idiophones", "Idiophones/Struck Idiophones/Hi-Hat Cymbal/HiHat_HitC"
 DRUMS = [
@@ -117,17 +156,17 @@ DRUMS = [
     *[("hatSoft", rr, lambda rr=rr: drum(f"{HAT}_v3_rr{rr + 1}_Mid.wav", .2)) for rr in (0, 1)],
     *[("ride", rr, lambda take=take: drum(f"{IDIO}/Suspended Cymbal 1/susCymb1_hit_stick_{take}1.wav", 1.35)) for rr, take in enumerate(("mp", "f"))],
     *[("rim", rr, lambda rr=rr: drum(f"Membranophones/Struck Membranophones/Snare Drum, Modern 1/Snare2_stick_v1_rr{rr + 1}_Mid.wav", .22)) for rr in (0, 1)],
-    *[("shaker", rr, lambda rr=rr: drum(f"{IDIO}/Shaker, Small/Mid_ShakerHighFaster_Down_rr{rr + 1}.wav", .18)) for rr in (0, 1)],
+    *[("shaker", rr, lambda rr=rr: drum(f"{IDIO}/Shaker, Small/Mid_ShakerHighFaster_Down_rr{rr + 1}.wav", .137)) for rr in (0, 1)],
 ]
 
 banks = {
     "guitar-steel": pack("guitar-steel", pitched("meta-steel-guitar", [("soft", "Vel01"), ("firm", "Vel03")], range(40, 83, 3), lambda m, t: f"INSGuitarSteel_String{string(m, GUITAR)}_{t}_{spelled(m)}_01.ogg"), -10.2),
-    "guitar-nylon": pack("guitar-nylon", pitched("meta-nylon-guitar", [("soft", "Vel01Finger"), ("firm", "Vel02Pick")], range(40, 83, 3), lambda m, t: f"INSGuitarNylon_String{string(m, GUITAR)}_{nylon_take(m, t)}_{spelled(m)}_01.ogg"), -10.2),
+    "guitar-nylon": pack("guitar-nylon", map(darker, pitched("meta-nylon-guitar", [("soft", "Vel01Finger"), ("firm", "Vel02Pick")], range(40, 83, 3), lambda m, t: f"INSGuitarNylon_String{string(m, GUITAR)}_{nylon_take(m, t)}_{spelled(m)}_01.ogg")), -10.2),
     "piano": pack("piano", pitched("meta-piano", [("soft", "Vel02"), ("firm", "Vel03")], range(36, 85, 3), lambda m, t: f"INSPiano_{t}_{spelled(m)}_01.ogg"), -7.6),
     "bass": pack("bass", pitched("meta-electric-bass", [("main", "Finger")], range(28, 56, 3), lambda m, t: f"INSBassElectric_String{string(m, BASS)}_{t}_{spelled(m)}_01.ogg"), -6.8),
 }
 drums = pack("drums", [({"id": f"{kind}:{rr}", "kind": kind, "rr": rr}, make()) for kind, rr, make in DRUMS],
-             {"kick": -11.5, "hat": -24.5, "hatSoft": -26, "ride": -19.5, "rim": -20.6, "shaker": -24}, 2)
+             {"kick": -11.5, "hat": -24.5, "hatSoft": -26, "ride": -19.5, "rim": -20.6, "shaker": -24}, 2, "0", {"ride": -5})
 
 def mark(name):
     with open(os.path.join(ROOT, "public", "audio", f"{name}.mp3"), "rb") as f:

@@ -2,8 +2,8 @@ import * as Tone from "tone";
 import { biquad, mulberry32 } from "./dsp";
 
 // A small wooden practice room as one convolution, shared by everything that sends to it.
-// Deterministic stereo impulse response: distinct first reflections off the near walls, the same sign in
-// both ears so nothing cancels in mono, then a short diffuse tail that is gone after about 0.7 s. Highs die
+// Deterministic stereo impulse response: distinct first reflections off the near walls, a little apart in the
+// two ears and of the same sign, so on one speaker the room is about 3 dB quieter but no more coloured, then a short diffuse tail that is gone after about 0.7 s. Highs die
 // first, and lows are kept out so the bass stays tight. No AudioWorklets.
 
 const IR_SECONDS = 0.95;

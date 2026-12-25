@@ -186,16 +186,17 @@ describe("studio takes", () => {
 });
 
 describe("live monitoring and waking up", () => {
-  it.each([["studio", () => new StudioAudioEngine(), 0.78], ["looper", () => new LooperAudioEngine(), 0.8]] as const)(
+  it.each([["studio", () => new StudioAudioEngine()], ["looper", () => new LooperAudioEngine()]] as const)(
     "%s: follows master volume and mute, never past full scale",
-    async (_name, make, usual) => {
+    async (_name, make) => {
       const e = make();
       e.setMonitor(true);
       await e.attachInputStream({} as MediaStream);
       const level = () => inside(e).monitorGain.gain.value;
-      expect(level()).toBeCloseTo(usual, 5);
+      expect(level()).toBeCloseTo(1, 5); // as loud as a take of it plays back
+      expect(inside(e).masterGain.gain.value * 10 ** (BASE_MAKEUP_DB / 20)).toBeCloseTo(1, 5);
       setAudioVolume({ master: 50 });
-      expect(level()).toBeCloseTo(usual * 0.5 ** 1.8, 5);
+      expect(level()).toBeCloseTo(0.5 ** 1.8, 5);
       setAudioVolume({ master: 200 });
       expect(level()).toBe(1);
       setAudioVolume({ muted: true });

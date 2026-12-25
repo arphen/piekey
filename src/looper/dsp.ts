@@ -508,11 +508,13 @@ export function alignFreeLoop(
     const allTransients = detectLoopTransients(captured.subarray(0, searchTo), sampleRate, { minGapMs: 85 });
     const nearStop = allTransients.filter((t) => t.sample >= searchFrom && t.sample <= searchTo);
     if (nearStop.length > 0) {
-      // Pick the transient closest to stopSample (preferring stronger attacks when tied).
+      // The attack closest to Stop, where a clear one counts as up to twice as close as a faint one
+      const clearest = Math.max(...nearStop.map((t) => t.strength));
+      const costOf = (t: LoopTransient) => Math.abs(t.sample - clampedStop) / Math.max(0.5, t.strength / clearest);
       let best = nearStop[0];
-      let bestCost = Math.abs(best.sample - clampedStop) / Math.max(1, best.strength);
+      let bestCost = costOf(best);
       for (const cand of nearStop.slice(1)) {
-        const cost = Math.abs(cand.sample - clampedStop) / Math.max(1, cand.strength);
+        const cost = costOf(cand);
         if (cost < bestCost) {
           best = cand;
           bestCost = cost;
@@ -679,7 +681,7 @@ export function estimatePocketShift(
 }
 
 /**
- * Find the phase-aligned offset `delta` in `[-searchRadius, +searchRadius]` where
+ * Find the phase-aligned offset `delta` in `[from, to]` where
  * `buf[posA + delta .. posA + delta + winLen)` best matches `ref[0 .. winLen)` (normalized correlation).
  */
 function findBestPhaseMatch(
@@ -688,15 +690,14 @@ function findBestPhaseMatch(
   ref: Float32Array,
   refOffset: number,
   winLen: number,
-  searchRadius: number,
+  from: number,
+  to: number,
 ): number {
   const len = buf.length;
   let bestDelta = 0;
   let bestScore = -Infinity;
-  // Coarse first, then sample by sample around the best. Every 3rd sample hears up to 8 kHz; thinner than that,
-  // pick noise folds down and decides the match.
-  const stride = 3;
-  const score = (delta: number) => {
+  // Coarse first, on every third sample, then every sample at every offset around the best
+  const score = (delta: number, stride: number) => {
     let dot = 0;
     let e1 = 0;
     let e2 = 0;
@@ -709,15 +710,17 @@ function findBestPhaseMatch(
     }
     return dot / (Math.sqrt(e1 * e2) + 1e-9);
   };
-  const tryAt = (delta: number) => {
-    const found = score(delta);
+  const tryAt = (delta: number, stride: number) => {
+    const found = score(delta, stride);
     if (found > bestScore) {
       bestScore = found;
       bestDelta = delta;
     }
   };
-  for (let delta = -searchRadius; delta <= searchRadius; delta += 4) tryAt(delta);
-  for (let delta = Math.max(-searchRadius, bestDelta - 3), to = Math.min(searchRadius, bestDelta + 3); delta <= to; delta++) tryAt(delta);
+  for (let delta = from; delta <= to; delta += 2) tryAt(delta, 3);
+  const near = bestDelta;
+  bestScore = -Infinity;
+  for (let delta = Math.max(from, near - 3); delta <= Math.min(to, near + 3); delta++) tryAt(delta, 1);
   return bestDelta;
 }
 
@@ -780,9 +783,9 @@ function wsolaStretchRegion(
   }
 
   let outPos = hopOut;
+  let endShift = 0;
   while (outPos < dstLen) {
-    // The last grain is a whole one and ends exactly where the source ends, so the next attack follows on
-    // without a step. It may overlap the one before by more than half: the weights even that out.
+    // The last grain is a whole one. It may overlap the one before by more than half: the weights even that out.
     const isLast = outPos + winLen >= dstLen;
     if (isLast) outPos = dstLen - winLen;
     const nominalSrc = isLast
@@ -792,27 +795,50 @@ function wsolaStretchRegion(
     let chosenSrc = nominalSrc;
     // Phase-align this grain's first half (`hopOut`) against the already-written overlap tail in `out`!
     const availRef = Math.min(hopOut, dstLen - outPos);
-    if (!isLast && availRef >= 32 && maxSearch >= 4) {
+    if (availRef >= 32 && maxSearch >= 4) {
       const allowedRadius = Math.min(maxSearch, nominalSrc, srcLen - winLen - nominalSrc);
-      if (allowedRadius >= 4) {
-        const delta = findBestPhaseMatch(srcBuf, srcStart + nominalSrc, out, outPos, availRef, allowedRadius);
-        chosenSrc = Math.max(0, Math.min(srcLen - winLen, nominalSrc + delta));
-      }
+      // The last grain can only look back, a whole wave of the low E if need be: past the end is the next attack
+      const back = isLast ? Math.min(Math.round(sampleRate * 0.0145), nominalSrc) : allowedRadius;
+      if (back >= 4) chosenSrc = nominalSrc + findBestPhaseMatch(srcBuf, srcStart + nominalSrc, out, outPos, availRef, -back, isLast ? 0 : allowedRadius);
     }
 
     const grainSpan = Math.min(winLen, dstLen - outPos);
     for (let i = 0; i < grainSpan; i++) {
-      // Keep the very end anchored cleanly to `srcStart + srcLen - 1` (exact continuity into next attack).
       const w = isLast && i >= hopOut ? 1 : hann[i];
       out[outPos + i] += read(srcStart + chosenSrc + i) * w;
       weights[outPos + i] += w;
     }
-    if (isLast) break;
+    if (isLast) {
+      endShift = nominalSrc - chosenSrc;
+      break;
+    }
     outPos += hopOut;
   }
 
   for (let i = 0; i < dstLen; i++) {
     if (weights[i] > 1e-6) out[i] /= weights[i];
+  }
+  // What is left of the stretch is less than one wave. It is made good in the last few milliseconds, right
+  // under the next attack, instead of over a whole grain, where the two would cancel for as long.
+  if (endShift > 0) {
+    const n = Math.min(Math.round(sampleRate * 0.004), dstLen);
+    let both = 0;
+    let a2 = 0;
+    let b2 = 0;
+    const exact = (i: number) => read(srcStart + srcLen - n + i);
+    for (let i = 0; i < n; i++) {
+      const a = out[dstLen - n + i];
+      const b = exact(i);
+      both += a * b;
+      a2 += a * a;
+      b2 += b * b;
+    }
+    const alike = Math.max(0, both / (Math.sqrt(a2 * b2) + 1e-9));
+    for (let i = 0; i < n; i++) {
+      const w = 0.5 - 0.5 * Math.cos((Math.PI * (i + 1)) / (n + 1));
+      const level = Math.sqrt(w * w + (1 - w) * (1 - w) + 2 * alike * w * (1 - w));
+      out[dstLen - n + i] = (out[dstLen - n + i] * (1 - w) + exact(i) * w) / level;
+    }
   }
   return out;
 }
@@ -869,15 +895,20 @@ export function tightenLoopGroove(
     moved: boolean;
   }
 
+  // Swing is a feel, not one note: only when most notes between the beats sit on triplets are they left there
+  const beatLen = len / totalBeats;
+  const inBeat = (sample: number) => (((sample / beatLen) % 1) + 1) % 1;
+  const toTriplet = (at: number) => Math.min(Math.abs(at - 1 / 3), Math.abs(at - 2 / 3));
+  const between = transients.map((tr) => inBeat(tr.sample)).filter((at) => at > 0.29 && at < 0.71);
+  const onTriplet = between.filter((at) => toTriplet(at) < Math.abs(at - 0.5)).length;
+  const swings = !opts.referenceTransients?.length && onTriplet > 1 && onTriplet * 2 > between.length;
+
   const anchors: Anchor[] = [];
   for (const tr of transients) {
     const target = nearestMusicalTarget(tr.sample, len, stepSamples, opts.referenceTransients, refRadius);
     const delta = circularDelta(target, tr.sample, len);
     const absErrMs = (Math.abs(delta) / sampleRate) * 1000;
-    // Closer to a triplet than to the straight grid: that is swing, not a late eighth
-    const inBeat = ((tr.sample / (len / totalBeats)) % 1 + 1) % 1;
-    const toTriplet = Math.min(Math.abs(inBeat - 1 / 3), Math.abs(inBeat - 2 / 3)) * (len / totalBeats);
-    const swung = toTriplet < Math.abs(delta) && !(opts.referenceTransients?.length);
+    const swung = swings && toTriplet(inBeat(tr.sample)) * beatLen < Math.abs(delta);
     const withinCapture = !swung && Math.abs(delta) <= captureRadius && Math.abs(delta) > deadZoneSamples;
     const appliedDelta = withinCapture && strength > 0.01 ? Math.round(delta * strength) : 0;
     const dst = tr.sample + appliedDelta;
@@ -904,13 +935,19 @@ export function tightenLoopGroove(
       anchors[i].afterErrMs = (Math.abs(circularDelta(anchors[i].target, anchors[i].dst, len)) / sampleRate) * 1000;
     }
   }
-  if (anchors.length > 0) {
-    const first = anchors[0];
-    const last = anchors[anchors.length - 1];
-    if (first.dst + len < last.dst + minSegSamples) {
-      last.dst = first.dst + len - minSegSamples;
-      last.afterErrMs = (Math.abs(circularDelta(last.target, last.dst, len)) / sampleRate) * 1000;
-    }
+  // The stretch from the last hit round to the first is a segment like any other. If it gets out of hand, the
+  // hits at the end of the loop give way, from the last one back.
+  let limit = anchors.length > 1 ? anchors[0].dst + len : Infinity;
+  let limitSrc = (anchors[0]?.src ?? 0) + len;
+  for (let i = anchors.length - 1; i > 0; i--) {
+    const oldSeg = Math.max(1, limitSrc - anchors[i].src);
+    const lo = limit - Math.max(minSegSamples, Math.round(oldSeg * 1.28));
+    const hi = limit - Math.max(Math.min(minSegSamples, oldSeg), Math.round(oldSeg * 0.78));
+    if (anchors[i].dst >= lo && anchors[i].dst <= hi) break;
+    anchors[i].dst = Math.max(lo, Math.min(hi, anchors[i].dst));
+    anchors[i].afterErrMs = (Math.abs(circularDelta(anchors[i].target, anchors[i].dst, len)) / sampleRate) * 1000;
+    limit = anchors[i].dst;
+    limitSrc = anchors[i].src;
   }
 
   const beforeErrors = anchors.filter((a) => a.beforeErrMs <= 120).map((a) => a.beforeErrMs);

@@ -230,7 +230,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/__tests__/water-switch.test.tsx`
 - `src/agent/brief.ts` — `BriefMaterial:5`, `BriefDays:11`, `BriefScope:12`, `PracticeBriefInput:14`, `PracticeBrief:72`, `buildPracticeBrief:202`
 - `src/audio/backing.ts` — `BackingKind:5`, `BackingEvent:7`, `compVoicing:39`, `generateBacking:52`
-- `src/audio/ceiling.ts` — `CEILING:4`, `CEILING_RANGE:7`, `ceilingShape:10`, `LIMITER:21`, `LIMITER_MAKEUP_DB:23`
+- `src/audio/ceiling.ts` — `CEILING:4`, `CEILING_RANGE:7`, `ceilingShape:10`, `LIMITER:21`, `GLUE:23`, `autoMakeupDb:31`
 - `src/audio/context.ts` — `buildMaster:21`, `ensureAudio:33`
 - `src/audio/dsp.ts` — `TAU:3`, `midiToHz:5`, `mulberry32:8`, `seedFromKey:18`, `BiquadType:27`, `biquad:30`, `dcBlock:123`, `normalizeChannels:136`
 - `src/audio/humanize.ts` — `roundRobinDetune:13`, `beatAccent:19`, `melodyVelocity:29`, `StrumNote:43`, `strumChord:57`, `guitarFilterHz:102`
@@ -247,7 +247,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/usePlayer.ts` — `usePlayer:62`
 - `src/audio/useTakePlayback.ts` — `useTakePlayback:24`
 - `src/audio/voices.ts` — `GuitarPlayOptions:21`, `playGuitar:29`, `StrumPlayOptions:70`, `playGuitarStrum:76`, `playPiano:100`, `playBass:125`, `playDrum:170`
-- `src/audio/volume.ts` — `AudioCategory:15`, `AudioVolumeState:17`, `VOLUME_STORAGE_KEY:30`, `MIN_MASTER:31`, `MAX_MASTER:32`, `MIN_CATEGORY:33`, `MAX_CATEGORY:34`, `BASE_MAKEUP_DB:35`, `MAKEUP_TRIM:37`, `MASTER_PRESETS:38`, `DEFAULT_AUDIO_VOLUME:40`, `parseAudioVolume:54`, `masterGainDb:72`, `categoryOffsetDb:80`, `categoryRoomScale:91`, `speechVolume:98` (+12 more)
+- `src/audio/volume.ts` — `AudioCategory:15`, `AudioVolumeState:17`, `VOLUME_STORAGE_KEY:30`, `MIN_MASTER:31`, `MAX_MASTER:32`, `MIN_CATEGORY:33`, `MAX_CATEGORY:34`, `BASE_MAKEUP_DB:35`, `MAKEUP_TRIM:37`, `MASTER_PRESETS:38`, `DEFAULT_AUDIO_VOLUME:40`, `parseAudioVolume:54`, `masterGainDb:72`, `directMonitorGain:84`, `categoryOffsetDb:90`, `categoryRoomScale:101` (+13 more)
 - `src/audio/whisper.ts` — `WhisperKey:11`, `WHISPER_SPRITE_PATH:21`, `WHISPER_MANIFEST:23`, `ensureWhisperBank:75`, `warmWhispers:107`, `hushWhisper:112`, `WhisperOptions:122`, `playWhisper:133`, `parseNoteWhisper:206`
 - `src/components/AbyssalWater.tsx` — `hasLiveAbyssalWater:8`, `publishPoolPace:9`, `publishWaterDrive:10`, `setLivingPoolActive:11`, `setWaterLabOverride:12`, `useLiveAbyssalWater:13`, `wakeWaterDrive:14`, `WaterDrive:15`, `WaterScene:16`, `AbyssalWater:20`
 - `src/components/Calibrate.tsx` — `Calibrate:59`
@@ -356,15 +356,15 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/LooperRoom.tsx` — `LooperView:58`, `LooperRoom:552`
 - `src/looper/TrackLane.tsx` — `formatPan:29`, `TrackLane:36`
 - `src/looper/arrangement.ts` — `ArrangementBlock:6`, `ResolvedArrangementPosition:14`, `SECTION_NAMES:23`, `MIN_BLOCK_REPEATS:25`, `MAX_BLOCK_REPEATS:26`, `clampBlockRepeats:30`, `createBlock:35`, `totalArrangementCycles:51`, `totalArrangementBars:55`, `resolveArrangementCycle:60`, `toggleLayerInBlock:94`, `addLayerToArrangement:110`, `removeLayerFromArrangement:122`, `duplicateArrangementBlock:132`, `moveArrangementBlock:145`, `removeArrangementBlock:159` (+1 more)
-- `src/looper/autotune.ts` — `AutotuneScale:13`, `AutotuneSettings:15`, `AUTOTUNE_KEYS:23`, `AUTOTUNE_SCALES:25`, `defaultAutotuneSettings:33`, `snapMidiToScale:38`, `detectVocalPitchFrame:67`, `applyVocalAutotune:203`
+- `src/looper/autotune.ts` — `AutotuneScale:13`, `AutotuneSettings:15`, `AUTOTUNE_KEYS:23`, `AUTOTUNE_SCALES:25`, `defaultAutotuneSettings:33`, `snapMidiToScale:38`, `detectVocalPitchFrame:67`, `applyVocalAutotune:206`
 - `src/looper/dsp.ts` — `CleanTakeOptions:8`, `PocketEstimate:15`, `TightenMarker:22`, `TightenResult:30`, `FreeLoopAlignment:38`, `WaveformBucket:48`, `cleanGuitarTake:71`, `cleanRawLoopTake:158`, `loopFromSecondPass:198`, `blendDryWet:212`, `conditionLoopTake:237`, `normalizeStereoMix:272`, `findFirstAttack:300`, `earlyPickSamples:334`, `wrapLoopBuffer:346`, `circularShift:420` (+8 more)
-- `src/looper/engine.ts` — `WORKLET_CODE:43`, `LayerPlaybackConfig:231`, `ExportPartSection:241`, `TransportPhase:279`, `LooperAudioEngine:319`
+- `src/looper/engine.ts` — `WORKLET_CODE:42`, `LayerPlaybackConfig:230`, `ExportPartSection:240`, `TransportPhase:278`, `LooperAudioEngine:309`
 - `src/looper/fxDsp.ts` — `ReverbType:13`, `DriveType:14`, `CabType:15`, `REVERB_TYPES:17`, `CAB_TYPES:24`, `clamp:30`, `dbToGain:34`, `smoothParam:39`, `reverbIrBuffer:171`, `REVERB_PREDELAY_S:188`, `reverbWetGain:191`, `guitarCabIrBuffer:216`, `STAGE_RANGE:237`, `StageCurve:239`, `stageCurve:247`, `makeVocalWarmthCurve:278` (+2 more)
-- `src/looper/irSynth.ts` — `fft:17`, `ResponseCurve:58`, `minimumPhaseIr:78`, `TailBand:111`, `bandedTail:124`, `springResponse:181`
+- `src/looper/irSynth.ts` — `fft:18`, `ResponseCurve:59`, `minimumPhaseIr:79`, `TailBand:112`, `bandedTail:125`, `springResponse:182`
 - `src/looper/layerFx.ts` — `layerReverbType:18`, `layerReverbSend:23`, `layerFxKey:28`, `LayerFxGraph:65`, `buildLayerFx:118`, `buildReverbBus:208`
 - `src/looper/library.ts` — `LOOP_LIBRARY_INDEX_KEY:18`, `LOOP_ACTIVE_SESSION_KEY:19`, `LoopSessionSummary:26`, `StoredLoopLayer:43`, `StoredLoopPart:62`, `StoredLoopSession:73`, `LoadedLoopSession:100`, `loopAudioKey:109`, `newLoopSessionId:113`, `defaultLoopSessionName:118`, `encodeLoopPcm16:125`, `decodeLoopPcm16:134`, `resampleLoopBuffer:143`, `formatLoopBytes:163`, `formatLoopAge:169`, `summarizeLoopSession:182` (+12 more)
 - `src/looper/looper.css`
-- `src/looper/onsets.ts` — `LoopTransient:7`, `detectLoopTransients:79`
+- `src/looper/onsets.ts` — `LoopTransient:7`, `detectLoopTransients:80`
 - `src/looper/panel.tsx` — `Knob:28`, `LcdOption:118`, `Lcd:124`, `PresetKeys:166`, `Pips:199`, `matchPreset:214`, `PanelIconName:253`, `PanelIcon:255`
 - `src/looper/parts.ts` — `PartPlayMode:9`, `SongPartSummary:11`, `ChainPartRef:23`, `ChainTarget:30`, `MIN_PART_REPEATS:36`, `MAX_PART_REPEATS:37`, `MAX_SONG_PARTS:38`, `PART_DEFAULT_NAMES:40`, `partLetter:51`, `defaultPartName:56`, `clampPartRepeats:61`, `nextChainTarget:70`, `totalChainBars:98`, `formatChainLabel:105`, `tileNativeBlock:115`, `requiredPartBars:132` (+1 more)
 - `src/looper/pedalboard.ts` — `CabType:38`, `DriveType:38`, `ReverbType:38`, `MonitorMode:49`, `RigTarget:50`, `DelayMode:51`, `MonitorRuntimeState:52`, `MonitorSettings:54`, `MonitorSettingsPatch:68`, `MonitorMeters:70`, `PedalboardState:79`, `PedalboardPatch:93`, `PedalboardPreset:107`, `PEDAL_DESCRIPTIONS:116`, `defaultMonitorSettings:127`, `mergeMonitorPatch:138` (+18 more)
@@ -502,7 +502,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/storage.ts` — `setStorageChangeRecorder:7`, `StorageIssue:12`, `pendingStorageWrites:22`, `getStoredItem:23`, `storedKeys:26`, `retryStorageWrites:40`, `getStorageIssues:46`, `subscribeStorageIssues:47`, `reportStorageError:52`, `clearStorageError:61`, `setStoredItem:67`, `removeStoredItem:82`
 - `src/studio/StudioRoom.tsx` — `StudioView:38`, `StudioRoom:223`
 - `src/studio/encode.ts` — `RenderedMix:17`, `ExportResult:24`, `renderProjectMix:153`, `encodeWav:266`, `buildAacAudioSpecificConfig:321`, `muxAacToM4a:385`, `isM4aEncodingSupported:531`, `encodeM4a:553`, `exportStudioProject:642`, `triggerAudioDownload:660`
-- `src/studio/engine.ts` — `WORKLET_CODE:22`, `StudioTrackPlayback:102`, `LiveInputMeter:139`, `StudioAudioEngine:145`
+- `src/studio/engine.ts` — `WORKLET_CODE:22`, `StudioTrackPlayback:102`, `LiveInputMeter:130`, `StudioAudioEngine:136`
 - `src/studio/model.ts` — `StudioTone:6`, `InputChannelMode:7`, `StudioTonePreset:9`, `STUDIO_TONES:22`, `STUDIO_TONE_ORDER:85`, `WaveformPeak:87`, `StudioTrackMeta:92`, `StudioRecordingMeta:110`, `newStudioId:129`, `defaultRecordingTitle:136`, `sanitizeFilename:145`, `projectDurationS:156`, `effectiveTrimBounds:165`, `formatStudioTime:173`, `formatRelativeDate:188`, `formatByteSize:202` (+6 more)
 - `src/studio/storage.ts` — `listStudioProjects:69`, `saveStudioProject:91`, `saveStudioTrackAudio:114`, `loadStudioTrackAudio:149`, `loadStudioProjectAudio:173`, `deleteStudioTrackAudio:205`, `deleteStudioProject:222`, `resetStudioMemoryCacheForTests:243`
 - `src/studio/studio.css`
@@ -544,7 +544,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/tunes/library.css`
 - `src/tunes/library.ts` — `TuneEntry:9`, `LibraryIssue:24`, `LARGE_TUNE_CHARS:34`, `getLibraryIssues:42`, `subscribeLibraryIssues:43`, `isLibraryBusy:59`, `subscribeLibraryOperations:60`, `withLibraryOperation:66`, `readStored:76`, `writeStored:85`, `loadLibrary:130`, `loadLibraryAsync:138`, `loadCompleteLibraryAsync:166`, `saveLibrary:175`, `removeLibraryEntry:225`, `newTuneId:232` (+5 more)
 - `src/tunes/musicxml-assets.d.ts`
-- `src/tunes/musicxml.ts` — `CompEvent:13`, `LeadSheet:20`, `MusicXmlOptions:34`, `MusicXmlPart:41`, `MusicXmlSource:48`, `parseMusicXml:320`, `loadTuneFile:903`
+- `src/tunes/musicxml.ts` — `CompEvent:13`, `LeadSheet:20`, `MusicXmlOptions:34`, `MusicXmlPart:41`, `MusicXmlSource:48`, `parseMusicXml:320`, `loadTuneFile:907`
 - `src/tunes/order.ts` — `Slot:8`, `Target:17`, `Voice:35`, `Timeline:41`, `playOrder:53`, `buildTimeline:133`, `slotOfBar:187`, `firstTargetAt:192`, `printedResults:201`
 - `src/tunes/passage.ts` — `PassageRange:5`, `validPassage:7`, `passageOccurrences:13`, `passageLabel:23`, `passageId:33`, `parsePassageId:37`, `passageTimeline:46`
 - `src/tunes/repertoire.ts` — `REPERTOIRE_KEY:5`, `MAX_WISHLIST:6`, `MAX_TUNE_TAGS:7`, `MAX_TAGS_PER_TUNE:8`, `MAX_TUNE_LINKS:9`, `MAX_PLAYLISTS_PER_TRACK:10`, `RepertoireTrack:12`, `RepertoireStore:24`, `EMPTY_REPERTOIRE:31`, `ParsedTrack:38`, `ParsedPlaylist:49`, `PlaylistSuggestion:56`, `ImportResult:61`, `validRepertoireStore:97`, `loadRepertoire:203`, `saveRepertoire:207` (+20 more)

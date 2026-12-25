@@ -3,14 +3,15 @@ import { biquad, mulberry32 } from "../audio/dsp";
 // Deterministic impulse-response synthesis for the looper's speaker cabinets and reverbs.
 // Pure typed-array math: no Web Audio nodes, so it runs once per sample rate and is cached by the caller.
 
-let table: { n: number; cos: Float64Array; sin: Float64Array } | null = null; // the last size: analysis runs thousands alike
+let table: { n: number; cos: Float64Array; sin: Float64Array } | null = null; // the last short one: analysis runs thousands alike
 
 function twiddles(n: number) {
   if (table?.n === n) return table;
   const angle = (_: number, k: number) => (2 * Math.PI * k) / n;
   const at = Array.from({ length: n >> 1 }, angle);
-  table = { n, cos: Float64Array.from(at, Math.cos), sin: Float64Array.from(at, Math.sin) };
-  return table;
+  const made = { n, cos: Float64Array.from(at, Math.cos), sin: Float64Array.from(at, Math.sin) };
+  if (n <= 4096) table = made; // a reverb's would hold on to megabytes
+  return made;
 }
 
 /** In-place radix-2 complex FFT (length must be a power of two). `inverse` includes the 1/N scale. */

@@ -40,10 +40,32 @@ describe("finding the picks in a take", () => {
     for (let b = 0; b < 4; b++) for (const at of [0, 2 / 3]) pluck(loop, (b + at) * beat, 220);
     expect(detectLoopTransients(loop, SR, { loops: true })[0].timeS).toBeLessThan(0.005);
     expect(tightenLoopGroove(loop, SR, 4, { tighten: 1 }).alignedCount).toBe(0);
-    // A straight eighth that came 25 ms late is still pulled in
+    // One straight eighth dragged past the halfway point to the triplet is a late eighth, not swing
     const straight = new Float32Array(Math.round(SR * 2));
-    for (const t of [0, 0.275, 0.5, 1, 1.5]) pluck(straight, t, 220);
+    for (const t of [0, 0.25, 0.5, 0.8, 1, 1.25, 1.5]) pluck(straight, t, 220);
     expect(tightenLoopGroove(straight, SR, 4, { tighten: 1 }).alignedCount).toBe(1);
+  });
+
+  it("leaves no hole in a held note where the timing was corrected", () => {
+    for (const lateMs of [8, 12, -25]) {
+      const loop = Float32Array.from({ length: SR * 2 }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 220 * i) / SR));
+      for (const t of [0, 0.5, 1 + lateMs / 1000, 1.5])
+        for (let i = 0, seed = 5; i < 500; i++) {
+          seed = (seed * 16807) % 2147483647;
+          loop[Math.round(t * SR) + i] += (seed / 2147483647 - 0.5) * 1.2 * Math.exp(-i / 90);
+        }
+      const { buffer, alignedCount } = tightenLoopGroove(loop, SR, 4, { tighten: 1 });
+      expect(alignedCount).toBe(1);
+      const window = SR * 0.005;
+      let quietest = Infinity;
+      for (let at = 0; at + window < buffer.length; at += 48) quietest = Math.min(quietest, Math.hypot(...buffer.subarray(at, at + window)) / Math.sqrt(window));
+      expect(20 * Math.log10(quietest / (0.3 * Math.SQRT1_2))).toBeGreaterThan(-4);
+    }
+  });
+
+  it("finds nothing in what is no sound", () => {
+    expect(detectLoopTransients(new Float32Array(SR).fill(Number.NaN), SR)).toEqual([]);
+    for (const rate of [Number.NaN, 0, 100]) expect(detectLoopTransients(new Float32Array(SR).fill(0.5), rate)).toEqual([]);
   });
 });
 

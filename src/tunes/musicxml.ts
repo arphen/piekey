@@ -708,9 +708,13 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
   };
 }
 
-/** In string order, not pitch order: in Nashville tuning the fourth string sounds above the second. Some files number the lines from the top. */
+/**
+ * In string order, not pitch order: in Nashville tuning the fourth string sounds above the second, and a
+ * sixth string can be as high as the first. Line 1 is the lowest line; only strings that fall all the way were numbered from the top.
+ */
 function topStringFirst(byLine: readonly number[]): number[] {
-  return byLine[0] > byLine[byLine.length - 1] ? [...byLine] : [...byLine].reverse();
+  const falls = byLine.length > 1 && byLine.every((midi, i) => i === 0 || midi < byLine[i - 1]);
+  return falls ? [...byLine] : [...byLine].reverse();
 }
 
 function extractTuningAndCapo(

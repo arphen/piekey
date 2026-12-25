@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CEILING, CEILING_RANGE, ceilingShape } from "../audio/ceiling";
+import { autoMakeupDb, CEILING, CEILING_RANGE, ceilingShape, GLUE, LIMITER } from "../audio/ceiling";
 
 describe("the last stage before the speakers", () => {
   const out = (level: number) => ceilingShape(level / CEILING_RANGE);
@@ -14,4 +14,10 @@ describe("the last stage before the speakers", () => {
       last = out(level);
     }
   });
+});
+
+it("takes out exactly the gain browsers add to the master's compressor and limiter", () => {
+  // Measured in Chromium: a quiet tone through the master bus comes out 5.02 dB louder with BASE_MAKEUP_DB = 5
+  expect(autoMakeupDb(GLUE)).toBeCloseTo(1.1, 1);
+  expect(autoMakeupDb(LIMITER)).toBeCloseTo(0.855, 3);
 });

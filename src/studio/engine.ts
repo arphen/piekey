@@ -8,7 +8,7 @@ import { ensureAudio } from "../audio/context";
 import { inputLag, nativeContext } from "../audio/latency";
 import { roomSend } from "../audio/room";
 import { clickBuffer, OneShots } from "../audio/samples";
-import { createBus, MAKEUP_TRIM, masterGainDb, readAudioVolume, subscribeAudioVolume, type ManagedBus } from "../audio/volume";
+import { createBus, directMonitorGain, MAKEUP_TRIM, subscribeAudioVolume, type ManagedBus } from "../audio/volume";
 import { loadLooperRoundTripMs } from "../looper/presets";
 import {
   mixTrim,
@@ -127,15 +127,6 @@ interface PlayingChannel {
 /** Playback is booked this far ahead: the audio thread works in bursts of up to ~25 ms. */
 const START_LEAD_S = 0.05;
 
-/**
- * Direct monitoring skips the master chain, which would delay it by some 12 ms, so it follows the volume
- * control here instead. Never above 1: nothing after it would stop it clipping.
- */
-function monitorLevel(enabled: boolean): number {
-  const v = readAudioVolume();
-  return enabled ? Math.min(1, 0.78 * MAKEUP_TRIM * 10 ** (masterGainDb(v.master, v.muted) / 20)) : 0;
-}
-
 export interface LiveInputMeter {
   rms: number;
   peak: number;
@@ -251,7 +242,7 @@ export class StudioAudioEngine {
 
   private applyMonitorLevel(): void {
     if (this.monitorGain && this.nativeCtx) {
-      this.monitorGain.gain.setTargetAtTime(monitorLevel(this.monitorEnabled), this.nativeCtx.currentTime, 0.015);
+      this.monitorGain.gain.setTargetAtTime(this.monitorEnabled ? directMonitorGain() : 0, this.nativeCtx.currentTime, 0.015);
     }
   }
 
@@ -301,7 +292,7 @@ export class StudioAudioEngine {
     this.captureSink = sink;
 
     const mon = native.createGain();
-    mon.gain.value = monitorLevel(this.monitorEnabled);
+    mon.gain.value = this.monitorEnabled ? directMonitorGain() : 0;
     src.connect(mon);
     mon.connect(native.destination);
     this.monitorGain = mon;

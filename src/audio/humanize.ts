@@ -4,10 +4,10 @@ import type { GuitarTone } from "./tone";
 // Important invariant: these shape velocity, timbre, round-robin micro-detune, and guitar strum
 // roll — they NEVER add timing jitter to the beat clock or scoring targets.
 
-// Seven long, so it never settles into step with the two or three takes of a drum: with eight, one take was
-// always sharp and the other always flat.
+// Both seven long, so they never settle into step with the two takes of a drum: with eight, one take was
+// always sharp and louder and the other always flat and softer.
 const DETUNE_PATTERN = [0, -1.6, 1.4, -0.9, 1.9, -1.3, 0.7] as const;
-const VEL_NUDGE = [0.0, -0.025, 0.02, -0.015, 0.03, -0.02, 0.015, -0.03] as const;
+const VEL_NUDGE = [0.0, -0.025, 0.02, -0.015, 0.03, -0.02, 0.01] as const;
 
 /** Deterministic micro-detune in cents so repeated notes never phase-lock like a machine gun. */
 export function roundRobinDetune(hitIndex: number, scale = 1): number {

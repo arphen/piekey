@@ -141,10 +141,11 @@ export function detectVocalPitchFrame(
   // fits far better, that is the note; a truly shorter period fits equally well at both.
   if (cmndf[bestTau] > 0.03) {
     let twice = -1;
-    for (let tau = 2 * bestTau - 3; tau <= Math.min(maxLag - 1, 2 * bestTau + 3); tau++) {
+    const around = Math.max(2, Math.round(sampleRate / 16000));
+    for (let tau = 2 * bestTau - around; tau <= Math.min(maxLag - 1, 2 * bestTau + around); tau++) {
       if (twice < 0 || cmndf[tau] < cmndf[twice]) twice = tau;
     }
-    if (twice > 0 && cmndf[twice] < cmndf[bestTau] * 0.3) bestTau = twice;
+    if (twice > 0 && sampleRate / twice >= 75 && cmndf[twice] < cmndf[bestTau] * 0.3 && cmndf[twice] <= cmndf[twice - 1] && cmndf[twice] <= cmndf[twice + 1]) bestTau = twice;
   }
 
   // Parabolic interpolation around bestTau for sub-sample period accuracy.
@@ -175,10 +176,13 @@ function matchPeriod(x: Float32Array, at: number, period: number): number {
   const half = Math.round(period * 0.6);
   const reach = Math.max(2, Math.round(period * 0.08));
   const nominal = Math.round(period);
+  // Around its own middle: any offset would make every lag look alike
+  let middle = 0;
+  for (let k = -half; k <= half + nominal; k++) middle += (x[from + k] ?? 0) / (2 * half + nominal + 1);
   const alike = (lag: number) => {
     let dot = 0, a2 = 0, b2 = 0;
     for (let k = -half; k <= half; k++) {
-      const a = x[from + k] ?? 0, b = x[from + k + lag] ?? 0;
+      const a = (x[from + k] ?? middle) - middle, b = (x[from + k + lag] ?? middle) - middle;
       dot += a * b;
       a2 += a * a;
       b2 += b * b;
@@ -186,10 +190,9 @@ function matchPeriod(x: Float32Array, at: number, period: number): number {
     return dot / (Math.sqrt(a2 * b2) + 1e-12);
   };
   const scores: number[] = [];
-  let best = 0;
   for (let d = -reach - 1; d <= reach + 1; d++) scores.push(alike(nominal + d));
-  for (let i = 1; i < scores.length - 1; i++) if (scores[i] > scores[best || 1]) best = i;
-  best ||= 1;
+  const best = scores.indexOf(Math.max(...scores));
+  if (best < 1 || best === scores.length - 1) return period; // nothing repeats near here: keep to the measured pitch
   const [l, m, r] = [scores[best - 1], scores[best], scores[best + 1]];
   const bend = l - 2 * m + r;
   const shift = bend < -1e-12 ? Math.max(-0.5, Math.min(0.5, (0.5 * (l - r)) / bend)) : 0;
@@ -369,7 +372,7 @@ export function applyVocalAutotune(
         for (let i = 0; i < segLen; i++) {
           if (wSum[i] < 1e-4) continue;
           // Between two grains set further apart the weights dip: dividing by a small one would make a spike
-          const val = syn[i] / Math.max(wSum[i], 0.7);
+          const val = syn[i] / Math.max(wSum[i], 0.6);
           let blend = 1;
           if (edge > 2) {
             if (i < edge) blend = 0.5 - 0.5 * Math.cos((Math.PI * i) / edge);

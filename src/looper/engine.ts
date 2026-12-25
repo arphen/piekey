@@ -7,8 +7,7 @@ import {
   categoryRoomScale,
   createBus,
   MAKEUP_TRIM,
-  masterGainDb,
-  readAudioVolume,
+  directMonitorGain,
   subscribeAudioVolume,
   type ManagedBus,
 } from "../audio/volume";
@@ -298,15 +297,6 @@ const GROOVE_DB = -2;
 /** Changes to playing audio are booked this far ahead: the audio thread works in bursts of up to ~25 ms. */
 const SWAP_LEAD_S = 0.04;
 
-/**
- * Direct monitoring skips the master chain, which would delay it by some 12 ms, so it follows the volume
- * control here instead. Never above 1: nothing after it would stop it clipping.
- */
-function monitorLevel(enabled: boolean): number {
-  const v = readAudioVolume();
-  return enabled ? Math.min(1, 0.8 * MAKEUP_TRIM * 10 ** (masterGainDb(v.master, v.muted) / 20)) : 0;
-}
-
 /** A driven track comes out of its effects this many samples late, so its audio has to go in that much early. */
 function fxLeadSamples(fx: LayerFx): number {
   return fx.drive > 1 ? ampLatencySamples({ drive: { type: fx.driveType ?? "od", gain: fx.drive, tone: 55 }, cab: "direct" }) : 0;
@@ -401,9 +391,8 @@ export class LooperAudioEngine {
 
     if (!this.masterGain) {
       const g = raw.createGain();
-      // -6 dB base gain cancels Tone's +6 dB BASE_MAKEUP_DB on Tone.getDestination()
-      // so 1 recorded layer matches LiveGuitarRig 1:1 with full headroom before Tone's bus limiter!
-      g.gain.value = 0.5;
+      // One recorded layer plays back as loud as the live rig
+      g.gain.value = MAKEUP_TRIM;
       Tone.connect(g, Tone.getDestination());
       this.masterGain = g;
     }
@@ -559,7 +548,7 @@ export class LooperAudioEngine {
 
     // Optional live direct monitoring (OFF by default to prevent speaker feedback).
     const mon = native.createGain();
-    mon.gain.value = monitorLevel(this.monitorEnabled);
+    mon.gain.value = this.monitorEnabled ? directMonitorGain() : 0;
     src.connect(mon);
     mon.connect(native.destination);
     this.monitorGain = mon;
@@ -680,7 +669,7 @@ export class LooperAudioEngine {
 
   private applyMonitorLevel(): void {
     if (this.monitorGain && this.nativeCtx) {
-      this.monitorGain.gain.setTargetAtTime(monitorLevel(this.monitorEnabled), this.nativeCtx.currentTime, 0.015);
+      this.monitorGain.gain.setTargetAtTime(this.monitorEnabled ? directMonitorGain() : 0, this.nativeCtx.currentTime, 0.015);
     }
   }
 
@@ -965,7 +954,7 @@ export class LooperAudioEngine {
 
   /**
    * Reverb return for the tracks. It comes back in under the same bus trim as the dry sound, as it does in
-   * the live rig and in exports; straight into the master it would be 6 dB too loud, and more with every track.
+   * the live rig and in exports; straight into the master it would get the make-up gain on top, and more with every track.
    */
   private reverbInput(type: ReverbType): GainNode | null {
     const raw = this.rawCtx;
@@ -1904,9 +1893,8 @@ export class LooperAudioEngine {
       ch.volumeGain.gain.setTargetAtTime(target, now, 0.012);
     }
     if (this.masterGain) {
-      // Base 0.50 (-6 dB) exactly cancels Tone's +6 dB BASE_MAKEUP_DB on 1 track,
-      // and scales gently with multi-track density so stacking 3-6 layers never slams Tone's limiter!
-      const busTrim = 0.5 / Math.sqrt(1 + Math.max(0, audibleCount - 1) * 0.35);
+      // One track plays at its recorded level; more of them come down gently instead of leaning on the limiter
+      const busTrim = MAKEUP_TRIM / Math.sqrt(1 + Math.max(0, audibleCount - 1) * 0.35);
       this.masterGain.gain.setTargetAtTime(busTrim, now, 0.02);
     }
   }

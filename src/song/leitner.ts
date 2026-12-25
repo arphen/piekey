@@ -97,8 +97,8 @@ export interface Store {
   bars?: BarBook; // the tune's bars: how reliably each one lands and the tempo it held up at (bars.ts)
   /**
    * The shared credit this copy started from, so saving adds what was earned here to what others earned meanwhile.
-   * Every copy made from one load shares it and saving moves it on, so saving an older copy again takes back exactly
-   * what the newer one had added. Never stored.
+   * Every copy made from one load shares it and saving moves it on, so the same credit is never added twice. It is
+   * not an undo: an exercise's own state and credit cut off at the maximum do not come back. Never stored.
    */
   [LOADED]?: { credit: Record<string, number> };
 }

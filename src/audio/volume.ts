@@ -6,7 +6,7 @@ import * as Tone from "tone";
 //
 // Gain staging:
 // - The master bus sits between the gentle bus compressor and the limiter (-1.5 dBFS).
-// - At 100%, BASE_MAKEUP_DB (+4 dB) restores the headroom lost to per-voice attenuation, so Piekey sits at
+// - At 100%, BASE_MAKEUP_DB (+5 dB) restores the headroom lost to per-voice attenuation, so Piekey sits at
 //   a comfortable level alongside other desktop apps. With more, a full band leans on the limiter all the time.
 // - Below 100%, a perceptual curve (x^1.8) gives even loudness steps down to silence.
 // - Above 100% (101–200%, "Boost"), up to +10 dB of clean drive pushes into the safety limiter
@@ -32,7 +32,7 @@ export const MIN_MASTER = 0;
 export const MAX_MASTER = 200;
 export const MIN_CATEGORY = 0;
 export const MAX_CATEGORY = 150;
-export const BASE_MAKEUP_DB = 4;
+export const BASE_MAKEUP_DB = 5;
 /** For finished recordings: takes the make-up gain, which is there for quiet synthesised voices, back out. */
 export const MAKEUP_TRIM = 10 ** (-BASE_MAKEUP_DB / 20);
 export const MASTER_PRESETS = [50, 100, 150, 200] as const;
@@ -74,6 +74,16 @@ export function masterGainDb(master: number, muted: boolean): number {
   if (muted || m <= 0) return -Infinity;
   if (m <= 100) return BASE_MAKEUP_DB + 20 * Math.log10(Math.pow(m / 100, 1.8));
   return BASE_MAKEUP_DB + ((m - 100) / 100) * 10;
+}
+
+/**
+ * Gain for monitoring that goes straight to the output. It skips the master chain, which would delay it by some
+ * 12 ms, so it follows the volume here, at the level a take of it plays back at. Never above 1: nothing after
+ * it would stop it clipping.
+ */
+export function directMonitorGain(): number {
+  const v = readAudioVolume();
+  return Math.min(1, MAKEUP_TRIM * 10 ** (masterGainDb(v.master, v.muted) / 20));
 }
 
 /** Per-category relative gain offset in dB (0 dB at 100%, up to +6 dB at 150%). */
