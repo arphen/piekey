@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { useOutputs } from "../audio/output";
+import { useOutputs, type OutputsApi } from "../audio/output";
 import { useToneBankStatus } from "../audio/sampleBank";
 import { useGuitarTone, type GuitarTone } from "../audio/tone";
 import {
@@ -29,7 +29,7 @@ function speakerGlyph(master: number, muted: boolean): UtilityGlyphName {
 
 interface VolumePanelProps {
   compact?: boolean;
-  outputs?: ReturnType<typeof useOutputs>;
+  outputs?: OutputsApi;
   showDevice?: boolean;
 }
 

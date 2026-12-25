@@ -421,7 +421,7 @@ describe("coach entry", () => {
       if (leave) {
         await click("Calibrate guitar");
         await click(leave);
-      } else await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="settings"]')!.click());
+      } else await press("Escape"); // the settings first, then free play
       expect(mocked.session.paused).toBe(true);
     }
     if (host.querySelector('[aria-label="calibration"]')) throw new Error("calibration still open");

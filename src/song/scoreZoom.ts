@@ -56,8 +56,18 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+export interface ScoreZoom {
+  level: number;
+  name: string;
+  lookahead: number;
+  scale: number;
+  set(level: number): void;
+  step(delta: 1 | -1): void;
+  cycle(): void;
+}
+
 /** The score's closeness for an exercise in `box`, and the ways to move it. */
-export function useScoreZoom(box: number): { level: number; name: string; lookahead: number; scale: number; set(level: number): void; step(delta: 1 | -1): void; cycle(): void } {
+export function useScoreZoom(box: number): ScoreZoom {
   const offset = useSyncExternalStore(subscribe, readOffset, () => 0);
   const level = zoomLevel(box, offset);
   const to = (next: number) => writeOffset(Math.max(0, Math.min(TOP, next)) - autoZoom(box));

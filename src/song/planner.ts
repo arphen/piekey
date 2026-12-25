@@ -165,7 +165,7 @@ export interface PlanOptions {
   tuneId: string; // the session's own tune: its ids carry no tune in the profile's terms
   profile?: SkillProfile | null;
   arc?: Arc | null;
-  exclude?: Set<string>;
+  exclude?: ReadonlySet<string>;
   goal?: Goal | null;
   /** Optional Free Play insights: skips redundant warm-ups already played today & elevates Free Play trouble spots. */
   freeInsights?: FreePlayInsights | null;

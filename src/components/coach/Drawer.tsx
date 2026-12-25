@@ -1,7 +1,6 @@
 // The room's settings drawer and its controls.
 import { useMemo, useRef, type ReactNode } from "react";
 import { useDialogFocus } from "../../nav/useDialogFocus";
-import { useOutputs } from "../../audio/output";
 import type { InputApi } from "../../listen/useInput";
 import { type Deck } from "../../song/deck";
 import { pretty } from "../../song/harmony";
@@ -19,6 +18,7 @@ import { MAX_NAV_SILENCE_S, MIN_NAV_SILENCE_S, useNavSilence } from "../../nav/s
 import { VolumePanel } from "../VolumeControl";
 import { RemoteMicControl } from "../RemoteMicControl";
 import { SCORE_LABEL_MODES, type ScoreLabelMode } from "./shared";
+import { type OutputsApi } from "../../audio/output";
 
 export function Gear() {
   return (
@@ -84,7 +84,7 @@ export function Drawer({
   deck: Deck;
   session: SessionApi;
   input: InputApi;
-  outputs: ReturnType<typeof useOutputs>;
+  outputs: OutputsApi;
   plan: string[];
   windowP: number | null;
   onWindow(p: number | null): void;

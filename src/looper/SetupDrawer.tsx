@@ -9,7 +9,7 @@ import { formatDb } from "./EffectsPanel";
 import { formatPan } from "./TrackLane";
 import { type MonitorMode, type RigTarget } from "./pedalboard";
 import { type SwitchSensitivity } from "./switchDetector";
-import { useOutputs } from "../audio/output";
+import { type OutputsApi } from "../audio/output";
 
 const INPUT_CHANNEL_OPTIONS: readonly { id: InputChannelMode; label: string; hint: string }[] = [
   { id: "auto", label: "Auto", hint: "Follow active channel" },
@@ -38,7 +38,7 @@ const SWITCH_SENS_OPTIONS: readonly { id: SwitchSensitivity; label: string }[] =
 export function SetupDrawer({ looper, setSyncOpen, outputs, chooseOutput, switchLedLit, barsLocked }: {
   looper: LooperApi;
   setSyncOpen: Dispatch<SetStateAction<boolean>>;
-  outputs: ReturnType<typeof useOutputs>;
+  outputs: OutputsApi;
   chooseOutput: (id: string) => void;
   switchLedLit: boolean;
   barsLocked: boolean;

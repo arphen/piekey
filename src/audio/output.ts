@@ -149,3 +149,5 @@ export function useOutputs() {
 
   return { devices: all, id, label: all.find((d) => d.id === id)?.label ?? "System output", supported, choose, cycle };
 }
+
+export type OutputsApi = ReturnType<typeof useOutputs>;
