@@ -1,9 +1,9 @@
 // What a session leaves in the box, kept the moment it is earned.
 
-import { type SessionCore } from "./core";
-import { type Store, saveStores, type Settings, type LoopMode, today, type CardState, restoreCard } from "../leitner";
-import { type BarBook } from "../bars";
-import { type Card } from "../deck";
+import type { BarBook } from "../bars";
+import type { Card } from "../deck";
+import { restoreCard, saveStores, today, type CardState, type LoopMode, type Settings, type Store } from "../leitner";
+import type { SessionCore } from "./core";
 
 export function keepStore(core: SessionCore, n: Store): void {
   const { setStore } = core.set;

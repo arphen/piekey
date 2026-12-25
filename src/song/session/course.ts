@@ -1,21 +1,21 @@
 // The way through the session: starting, going on, stepping back, leaving and coming back.
 
 import * as Tone from "tone";
-import { type SessionCore } from "./core";
 import { ensureAudio } from "../../audio/context";
-import { planSession, today, isExcluded, planExtra } from "../leitner";
-import { commitBanked, conclude, concludePlayed, conditionsFor } from "./results";
-import { hush } from "../cues";
-import { absoluteId, saveCarry } from "../carry";
-import { uid } from "../../core/uid";
-import { meanShare } from "../stats";
-import { keepStore } from "./progress";
-import { type SessionSnapshot, type VisitSnapshot } from "../resume";
-import { endSpot } from "./spots";
-import { nextPhase, enterTime } from "./phases";
-import { keepPracticeWrite } from "../../platform/practiceWindow";
 import { finishTake } from "../../audio/recorder";
-import { arrangementOf, SKIPPED_MS, RESULT_MS } from "./rules";
+import { uid } from "../../core/uid";
+import { keepPracticeWrite } from "../../platform/practiceWindow";
+import { absoluteId, saveCarry } from "../carry";
+import { hush } from "../cues";
+import { isExcluded, planExtra, planSession, today } from "../leitner";
+import type { SessionSnapshot, VisitSnapshot } from "../resume";
+import { meanShare } from "../stats";
+import type { SessionCore } from "./core";
+import { enterTime, nextPhase } from "./phases";
+import { keepStore } from "./progress";
+import { commitBanked, conclude, concludePlayed, conditionsFor } from "./results";
+import { arrangementOf, RESULT_MS, SKIPPED_MS } from "./rules";
+import { endSpot } from "./spots";
 
 // ---------- moving through the session ----------
 

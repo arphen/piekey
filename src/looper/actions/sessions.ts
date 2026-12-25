@@ -1,17 +1,17 @@
 // Saved loops: opening, naming, copying and deleting them, and leaving the one that is open.
 
-import { type LooperCore } from "./core";
-import { type LoadedLoopSession, resampleLoopBuffer, saveActiveLoopSessionId, updateLoopSessionMeta, loadLoopLibraryIndex, defaultLoopSessionName, loadLoopSession, listLoopSessions, sortLoopSummaries, duplicateLoopSession, deleteLoopSession, loadActiveLoopSessionId } from "../library";
-import { clearPendingSaveTimer, clearPoll, clearTailTimers, setRemoved, syncPublicLayers, hasAnyRecordedLayers } from "./stage";
 import { IDLE_BEAT } from "../../song/pulse";
 import { clampToolBpm } from "../../tools/timing";
-import { type InternalPart, type InternalLayer, nextSerialFromIds, toPlaybackConfig } from "../workspace";
-import { clampLoopBars } from "../presets";
-import { tileNativeBlock, partLetter, defaultPartName, clampPartRepeats } from "../parts";
-import { type TightenMarker, tightenLoopGroove, computeWaveformPeaks } from "../dsp";
+import { computeWaveformPeaks, tightenLoopGroove, type TightenMarker } from "../dsp";
+import { defaultLoopSessionName, deleteLoopSession, duplicateLoopSession, listLoopSessions, loadActiveLoopSessionId, loadLoopLibraryIndex, loadLoopSession, resampleLoopBuffer, saveActiveLoopSessionId, sortLoopSummaries, updateLoopSessionMeta, type LoadedLoopSession } from "../library";
 import { detectLoopTransients } from "../onsets";
-import { tuneLayer } from "./trackSound";
+import { clampPartRepeats, defaultPartName, partLetter, tileNativeBlock } from "../parts";
+import { clampLoopBars } from "../presets";
+import { nextSerialFromIds, toPlaybackConfig, type InternalLayer, type InternalPart } from "../workspace";
 import { persistActiveSession, scheduleAutoSave } from "./autosave";
+import type { LooperCore } from "./core";
+import { clearPendingSaveTimer, clearPoll, clearTailTimers, hasAnyRecordedLayers, setRemoved, syncPublicLayers } from "./stage";
+import { tuneLayer } from "./trackSound";
 
 export function tellMissing(core: LooperCore, loaded: LoadedLoopSession): void {
   const { setError } = core.set;

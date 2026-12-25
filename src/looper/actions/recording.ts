@@ -1,11 +1,11 @@
 // The pedal: count-in, recording, overdubbing, ending on the bar. By hand, by pickup switch or by the first strum.
 
-import { type LooperCore } from "./core";
-import { clearPoll, getActivePart } from "./stage";
-import { followOpening, finalizeJob, finalizeUnquantizedFreeLoop } from "./takes";
-import { clampLoopBars, resolveDynamicBarCut, MAX_LOOP_BARS, resolveDynamicCycleCut } from "../presets";
 import { IDLE_BEAT } from "../../song/pulse";
+import { clampLoopBars, MAX_LOOP_BARS, resolveDynamicBarCut, resolveDynamicCycleCut } from "../presets";
 import { toPlaybackConfig } from "../workspace";
+import type { LooperCore } from "./core";
+import { clearPoll, getActivePart } from "./stage";
+import { finishTake, followOpening } from "./takes";
 
 const SWITCH_GUARD_MS = 320;
 const DOUBLE_FLIP_WINDOW_MS = 750;
@@ -74,7 +74,7 @@ export function startRecordingPoll(core: LooperCore): void {
         const done = job;
         core.job = null;
         clearPoll(core);
-        finalizeJob(core, done);
+        finishTake(core, done);
       }
     }
   }, 16);
@@ -232,7 +232,7 @@ export function endTakeAtBar(core: LooperCore): void {
     if (job.unquantizedFree) {
       clearPoll(core);
       core.job = null;
-      finalizeUnquantizedFreeLoop(core, job);
+      finishTake(core, job);
       return;
     }
     const sr = engine.sampleRate;
@@ -259,7 +259,7 @@ export function endTakeAtBar(core: LooperCore): void {
       const done = job;
       core.job = null;
       clearPoll(core);
-      finalizeJob(core, done);
+      finishTake(core, done);
       return;
     }
     // Snapped slightly forward (within ~1/2 beat, or still in Bar 1, or waiting <latencyMs) -> finish on Beat 1!
@@ -298,7 +298,7 @@ export function endTakeAtBar(core: LooperCore): void {
       const done = job;
       core.job = null;
       clearPoll(core);
-      finalizeJob(core, done);
+      finishTake(core, done);
       return;
     }
     const endTimeS = newEndFrame / sr;

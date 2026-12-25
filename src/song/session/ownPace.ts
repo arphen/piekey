@@ -1,22 +1,22 @@
 // Playing at one's own pace: takes, chords and notes that are searched for.
 
-import { type SessionCore } from "./core";
-import { conditionsFor, feel, conclude } from "./results";
-import { cleanTake, takeShare } from "../judge";
-import { glint, hintNote, bassHint, padChord } from "../cues";
-import { type NoteResult } from "../../core/contract";
-import { updateBars, barsHeard } from "../bars";
-import { today, type Result } from "../leitner";
-import { persistBars } from "./progress";
-import { MAX_SPOTS, MAX_UNCLEAN, PROMPT_SECS, neckDebug, PULSE_NOTES, PULSE_SPREAD } from "./rules";
-import { finish } from "./course";
-import { afterPause } from "../visit";
-import { endSpot, startSpot } from "./spots";
-import { enterTime } from "./phases";
+import type { NoteResult } from "../../core/contract";
 import { searchSummary } from "../../follow/search";
-import { saveEcho, recordCall, loadEcho } from "../echoStats";
-import { saveNeck, recordSet, loadNeck } from "../neckStats";
 import { mod } from "../../musicTheory";
+import { barsHeard, updateBars } from "../bars";
+import { bassHint, glint, hintNote, padChord } from "../cues";
+import { loadEcho, recordCall, saveEcho } from "../echoStats";
+import { cleanTake, takeShare } from "../judge";
+import { today, type Result } from "../leitner";
+import { loadNeck, recordSet, saveNeck } from "../neckStats";
+import { afterPause } from "../visit";
+import type { SessionCore } from "./core";
+import { finish } from "./course";
+import { enterTime } from "./phases";
+import { persistBars } from "./progress";
+import { conclude, conditionsFor, feel } from "./results";
+import { MAX_SPOTS, MAX_UNCLEAN, neckDebug, PROMPT_SECS, PULSE_NOTES, PULSE_SPREAD } from "./rules";
+import { endSpot, startSpot } from "./spots";
 
 export function countTake(core: SessionCore) {
   const { phase, card, follow, bpm, takes, estimator, evidence, barTune, spot, spotted, trouble, needClean, box, minTempo } = core.now;

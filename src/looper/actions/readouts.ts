@@ -1,8 +1,8 @@
 // Where the loop is right now, asked for on every frame.
 
-import { type LooperCore } from "./core";
-import { type TakeProgress } from "../looperApi";
-import { type LoopPosition } from "../loopClock";
+import type { LoopPosition } from "../loopClock";
+import type { TakeProgress } from "../looperApi";
+import type { LooperCore } from "./core";
 
 export const getPhase = (core: LooperCore): LoopPosition => core.engine.getTransportPhase();
 

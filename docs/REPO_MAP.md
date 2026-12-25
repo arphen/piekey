@@ -379,7 +379,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/actions/songParts.ts` — `selectPart:14`, `startNewPart:87`, `updatePart:138`, `removePart:153`, `setPartPlayMode:201`, `rescalePartToBars:220`, `doubleLoopLength:256`, `shrinkLoopLength:269`, `followPartChange:284`
 - `src/looper/actions/stage.ts` — `setRemoved:7`, `rememberRemovedTrack:14`, `forgetRemovedBefore:34`, `getActivePart:39`, `hasAnyRecordedLayers:43`, `syncPublicLayers:47`, `clearTailTimers:75`, `clearPoll:80`, `clearPendingSaveTimer:87`
 - `src/looper/actions/syncCheck.ts` — `cancelCalibration:12`, `startCalibration:22`
-- `src/looper/actions/takes.ts` — `takeSound:16`, `followOpening:24`, `deliverTake:81`, `finalizeJob:105`, `finalizeUnquantizedFreeLoop:261`
+- `src/looper/actions/takes.ts` — `takeSound:16`, `followOpening:24`, `deliverTake:81`, `finishTake:105`, `finishTake:261`
 - `src/looper/actions/tempo.ts` — `setBpm:10`, `setBeatsPerBar:20`, `setBarChoice:30`, `setGroove:44`, `setGrooveGain:58`, `toggleDrums:67`, `toggleGrooveMute:110`, `toggleAutoFadeClick:116`, `toggleAutoAlign:121`, `setDefaultTighten:126`, `setOffsetTrimMs:133`
 - `src/looper/actions/trackSound.ts` — `putLayerAudio:11`, `tuneLayer:22`, `referenceTransients:59`, `processAndPushLayer:66`
 - `src/looper/actions/tracks.ts` — `undoLayer:16`, `updateLayer:78`, `autoAlignLayer:163`, `toggleSolo:185`, `removeLayer:194`, `restoreRemoved:238`

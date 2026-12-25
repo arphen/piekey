@@ -1,14 +1,14 @@
 // How an exercise ends: its result, what it unlocks, and what it leaves in the history.
 
-import { type SessionCore } from "./core";
-import { type AttemptConditions, today, applyResult, headStart, type Store, carryOver, logAttempt, type Result, excludeCard, unlocked as isUnlocked } from "../leitner";
-import { type Outcome } from "./types";
-import { uid } from "../../core/uid";
 import { latencyMeasured } from "../../audio/latency";
-import { arrangementOf, LEARNING_STEPS, MAX_GROWN } from "./rules";
-import { keepStore } from "./progress";
+import { uid } from "../../core/uid";
 import { chime, hush } from "../cues";
+import { applyResult, carryOver, excludeCard, headStart, logAttempt, today, unlocked as isUnlocked, type AttemptConditions, type Result, type Store } from "../leitner";
 import { growthIndex } from "../planner";
+import type { SessionCore } from "./core";
+import { keepStore } from "./progress";
+import { arrangementOf, LEARNING_STEPS, MAX_GROWN } from "./rules";
+import type { Outcome } from "./types";
 
 export function conditionsFor(core: SessionCore, tempo: AttemptConditions["tempo"]): AttemptConditions {
   const { selfGuided, phase, guideMelody, memoryExercise, mix, card, nudge, follow } = core.now;

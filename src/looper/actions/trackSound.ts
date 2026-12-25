@@ -1,11 +1,11 @@
 // From a raw take to what a track plays: timing first, then autotune in the background.
 
-import { type LooperCore } from "./core";
-import { type InternalLayer, toPlaybackConfig } from "../workspace";
 import { computeWaveformPeaks, tightenLoopGroove } from "../dsp";
-import { tileNativeBlock } from "../parts";
-import { syncPublicLayers } from "./stage";
 import { detectLoopTransients } from "../onsets";
+import { tileNativeBlock } from "../parts";
+import { toPlaybackConfig, type InternalLayer } from "../workspace";
+import type { LooperCore } from "./core";
+import { syncPublicLayers } from "./stage";
 
 /** Give a track its audio: remember it, draw it, and play it if its part is the one on stage. */
 export function putLayerAudio(core: LooperCore, layer: InternalLayer, samples: Float32Array): void {

@@ -1,7 +1,7 @@
 // Playing with the band: every pass is judged, and the tempo follows.
 
-import { type SessionCore } from "./core";
 import { record } from "../../audio/recorder";
+import type { SessionCore } from "./core";
 import { feel } from "./results";
 
 export function recordRun(core: SessionCore) {

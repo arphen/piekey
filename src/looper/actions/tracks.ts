@@ -1,17 +1,17 @@
 // One track: its sound and mix, removing it and bringing it back.
 
-import { type LooperCore } from "./core";
-import { getActivePart, rememberRemovedTrack, clearPoll, clearTailTimers, syncPublicLayers, hasAnyRecordedLayers, setRemoved } from "./stage";
-import { requiredPartBars, MAX_SONG_PARTS, restoredPartBars } from "../parts";
-import { shrinkLoopLength, rescalePartToBars, selectPart } from "./songParts";
-import { removeLayerFromArrangement } from "../arrangement";
 import { IDLE_BEAT } from "../../song/pulse";
-import { scheduleAutoSave } from "./autosave";
-import { type LooperLayerPatch } from "../looperApi";
-import { processAndPushLayer, referenceTransients } from "./trackSound";
+import { removeLayerFromArrangement } from "../arrangement";
 import { estimatePocketShift } from "../dsp";
+import type { LooperLayerPatch } from "../looperApi";
+import { MAX_SONG_PARTS, requiredPartBars, restoredPartBars } from "../parts";
 import { MAX_LOOP_BARS } from "../presets";
 import { toPlaybackConfig } from "../workspace";
+import { scheduleAutoSave } from "./autosave";
+import type { LooperCore } from "./core";
+import { rescalePartToBars, selectPart, shrinkLoopLength } from "./songParts";
+import { clearPoll, clearTailTimers, getActivePart, hasAnyRecordedLayers, rememberRemovedTrack, setRemoved, syncPublicLayers } from "./stage";
+import { processAndPushLayer, referenceTransients } from "./trackSound";
 
 export function undoLayer(core: LooperCore): void {
   const { soloId } = core.now;

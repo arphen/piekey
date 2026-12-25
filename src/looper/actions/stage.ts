@@ -1,8 +1,8 @@
 // The parts and tracks of the loop as they are, on their way to the screen.
 
-import { type LooperCore } from "./core";
-import { type RemovedItem, MAX_REMOVED_ITEMS, type InternalPart, type InternalLayer } from "../workspace";
 import { partLetter } from "../parts";
+import { MAX_REMOVED_ITEMS, type InternalLayer, type InternalPart, type RemovedItem } from "../workspace";
+import type { LooperCore } from "./core";
 
 export function setRemoved(core: LooperCore, items: RemovedItem[]): void {
   const { setRestorableName } = core.set;

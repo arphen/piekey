@@ -1,12 +1,12 @@
 // Ten clicks played back into the microphone tell how late a recording arrives.
 
 import * as Tone from "tone";
-import { type LooperCore } from "./core";
-import { prepareForRecording } from "./recording";
+import { clickBuffer, OneShots } from "../../audio/samples";
 import { createBus } from "../../audio/volume";
-import { OneShots, clickBuffer } from "../../audio/samples";
 import { fitLooperRoundTripMs } from "../dsp";
-import { saveLooperRoundTripMs, saveLooperOffsetTrim } from "../presets";
+import { saveLooperOffsetTrim, saveLooperRoundTripMs } from "../presets";
+import type { LooperCore } from "./core";
+import { prepareForRecording } from "./recording";
 
 /** Built-in 10-click Sync Check: measures round-trip hardware lag using Piekey's proven `fitLatency`. */
 export function cancelCalibration(core: LooperCore): void {

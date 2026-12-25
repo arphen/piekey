@@ -2,25 +2,25 @@
 // session does is in plain functions over it, in this folder. `now` is the last render: they read it when they
 // run, so none can act on an exercise, a tempo or a phase that is no longer there.
 
-import { type Dispatch, type SetStateAction } from "react";
-import { type Store, type AttemptConditions, type CardState, type Settings } from "../leitner";
-import { type MemoryStage, type Outcome, type Phase, type SessionOptions, type PassEntry, type ActKind } from "./types";
-import { type VisitConfig, type VisitState, startVisit } from "../visit";
-import { type BarBook, type Breakdown } from "../bars";
-import { type VisitSnapshot } from "../resume";
-import { type NoteResult } from "../../core/contract";
-import { type StringEstimate } from "../../listen/stringDetect";
-import { type Support } from "../support";
-import { type Card, type Deck } from "../deck";
+import type { Dispatch, SetStateAction } from "react";
+import type { NoteResult } from "../../core/contract";
 import type { useFollower } from "../../follow/useFollower";
-import { type InputApi } from "../../listen/useInput";
-import { type EvidenceLog } from "../evidence";
-import { type Estimator } from "../estimator";
-import { type Spot, type Trouble } from "../spot";
-import type { usePlayback } from "../../tunes/usePlayback";
-import type { useChordFollower } from "../useChordFollower";
 import type { useSearch } from "../../follow/useSearch";
+import type { StringEstimate } from "../../listen/stringDetect";
+import type { InputApi } from "../../listen/useInput";
+import type { usePlayback } from "../../tunes/usePlayback";
+import type { BarBook, Breakdown } from "../bars";
+import type { Card, Deck } from "../deck";
+import type { Estimator } from "../estimator";
+import type { EvidenceLog } from "../evidence";
+import type { AttemptConditions, CardState, Settings, Store } from "../leitner";
+import type { VisitSnapshot } from "../resume";
+import type { Spot, Trouble } from "../spot";
+import type { Support } from "../support";
+import type { useChordFollower } from "../useChordFollower";
+import { startVisit, type VisitConfig, type VisitState } from "../visit";
 import { NO_VISIT } from "./rules";
+import type { ActKind, MemoryStage, Outcome, PassEntry, Phase, SessionOptions } from "./types";
 
 export type Setter<T> = Dispatch<SetStateAction<T>>;
 

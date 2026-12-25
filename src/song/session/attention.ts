@@ -1,13 +1,13 @@
 // Silence, absence and a lost input.
 
-import { type SessionCore } from "./core";
-import { AWAY_MS, NUDGE_MS, REPLAY_MS, NUDGES, SPOT_NUDGE_MS, SOUND_RMS, IDLE_MS } from "./rules";
-import { hush, bassHint, hintNote, say } from "../cues";
-import { hear } from "./phases";
-import { mod } from "../../musicTheory";
-import { noteName } from "../deck";
 import { midiOf } from "../../listen/pitch";
+import { mod } from "../../musicTheory";
+import { bassHint, hintNote, hush, say } from "../cues";
+import { noteName } from "../deck";
 import { afterPause } from "../visit";
+import type { SessionCore } from "./core";
+import { hear } from "./phases";
+import { AWAY_MS, IDLE_MS, NUDGE_MS, NUDGES, REPLAY_MS, SOUND_RMS, SPOT_NUDGE_MS } from "./rules";
 
 export function everySecond(core: SessionCore, now: number, quiet: number): void {
   const { card, inactive, selfGuided, phase, stop, memoryExercise, spot, memoryStage, paceIndex, settings } = core.now;

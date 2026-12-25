@@ -1,9 +1,9 @@
 // The loop as a WAV file.
 
-import { type LooperCore } from "./core";
-import { type ExportPartSection } from "../mixdown";
-import { toPlaybackConfig } from "../workspace";
 import { downloadBlob } from "../../platform/download";
+import type { ExportPartSection } from "../mixdown";
+import { toPlaybackConfig } from "../workspace";
+import type { LooperCore } from "./core";
 import { getActivePart } from "./stage";
 
 export function renderWav(core: LooperCore): void {

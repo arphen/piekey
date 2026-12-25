@@ -1,10 +1,10 @@
 // A part taken out of an exercise, worked on alone, and put back.
 
-import { type SessionCore } from "./core";
-import { type VisitConfig, startVisit, afterPause } from "../visit";
-import { type Spot, spotOf } from "../spot";
 import { hush } from "../cues";
-import { even, BAR_START, REJOIN } from "./rules";
+import { spotOf, type Spot } from "../spot";
+import { afterPause, startVisit, type VisitConfig } from "../visit";
+import type { SessionCore } from "./core";
+import { BAR_START, even, REJOIN } from "./rules";
 
 export function bandSpotConfig(core: SessionCore, unitBpm: number): VisitConfig {
   const { minTempo } = core.now;

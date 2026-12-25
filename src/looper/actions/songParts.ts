@@ -1,13 +1,13 @@
 // Song parts: choosing, chaining and resizing them. Changes land on Beat 1 while playing.
 
-import { type LooperCore } from "./core";
-import { prepareForRecording, startRecordingPoll } from "./recording";
-import { toPlaybackConfig, type InternalPart } from "../workspace";
-import { syncPublicLayers, hasAnyRecordedLayers, setRemoved, getActivePart } from "./stage";
-import { scheduleAutoSave } from "./autosave";
-import { MAX_SONG_PARTS, partLetter, defaultPartName, clampPartRepeats, type PartPlayMode, tileNativeBlock, requiredPartBars, nextChainTarget } from "../parts";
-import { clampLoopBars, MAX_LOOP_BARS } from "../presets";
 import { IDLE_BEAT } from "../../song/pulse";
+import { clampPartRepeats, defaultPartName, MAX_SONG_PARTS, nextChainTarget, partLetter, requiredPartBars, tileNativeBlock, type PartPlayMode } from "../parts";
+import { clampLoopBars, MAX_LOOP_BARS } from "../presets";
+import { toPlaybackConfig, type InternalPart } from "../workspace";
+import { scheduleAutoSave } from "./autosave";
+import type { LooperCore } from "./core";
+import { prepareForRecording, startRecordingPoll } from "./recording";
+import { getActivePart, hasAnyRecordedLayers, setRemoved, syncPublicLayers } from "./stage";
 import { processAndPushLayer } from "./trackSound";
 
 /** Select a Song Part: switches immediately when stopped, or queues a seamless Beat 1 swap when playing! */

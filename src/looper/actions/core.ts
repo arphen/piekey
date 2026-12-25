@@ -2,21 +2,21 @@
 // (useLooper) keeps one of these for as long as the room is open; everything the looper does is a plain
 // function over it, in this folder. Those read from here when they run, so none can hold on to an old state.
 
-import { type Dispatch, type SetStateAction } from "react";
-import { type BarChoice, type StartMode, type GrooveStyle, type InputChannelMode, type SwitchTriggerMode } from "../presets";
-import { type SwitchSensitivity, type SwitchInputKind } from "../switchDetector";
-import { type MonitorSettings, type PedalboardState, LiveGuitarRig, type MonitorMode } from "../pedalboard";
-import { type VocalBoardState } from "../vocalboard";
-import { type ArrangementBlock } from "../arrangement";
+import type { Dispatch, SetStateAction } from "react";
+import type { InputApi } from "../../listen/useInput";
+import type { BeatSignal } from "../../song/pulse";
+import type { ArrangementBlock } from "../arrangement";
 import { LooperAudioEngine } from "../engine";
-import { Tuner } from "../tuner";
-import { type InternalPart, type InternalLayer, type RecordingJob, type RemovedItem } from "../workspace";
-import { type PartPlayMode, type SongPartSummary } from "../parts";
-import { type InputApi } from "../../listen/useInput";
-import { type LooperPhase, type PendingCutState, type LooperLayer, type SessionSaveState, type CalibrationStatus } from "../looperApi";
-import { type LoopSessionSummary } from "../library";
-import { type BeatSignal } from "../../song/pulse";
 import { measureDriveLatency } from "../fxBlocks";
+import type { LoopSessionSummary } from "../library";
+import type { CalibrationStatus, LooperLayer, LooperPhase, PendingCutState, SessionSaveState } from "../looperApi";
+import type { PartPlayMode, SongPartSummary } from "../parts";
+import { LiveGuitarRig, type MonitorMode, type MonitorSettings, type PedalboardState } from "../pedalboard";
+import type { BarChoice, GrooveStyle, InputChannelMode, StartMode, SwitchTriggerMode } from "../presets";
+import type { SwitchInputKind, SwitchSensitivity } from "../switchDetector";
+import { Tuner } from "../tuner";
+import type { VocalBoardState } from "../vocalboard";
+import type { InternalLayer, InternalPart, RecordingJob, RemovedItem } from "../workspace";
 
 export type Setter<T> = Dispatch<SetStateAction<T>>;
 

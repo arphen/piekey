@@ -1,8 +1,8 @@
 // The open loop keeps itself: a moment after every change, or at once.
 
-import { type LooperCore } from "./core";
-import { hasAnyRecordedLayers, clearPendingSaveTimer } from "./stage";
-import { newLoopSessionId, defaultLoopSessionName, saveActiveLoopSessionId, type StoredLoopPart, type StoredLoopLayer, type StoredLoopSession, saveLoopSession, loadLoopLibraryIndex } from "../library";
+import { defaultLoopSessionName, loadLoopLibraryIndex, newLoopSessionId, saveActiveLoopSessionId, saveLoopSession, type StoredLoopLayer, type StoredLoopPart, type StoredLoopSession } from "../library";
+import type { LooperCore } from "./core";
+import { clearPendingSaveTimer, hasAnyRecordedLayers } from "./stage";
 
 /** Persist the active multi-part loop session to localStorage index + IndexedDB audio store. */
 export async function persistActiveSession(core: LooperCore, opts?: { forceNewId?: boolean; overrideName?: string }): Promise<boolean> {

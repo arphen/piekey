@@ -23,11 +23,11 @@
 // later the passage is played again, and after a long while the session rests (and stops
 // counting time) until a note wakes it. Losing the audio input pauses it; it resumes on its own.
 
-import { type Timeline } from "../../tunes/order";
-import { type VisitConfig } from "../visit";
-import { type Card } from "../deck";
-import { type NoteResult } from "../../core/contract";
-import { type SessionOptions } from "./types";
+import type { NoteResult } from "../../core/contract";
+import type { Timeline } from "../../tunes/order";
+import type { Card } from "../deck";
+import type { VisitConfig } from "../visit";
+import type { SessionOptions } from "./types";
 
 export const INTRO_NEW_MS = 1400;
 export const INTRO_MS = 800;

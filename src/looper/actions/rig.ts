@@ -1,10 +1,10 @@
 // What the player hears of themselves: the monitor, the pedals and the voice effects.
 
-import { type LooperCore } from "./core";
-import { type MonitorSettingsPatch, mergeMonitorPatch, saveMonitorSettings, type MonitorMode, type PedalboardPatch, mergePedalboardPatch, savePedalboardState, PEDALBOARD_PRESETS, defaultPedalboardState, savePrintPedals, type MonitorMeters } from "../pedalboard";
-import { type VocalBoardPatch, mergeVocalBoardPatch, saveVocalBoardState, VOCAL_BOARD_PRESETS, defaultVocalBoardState } from "../vocalboard";
-import { type SwitchTriggerMode, saveSwitchTriggerMode, saveSwitchSensitivity, type InputChannelMode, saveInputChannelMode } from "../presets";
-import { type SwitchSensitivity } from "../switchDetector";
+import { defaultPedalboardState, mergeMonitorPatch, mergePedalboardPatch, PEDALBOARD_PRESETS, saveMonitorSettings, savePedalboardState, savePrintPedals, type MonitorMeters, type MonitorMode, type MonitorSettingsPatch, type PedalboardPatch } from "../pedalboard";
+import { saveInputChannelMode, saveSwitchSensitivity, saveSwitchTriggerMode, type InputChannelMode, type SwitchTriggerMode } from "../presets";
+import type { SwitchSensitivity } from "../switchDetector";
+import { defaultVocalBoardState, mergeVocalBoardPatch, saveVocalBoardState, VOCAL_BOARD_PRESETS, type VocalBoardPatch } from "../vocalboard";
+import type { LooperCore } from "./core";
 
 export function updateMonitor(core: LooperCore, patch: MonitorSettingsPatch): void {
   const { input } = core.now;

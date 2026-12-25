@@ -1,17 +1,17 @@
 // An exercise opens, is introduced and heard, and starts.
 
-import { type SessionCore } from "./core";
-import { type Phase } from "./types";
-import { today } from "../leitner";
-import { LEARNING_STEPS, MIN_BPM, WARM_STEP, even, WARM_IN, OPEN_TOP, INTRO_NEW_MS, INTRO_MS, WAKE_GUARD_MS, START_TIME_MS } from "./rules";
-import { familyBest, familyStartBpm } from "../technique";
-import { passageCeiling } from "../bars";
-import { type VisitConfig, enoughBpm, afterPause, startVisit } from "../visit";
-import { bandSpotConfig } from "./spots";
-import { say } from "../cues";
-import { nextPhase } from "./phases";
 import { midiOf } from "../../listen/pitch";
+import { passageCeiling } from "../bars";
+import { say } from "../cues";
+import { today } from "../leitner";
+import { familyBest, familyStartBpm } from "../technique";
+import { afterPause, enoughBpm, startVisit, type VisitConfig } from "../visit";
+import type { SessionCore } from "./core";
+import { nextPhase } from "./phases";
 import { conclude } from "./results";
+import { even, INTRO_MS, INTRO_NEW_MS, LEARNING_STEPS, MIN_BPM, OPEN_TOP, START_TIME_MS, WAKE_GUARD_MS, WARM_IN, WARM_STEP } from "./rules";
+import { bandSpotConfig } from "./spots";
+import type { Phase } from "./types";
 
 /** A new exercise (or the same one again later in the queue): reset, and introduce it. Or go on where it was left. */
 export function openCard(core: SessionCore) {

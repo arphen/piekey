@@ -1,16 +1,16 @@
 // What a pass with the band was worth, and what follows from it: the tempo, a bar taken out, the end of the exercise.
 
-import { lift } from "../cues";
-import { barsHeard, updateBars } from "../bars";
-import type { Card } from "../deck";
-import { today, type AttemptConditions } from "../leitner";
-import { effectivePass, visitPass, type VisitAction, type VisitStep } from "../visit";
 import { finishTake } from "../../audio/recorder";
 import { uid } from "../../core/uid";
 import { isTimingTrusted, measuredNoiseFloorMs } from "../../listen/timingAudit";
 import { keepPracticeWrite } from "../../platform/practiceWindow";
 import { assessTiming } from "../../tunes/scoring";
 import type { PassScore } from "../../tunes/usePlayback";
+import { barsHeard, updateBars } from "../bars";
+import { lift } from "../cues";
+import type { Card } from "../deck";
+import { today, type AttemptConditions } from "../leitner";
+import { effectivePass, visitPass, type VisitAction, type VisitStep } from "../visit";
 import type { SessionCore } from "./core";
 import { finish } from "./course";
 import { changeMemoryStage } from "./phases";

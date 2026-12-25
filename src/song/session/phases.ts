@@ -1,13 +1,13 @@
 // The phases of one exercise, and the keys that move it between them.
 
 import * as Tone from "tone";
-import { type SessionCore } from "./core";
-import { type MemoryStage, type Phase } from "./types";
-import { even, UNDER, BACK_IN } from "./rules";
-import { hush } from "../cues";
 import { ensureAudio } from "../../audio/context";
-import { afterPause, startVisit, manualTempo, stay } from "../visit";
+import { hush } from "../cues";
+import { afterPause, manualTempo, startVisit, stay } from "../visit";
+import type { SessionCore } from "./core";
+import { BACK_IN, even, UNDER } from "./rules";
 import { restoreUnit } from "./spots";
+import type { MemoryStage, Phase } from "./types";
 
 /** A changed page starts a fresh pass; its earlier help remains part of this visit's evidence. */
 export function changeMemoryStage(core: SessionCore, next: MemoryStage, requested = false): void {

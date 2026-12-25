@@ -1,11 +1,11 @@
 // Tempo, meter, length, drums, and what a new take starts with.
 
-import { type LooperCore } from "./core";
-import { hasAnyRecordedLayers, getActivePart, syncPublicLayers } from "./stage";
-import { clampToolBpm } from "../../tools/timing";
-import { type BarChoice, clampLoopBars, type GrooveStyle, saveGrooveGain, saveDefaultTighten, saveLooperOffsetTrim } from "../presets";
 import { IDLE_BEAT } from "../../song/pulse";
+import { clampToolBpm } from "../../tools/timing";
+import { clampLoopBars, saveDefaultTighten, saveGrooveGain, saveLooperOffsetTrim, type BarChoice, type GrooveStyle } from "../presets";
 import { scheduleAutoSave } from "./autosave";
+import type { LooperCore } from "./core";
+import { getActivePart, hasAnyRecordedLayers, syncPublicLayers } from "./stage";
 
 export function setBpm(core: LooperCore, next: number): void {
   const { setBpmState } = core.set;

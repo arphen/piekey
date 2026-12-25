@@ -1,6 +1,6 @@
 // What a session is made of, for the rooms that show it.
 
-import { type Result, type AttemptConditions } from "../leitner";
+import type { AttemptConditions, Result } from "../leitner";
 
 export type Phase = "intro" | "listen" | "pace" | "time" | "result";
 

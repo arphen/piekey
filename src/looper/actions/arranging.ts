@@ -1,7 +1,7 @@
 // Blocks: who plays in which round.
 
-import { type LooperCore } from "./core";
-import { buildAutoArrangement, createBlock, clampBlockRepeats, toggleLayerInBlock, duplicateArrangementBlock, moveArrangementBlock, removeArrangementBlock } from "../arrangement";
+import { buildAutoArrangement, clampBlockRepeats, createBlock, duplicateArrangementBlock, moveArrangementBlock, removeArrangementBlock, toggleLayerInBlock } from "../arrangement";
+import type { LooperCore } from "./core";
 
 // Song Block Arrangement actions
 export function setArrangementMode(core: LooperCore, enabled: boolean): void {
