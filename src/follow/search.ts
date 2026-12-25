@@ -41,13 +41,14 @@ export interface SearchState {
   loud: boolean;
   pendingWrong: boolean;
   ringing: { midi: number; until: number } | null;
+  picked: boolean; // a string was struck since the last note counted, found or not
 }
 
 export function initSearch(n: number): SearchState {
   return {
     index: 0, found: Array(n).fill(null), tries: Array(n).fill(0), path: [], wrong: null, hint: null,
     promptAt: null, startedAt: null, finishedAt: null,
-    run: null, runFrames: 0, silent: 0, fired: false, lastEvent: null, rearmed: false, levels: [], loud: false, pendingWrong: false, ringing: null,
+    run: null, runFrames: 0, silent: 0, fired: false, lastEvent: null, rearmed: false, levels: [], loud: false, pendingWrong: false, ringing: null, picked: false,
   };
 }
 
@@ -79,13 +80,14 @@ export function stepSearch(s: SearchState, targets: readonly number[], frame: { 
   const next: SearchState = {
     ...s, run: p, runFrames, silent, levels: [...s.levels, frame.rms].slice(-LEVEL_WINDOW), loud,
     rearmed: s.rearmed || pick || silent >= SILENT_FRAMES,
+    picked: s.picked || pick, // the strike comes a few frames before its pitch is stable enough to judge
     fired: sameRun && !pick ? s.fired : false,
     pendingWrong: sameRun ? s.pendingWrong : false,
   };
   const at = s.index;
   if (p === null || at >= targets.length || runFrames < (opts.stable?.(at) ?? STABLE_FRAMES)) return next;
   if (!next.fired && (p !== s.lastEvent || next.rearmed)) {
-    const fresh = { ...next, fired: true, lastEvent: p, rearmed: false, levels: [frame.rms] };
+    const fresh = { ...next, fired: true, lastEvent: p, rearmed: false, picked: false, levels: [frame.rms] };
     const startedAt = s.startedAt ?? frame.now;
     const promptAt = s.promptAt ?? frame.now;
     if (opts.accept(p, at)) {
@@ -96,7 +98,7 @@ export function stepSearch(s: SearchState, targets: readonly number[], frame: { 
     }
     // the found note's octave or overtones, still ringing without a fresh pick, are not a try
     const ring = s.ringing;
-    if (ring && !pick && frame.now < ring.until && OVERTONES.some((o) => p === ring.midi + o)) return { ...fresh, startedAt, promptAt };
+    if (ring && !next.picked && frame.now < ring.until && OVERTONES.some((o) => p === ring.midi + o)) return { ...fresh, startedAt, promptAt };
     return { ...fresh, startedAt, promptAt, pendingWrong: true };
   }
   if (next.pendingWrong && runFrames >= WRONG_FRAMES) {

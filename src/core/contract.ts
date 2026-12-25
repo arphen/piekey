@@ -233,7 +233,7 @@ export interface ReadingNote {
   midi: number; // sounding pitch (ignore when rest)
   vexKey: string; // WRITTEN pitch in VexFlow form, e.g. "f#/5"; rests use "b/4"
   accidental: "#" | "b" | "n" | "##" | "bb" | null; // to draw, given the key signature and earlier notes in the bar
-  duration: "w" | "h" | "q" | "8" | "16" | "32"; // VexFlow duration (without "r")
+  duration: "w" | "h" | "q" | "8" | "16" | "32" | "64"; // VexFlow duration (without "r")
   dotted: boolean;
   startBeat: number; // from exercise start
   durationBeats: number;

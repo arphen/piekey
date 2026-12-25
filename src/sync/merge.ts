@@ -40,6 +40,7 @@ function resetPaths(tx: SyncTransaction): Path[] {
       if (owns(next, "mastery") && !Object.keys(obj(next.mastery)).length && Object.keys(obj(previous.mastery)).length) paths.push(["progress", track]);
     }
     if (owns(obj(after.stats), "rounds") && num(obj(after.stats).rounds) < num(obj(before.stats).rounds)) paths.push(["stats"]);
+    else if (owns(obj(obj(after.stats).names), "total") && num(obj(obj(after.stats).names).total) < num(obj(obj(before.stats).names).total)) paths.push(["stats", "names"]);
   }
   return paths;
 }
@@ -168,7 +169,7 @@ function practice(current: unknown, before: unknown, after: unknown, tx: SyncTra
     let amount = Math.max(0, Math.min(2, num(credit[id]) + num(obj(a.credit)[id]) - num(obj(b.credit)[id])));
     const state = obj(cards[id]);
     // Concurrent small credits can together cross the next box even if neither device did.
-    if (amount >= 1 && Object.keys(state).length && num(state.box) < 5) {
+    if (amount >= 1 && Object.keys(state).length && state.excluded !== true && num(state.box) < 5) {
       const box = num(state.box, 1) + 1;
       const local = obj(obj(a.cards)[id]);
       const day = typeof local.due === "string" ? datePlus(local.due, -BOX_DAYS[num(local.box, 1)]) : new Date(tx.at).toISOString().slice(0, 10);
@@ -249,16 +250,22 @@ function answers(before: Obj, after: Obj): boolean[] | null {
 function ear(current: unknown, before: unknown, after: unknown, tx: SyncTransaction, resets: readonly Reset[]): unknown {
   const c = obj(current), b = obj(before), a = obj(after);
   const next = obj(patch(c, b, a, tx, resets));
+  // `patch` replaces a track whole when the transaction starts one: keep what others added to it
+  next.progress = { ...obj(next.progress) };
   for (const [track, value] of Object.entries(obj(a.progress))) {
     const path = ["progress", track];
     if (blocked(tx, path, resets) || resets.some((reset) => reset.tx.id === tx.id && equal(reset.path, path))) continue;
     const old = obj(obj(b.progress)[track]), update = obj(value), have = obj(obj(c.progress)[track]);
-    const progress = obj(obj(next.progress)[track]);
+    const progress = { ...have, ...obj(obj(next.progress)[track]) };
     const mastery = { ...obj(have.mastery) };
     for (const [id, value] of Object.entries(obj(update.mastery))) {
       const was = obj(obj(old.mastery)[id]), result = obj(value), present = obj(mastery[id]);
       const delta = Math.max(0, num(result.attempts) - num(was.attempts));
-      if (!delta) { mastery[id] = result; continue; }
+      if (!delta) {
+        // not answered here: only fill in what is missing, never replace someone else's attempts
+        if (!owns(mastery, id)) mastery[id] = result;
+        continue;
+      }
       let score = num(present.score, 0.5), attempts = num(present.attempts);
       const sequence = answers(was, result);
       if (sequence) for (const correct of sequence) {
@@ -280,11 +287,13 @@ function ear(current: unknown, before: unknown, after: unknown, tx: SyncTransact
     obj(next.progress)[track] = progress;
   }
   if (!blocked(tx, ["stats"], resets) && !resets.some((reset) => reset.tx.id === tx.id && equal(reset.path, ["stats"]))) {
-    const have = obj(c.stats), old = obj(b.stats), update = obj(a.stats), stats = obj(next.stats);
+    const have = obj(c.stats), old = obj(b.stats), update = obj(a.stats), stats = { ...have, ...obj(next.stats) };
     if (owns(update, "rounds")) stats.rounds = num(have.rounds) + Math.max(0, num(update.rounds) - num(old.rounds));
     const names = { ...obj(have.names) };
     for (const key of ["right", "total"]) if (owns(obj(update.names), key)) names[key] = num(names[key]) + Math.max(0, num(obj(update.names)[key]) - num(obj(old.names)[key]));
-    stats.names = names;
+    const cleared = resets.some((reset) => reset.tx.id === tx.id && equal(reset.path, ["stats", "names"]));
+    if (!blocked(tx, ["stats", "names"], resets)) stats.names = cleared ? { ...names, ...obj(update.names) } : names;
+    else stats.names = obj(have.names);
     if (owns(update, "streak")) stats.streak = num(update.streak) === 0 ? 0 : num(have.streak) + Math.max(0, num(update.streak) - num(old.streak));
     stats.best = Math.max(num(have.best), num(update.best), num(stats.streak));
     next.stats = stats;
@@ -315,6 +324,17 @@ const NECK_LATEST = new Set(["v"]);
 
 function changedFields(tx: SyncTransaction): string[] {
   return [...new Set([...Object.keys(obj(parseValue(tx.before))), ...Object.keys(obj(parseValue(tx.after)))])];
+}
+
+const MAX_TUNE_ID = 512; // validTune
+/** A preserved copy's identity. A long tune id keeps its start and a digest of the whole, so copies stay valid and distinct. */
+function variantId(key: string, tx: SyncTransaction): string {
+  const tail = `~${tx.device}-${tx.seq}`;
+  if (key.length + tail.length <= MAX_TUNE_ID) return key + tail;
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 16777619);
+  const digest = `~${(hash >>> 0).toString(16)}`;
+  return key.slice(0, Math.max(0, MAX_TUNE_ID - tail.length - digest.length)) + digest + tail;
 }
 
 function tuneAt(all: readonly SyncTransaction[], end: SyncTransaction): TuneEntry | null {
@@ -385,16 +405,23 @@ export function projectTransactions(input: readonly SyncTransaction[]): Projecti
       if (validTune(value)) tunes.set(key, value);
       const edits = group.filter((tx) => !tx.baseline);
       const variants = new Set<string>();
+      const fields = new Map(edits.map((tx) => [tx.id, changedFields(tx)]));
+      const versions = new Map<string, TuneEntry | null>(); // each edit's own version, worked out once
+      const versionOf = (tx: SyncTransaction) => {
+        if (!versions.has(tx.id)) versions.set(tx.id, tuneAt(group, tx));
+        return versions.get(tx.id)!;
+      };
       for (let i = 0; i < edits.length; i++) for (let j = i + 1; j < edits.length; j++) {
         const a = edits[i], b = edits[j];
         if (!concurrent(a, b)) continue;
-        const overlap = a.after === null || b.after === null || changedFields(a).some((field) => changedFields(b).includes(field));
-        const left = tuneAt(group, a), right = tuneAt(group, b);
-        if (!overlap || equal(left, right)) continue;
+        const overlap = a.after === null || b.after === null || fields.get(a.id)!.some((field) => fields.get(b.id)!.includes(field));
+        if (!overlap) continue;
+        const left = versionOf(a), right = versionOf(b);
+        if (equal(left, right)) continue;
         conflicts.push({ kind: "tune", key, message: "Concurrent score edits were kept as separate library copies.", transactionIds: [a.id, b.id] });
         for (const [tx, entry] of [[a, left], [b, right]] as const) {
           if (!entry || equal(entry, value) || variants.has(tx.id)) continue;
-          const id = `${key}~${tx.device}-${tx.seq}`;
+          const id = variantId(key, tx);
           tunes.set(id, { ...entry, id, name: `${entry.name} (other device)` }); variants.add(tx.id);
         }
       }
@@ -403,7 +430,7 @@ export function projectTransactions(input: readonly SyncTransaction[]): Projecti
         const entry = parseValue(tx.after);
         if (validTune(entry) && validTune(value) && !equal(entry, value) && baselines.length > 1
           && !edits.some((edit) => sees(edit, tx))) {
-          const id = `${key}~${tx.device}-${tx.seq}`;
+          const id = variantId(key, tx);
           tunes.set(id, { ...entry, id, name: `${entry.name} (other device)` });
           conflicts.push({ kind: "tune", key, message: "Different existing versions of this score were preserved.", transactionIds: [tx.id] });
         }

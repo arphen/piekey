@@ -42,6 +42,7 @@ const MIN_GAP = 42; // the closest two of the commonest short notes may sit with
 const Z_MIN = 0.72;
 const Z_MAX = 2.6;
 const CHUNK = 640; // small ~2-bar pieces: a note turning green repaints a tiny tile, never a huge wall
+const IDLE_CHECK_MS = 100; // with the river at rest, how often it looks whether the music has started
 const JUMP_BEATS = 0.32; // a real seek or loop wrap snaps cleanly instead of chasing
 const SHOWN_MARGIN = 1800; // river units kept visible ahead of the view (a quarter behind)
 
@@ -73,7 +74,7 @@ interface Layout {
   starts: number[]; // timeline beat of each bar's start, plus the end
   lead0: number; // the opening clef and key: past this the sticky clef takes over
   keys: string[]; // the key in force in each bar
-  notes: SVGElement[];
+  notes: (SVGElement | null)[]; // by flow note; null where nothing was drawn
   boxes: NoteBox[]; // river-unit notehead coordinates cached once from VexFlow
 }
 
@@ -158,7 +159,7 @@ function render(
   key = flow.exercise.keySignature;
   let time = flow.exercise.timeSignature;
   const drawn: { sn: StaveNote; n: ReadingBar["notes"][number]; run: number; bar: number; ctx: typeof ctx }[] = [];
-  const els: SVGElement[] = [];
+  const els: (SVGElement | null)[] = [];
   const boxes: NoteBox[] = [];
   const sectionAt = new Map(flow.sections.map((s) => [s.from, s]));
   let chordEnd = -Infinity;
@@ -317,10 +318,9 @@ function render(
   // Commit all chunks once, then resolve VexFlow SVGElements (VexFlow looks them up via document.getElementById).
   host.replaceChildren(frag);
   drawn.forEach((d) => {
-    const el = d.sn.getSVGElement();
-    if (el) els.push(el);
+    els.push((d.sn.getSVGElement() as SVGElement | undefined) ?? null); // a gap keeps its place: results are counted by note
   });
-  els.forEach((el, i) => el.setAttribute("data-note", String(i)));
+  els.forEach((el, i) => el?.setAttribute("data-note", String(i)));
   return { width, height, chunks, base, starts: [...flow.bars.map((b) => b.start), flow.end], lead0: lead[0] ?? 0, keys, notes: els, boxes };
 }
 
@@ -511,6 +511,7 @@ export const ScoreFlow = memo(function ScoreFlow({ flow, results, active, clock,
     const near = layout.chunks.map(() => true);
     let last = 0;
     let frame = 0;
+    let idle = 0;
 
     // Phase-locked beat tracker: eliminates CoreAudio buffer staircase jitter without Web Animation
     // cancel/recreate hitches, gliding seamlessly at 60Hz or 120Hz.
@@ -566,7 +567,7 @@ export const ScoreFlow = memo(function ScoreFlow({ flow, results, active, clock,
         beatVel = 0;
       }
 
-      const target = beatForPos !== null ? xOf(beatForPos) : still ? x : wanted !== null ? xOf(wanted) : xOf(flow.start);
+      const target = beatForPos !== null ? xOf(beatForPos) : still && !Number.isNaN(x) ? x : wanted !== null ? xOf(wanted) : xOf(flow.start);
       const gap = target - x;
       const far = !Number.isNaN(x) && Math.abs(gap) * z > box.w * 1.2;
       if (far) fadeTurn();
@@ -622,10 +623,12 @@ export const ScoreFlow = memo(function ScoreFlow({ flow, results, active, clock,
       }
 
       const settled = rawBeat === null && Math.abs(target - x) < 0.05;
-      if (!settled || music) frame = requestAnimationFrame(step);
+      if (!settled) frame = requestAnimationFrame(step);
+      else if (music) idle = window.setTimeout(wake, IDLE_CHECK_MS); // nothing moves until the music starts
     };
 
     const wake = () => {
+      window.clearTimeout(idle);
       if (!frame) {
         last = 0;
         frame = requestAnimationFrame(step);
@@ -636,6 +639,7 @@ export const ScoreFlow = memo(function ScoreFlow({ flow, results, active, clock,
     return () => {
       wakeRef.current = () => undefined;
       cancelAnimationFrame(frame);
+      window.clearTimeout(idle);
       frame = 0;
     };
   }, [layout, box.w, z, anchor, flow, track]);

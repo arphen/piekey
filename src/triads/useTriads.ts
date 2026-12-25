@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
+import { isTextEntryTarget } from "../components/keyboard";
+import { muteNav } from "../nav/useGuitarNav";
 import { createAttacks } from "../listen/attacks";
 import { detectNotes, strongPitchClasses } from "../listen/spectrum";
 import type { InputApi } from "../listen/useInput";
@@ -47,12 +49,15 @@ export function useTriads(input: InputApi, focus: Focus | null = null) {
   const [session, setSession] = useState({ asked: 0, right: 0, streak: 0, best: 0, fastMs: [] as number[] });
   const shownAt = useRef(performance.now());
   const timer = useRef<number | null>(null);
+  const unmute = useRef<(() => void) | null>(null);
   const turn = store.cards[card.id]?.seen ?? 0;
   const { choices, answer: correct } = useMemo(() => choicesFor(card, turn), [card, shown]); // eslint-disable-line react-hooks/exhaustive-deps
   const naming: Naming = store.naming ?? "german";
 
   const advance = useCallback(() => {
     timer.current = null;
+    unmute.current?.();
+    unmute.current = null;
     drill.current.asked.set(card.id, drill.current.turn++);
     setCard(nextTriad(storeRef.current, drill.current, today(), focus));
     setShown((n) => n + 1);
@@ -74,6 +79,8 @@ export function useTriads(input: InputApi, focus: Focus | null = null) {
       // the answer sounds, as a guitar would voice it; a tap is the gesture that lets audio start
       ensureAudio();
       void Tone.start().then(() => padChord(card.triad.midis.map((m) => m - 12)), () => undefined);
+      // the answer comes out of the speakers: it must not work the shell's keys
+      unmute.current ??= muteNav();
       timer.current = window.setTimeout(advance, right ? NEXT_RIGHT_MS : NEXT_WRONG_MS);
     },
     [answer, card, advance],
@@ -102,7 +109,11 @@ export function useTriads(input: InputApi, focus: Focus | null = null) {
     advance();
   }, [answer, advance]);
 
-  useEffect(() => () => { if (timer.current !== null) window.clearTimeout(timer.current); }, []);
+  useEffect(() => () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    unmute.current?.();
+    unmute.current = null;
+  }, []);
 
   const setNaming = useCallback((value: Naming) => {
     const next = { ...storeRef.current, naming: value };
@@ -114,7 +125,7 @@ export function useTriads(input: InputApi, focus: Focus | null = null) {
   // keys 1–4 choose, Enter or Space carries on after an answer
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || isTextEntryTarget(event.target) || event.target instanceof HTMLSelectElement) return;
       const n = Number(event.key);
       if (n >= 1 && n <= 4) { event.preventDefault(); if (playOnly) reveal(); else choose(n - 1); }
       else if ((event.key === "Enter" || event.key === " ") && answer) { event.preventDefault(); skipAhead(); }

@@ -572,13 +572,18 @@ export function fitStringModel(takes: readonly { midi: number; signatures: reado
 
     // Knowing which string this is, look for its beta only where such a string can be; then let the
     // frames that read it there settle the exact value.
-    const likely = likelyBeta(take.signatures, [stock.beta0, WOUND_G_BETAS[stock.string]]); // either kind of string set
-    const center = likely?.beta ?? null;
+    const kinds = [stock.beta0, WOUND_G_BETAS[stock.string]]; // either kind of string set
+    const likely = likelyBeta(take.signatures, kinds);
+    const center = likely?.clear ? likely.beta : null;
+    // Without clear evidence there is no value to hold the frames to, only the range such a string can have
+    const fits = (b: number) => center !== null
+      ? Math.abs(Math.log(b / center)) < 0.25
+      : kinds.some((kind) => Math.abs(Math.log(b / kind)) < 2 * SIGMA_LOG_GAUGE);
     const goodBetas = take.signatures
-      .filter((s) => s.beta !== null && s.betaQuality >= 0.2 && (center === null || Math.abs(Math.log(s.beta / center)) < 0.25))
+      .filter((s) => s.beta !== null && s.betaQuality >= 0.2 && fits(s.beta))
       .map((s) => s.beta as number);
     // Too few clean fits: the evidence may stand in for them, but only where it is evidence
-    if (likely?.clear && center !== null && goodBetas.length < 2) goodBetas.splice(0, goodBetas.length, center, center);
+    if (center !== null && goodBetas.length < 2) goodBetas.splice(0, goodBetas.length, center, center);
     const goodHiLo = take.signatures
       .filter((s) => s.hiLoDb !== null)
       .map((s) => s.hiLoDb as number);

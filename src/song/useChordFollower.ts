@@ -35,6 +35,11 @@ export function useChordFollower(goals: ChordGoal[], input: InputApi, enabled: b
     setIndex(0);
     setTake(1);
     ok.current = 0;
+    okFirst.current = 0;
+    lockUntil.current = 0;
+    presence.current.fill(0); // a chord still decaying from the last take answers nothing in this one
+    lastKey.current = "";
+    setPresent([]);
   }, []);
 
   useEffect(() => {

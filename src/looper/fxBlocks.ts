@@ -191,7 +191,7 @@ interface AmpVoice {
 }
 
 const AMP_VOICES: Record<DriveType | "clean", AmpVoice> = {
-  clean: { tightHz: 65, push: [900, 0], topHz: 9000, clip: "triode", gain: [0.12, 0.12], clean: 0, betweenHz: [60, 9000], power: [1, 1], mid: [430, -2.5], trebleDb: -1.5, gateDb: null, levelDb: [15.1, -10.9, -12.9] },
+  clean: { tightHz: 65, push: [900, 0], topHz: 9000, clip: "triode", gain: [0.12, 0.12], clean: 0, betweenHz: [60, 9000], power: [1, 1], mid: [430, -2.5], trebleDb: -1.5, gateDb: null, levelDb: [15.1, 15.1, 15.1] },
   warm: { tightHz: 80, push: [900, 1.5], topHz: 7000, clip: "triode", gain: [3, 15], clean: 0, betweenHz: [70, 7500], power: [1, 1.7], mid: [450, -2], trebleDb: 0.5, gateDb: null, levelDb: [-14.3, -22, -27.1] },
   od: { tightHz: 90, push: [780, 6], topHz: 5200, clip: "diode", gain: [6, 60], clean: 1.1, betweenHz: [90, 6500], power: [1.1, 1.5], mid: [800, 1], trebleDb: 1.5, gateDb: -67, levelDb: [-22.9, -27.9, -30.5] },
   crunch: { tightHz: 130, push: [1100, 5], topHz: 6500, clip: "triode", gain: [7, 55], clean: 0, betweenHz: [150, 5200], power: [1.2, 1.7], mid: [650, 1.5], trebleDb: 2, gateDb: -65, levelDb: [-25, -29.7, -31.7] },

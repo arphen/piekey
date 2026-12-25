@@ -4,7 +4,7 @@ import { midiOf } from "../listen/pitch";
 import { isLocalhostName, routeLabel } from "../listen/remoteMic";
 import type { InputApi, RemoteMicApi } from "../listen/useInput";
 import { pitchClassToName } from "../musicTheory";
-import { setNavMuted } from "../nav/useGuitarNav";
+import { muteNav } from "../nav/useGuitarNav";
 import { Glyph } from "./Glyph";
 import "../listen/remote-mic.css";
 
@@ -29,10 +29,7 @@ export default function RemoteMicModal({
 
   useEffect(() => {
     dialog.current?.showModal();
-    setNavMuted(true);
-    return () => {
-      setNavMuted(false);
-    };
+    return muteNav();
   }, []);
 
   const { subscribe } = input;

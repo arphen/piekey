@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
+import { useWakeLock } from "../platform/useWakeLock";
 import { flushSync } from "react-dom";
 import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
@@ -119,9 +120,8 @@ function useParkedInput(input: InputApi, parked: boolean): InputApi {
 
 const IDLE_MS = 2600; // then the corner buttons and the cursor fade
 
+const EMPTY_PLAN: SessionPlan = { ids: [], blocks: [], minutes: 0, why: "", arc: null };
 const NO_TUNES: { sheet: LeadSheet; tl: Timeline }[] = [];
-
-type WakeLockNav = Navigator & { wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void> }> } };
 
 /** Prime sound from the opening click; a new microphone permission remains an explicit choice. Fullscreen is the player's own choice (settings). */
 export function openPractice(input: InputApi) {
@@ -303,6 +303,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
   const [menu, setMenu] = useState(false);
   const [free, setFree] = useState(false); // free play: nothing asked, a click that follows the player
   const [freeInstruments, setFreeInstruments] = useState(false);
+  const freeEscape = useRef<(() => boolean) | null>(null); // closes what is open inside free play
   const [tuned, setTuned] = useState(isTuned);
   const [choosingTune, setChoosingTune] = useState(false);
   const [tools, setTools] = useState<RoomTool | null>(null);
@@ -402,21 +403,9 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
   useEffect(() => {
     const on = () => setFull(Boolean(document.fullscreenElement));
     document.addEventListener("fullscreenchange", on);
-    let gone = false;
-    let wake: { release(): Promise<void> } | null = null;
-    (navigator as WakeLockNav).wakeLock
-      ?.request("screen")
-      .then((w) => {
-        if (gone) void w.release().catch(() => undefined);
-        else wake = w;
-      })
-      .catch(() => undefined);
-    return () => {
-      gone = true;
-      document.removeEventListener("fullscreenchange", on);
-      void wake?.release().catch(() => undefined);
-    };
+    return () => document.removeEventListener("fullscreenchange", on);
   }, []);
+  useWakeLock();
 
   // the tune's name and key travel with its box, for the map across tunes
   const { setMeta } = session;
@@ -504,7 +493,12 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
   // the player across every box, and the session planned from it: warm-up, focus, review, music
   const length = store.settings.length ?? "normal";
   const unavailablePassage = Boolean(chosenCard?.startsWith("mel:passage:") && !deck.cards.some((card) => card.id === chosenCard));
+  // Only Ready and the settings show it: while an exercise runs, reading every tune's store after each
+  // note's save would be work nobody sees.
+  const planHeld = running && !finished && !menu;
+  const lastPlan = useRef<SessionPlan>(EMPTY_PLAN);
   const shaped = useMemo<SessionPlan>(() => {
+    if (planHeld) return lastPlan.current;
     const chosen = findCard(deck.cards, chosenCard);
     if (chosen) {
       const ids = [chosen.id, ...(chosen.followedBy ? [chosen.followedBy] : [])];
@@ -518,7 +512,8 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     // the whole curriculum: every selected item is played and the length follows from it
     if (focus === "all") return planCurriculum(deck, store, day, { tuneId: sheet.id, short: length === "short", carry: carriedIn(deck, loadCarry()), profile, arc: loadArc(), goal: activeGoal, scaleIds: curriculum.scaleIds, skipSongs, freeInsights });
     return planBlocks(deck, store, day, { minutes: scope === "technique" ? LENGTH_MINUTES.normal : LENGTH_MINUTES[length], tuneId: sheet.id, profile, arc: loadArc(), goal: activeGoal, freeInsights });
-  }, [chosenCard, deck, store, length, sheet.id, activeGoal, unavailablePassage, focus, scope, curriculum.scaleIds, skipSongs]);
+  }, [planHeld, chosenCard, deck, planHeld ? null : store, length, sheet.id, activeGoal, unavailablePassage, focus, scope, curriculum.scaleIds, skipSongs]); // eslint-disable-line react-hooks/exhaustive-deps -- the store only matters while the plan is on screen
+  lastPlan.current = shaped;
   const plan = shaped.ids;
   const nextRound = useMemo<SessionPlan | null>(() => {
     if (!finished || (session.remaining ?? 0) > 0) return null;
@@ -745,6 +740,8 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     pausedByMenu.current = false;
     if (running && !finished) session.finish();
     clearPartialSession(sheet.id, focus);
+    setGapIds(new Set()); // nothing of the session before it carries over
+    setSessionBlocks([{ role: "focus", cards: [id], minutes: 2 }]);
     session.begin([id]);
   };
 
@@ -1023,7 +1020,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
         return;
       }
       if (a.free) {
-        if (k === "Escape") { e.preventDefault(); a.closeFree(); }
+        if (k === "Escape") { e.preventDefault(); if (!freeEscape.current?.()) a.closeFree(); }
         return;
       }
       // Space owns pause/resume (and Ready/Result/Summary carry-on) outside overlays and text fields,
@@ -1164,7 +1161,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
       ) : null}
       <div style={{ display: choosingTune || tools ? "none" : "contents" }} aria-hidden={choosingTune || Boolean(tools) || undefined}>
       {free ? (
-        <FreePlay input={input} deck={deck} onClose={closeFree} onPractise={practise} active={!choosingTune && !tools && !calib} onChooseTune={onTune ? openTunePicker : undefined} onToolsChange={setFreeInstruments} />
+        <FreePlay input={input} deck={deck} onClose={closeFree} onPractise={practise} active={!choosingTune && !tools && !calib} onChooseTune={onTune ? openTunePicker : undefined} onToolsChange={setFreeInstruments} escape={freeEscape} />
       ) : !running ? (
         <Ready
           deck={deck}

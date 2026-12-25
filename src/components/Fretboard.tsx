@@ -141,9 +141,11 @@ const Playhead = memo(function Playhead({
   ghosts?: FretGhost[];
   pulse: FretPulse | null;
 }) {
-  const active = activeStep >= 0 ? pattern[activeStep] : undefined;
+  const shown = (p: { fret: number } | null | undefined) => Boolean(p && p.fret >= g.firstFret && p.fret <= g.lastFret);
+  const at = activeStep >= 0 ? pattern[activeStep] : undefined;
+  const active = shown(at) ? at : undefined;
   const upcoming = activeStep >= 0 ? pattern.slice(activeStep + 1, activeStep + 3) : [];
-  const start = activeStep < 0 ? pattern[0] : undefined;
+  const start = activeStep < 0 && shown(pattern[0]) ? pattern[0] : undefined;
   return (
     <svg className="fb fb-overlay" viewBox={`0 0 ${g.width.toFixed(0)} ${g.height.toFixed(0)}`} aria-hidden="true">
       {start ? (
@@ -155,7 +157,7 @@ const Playhead = memo(function Playhead({
         </g>
       ) : null}
 
-      {upcoming.map((p, i) => (
+      {upcoming.map((p, i) => shown(p) ? (
         <circle
           key={`up-${i}`}
           className={`fb-upcoming fb-upcoming-${i}`}
@@ -163,7 +165,7 @@ const Playhead = memo(function Playhead({
           cy={g.stringY(p.string)}
           r={g.radius + 4}
         />
-      ))}
+      ) : null)}
 
       {(ghosts ?? []).map((gh) => {
         if (gh.fret < g.firstFret || gh.fret > g.lastFret) return null;
@@ -184,7 +186,7 @@ const Playhead = memo(function Playhead({
         );
       })}
 
-      {pulse ? <circle key={pulse.key} className={`fb-pulse is-${pulse.kind}`} cx={g.noteX(pulse.fret)} cy={g.stringY(pulse.string)} r={g.radius + 6} /> : null}
+      {pulse && shown(pulse) ? <circle key={pulse.key} className={`fb-pulse is-${pulse.kind}`} cx={g.noteX(pulse.fret)} cy={g.stringY(pulse.string)} r={g.radius + 6} /> : null}
 
       {active ? (
         <circle

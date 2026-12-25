@@ -139,6 +139,7 @@ export function flowOf(sheet: Sheet, tl: Timeline, from: number, to: number, fir
     for (const pk of t.notes) {
       while (s <= to && tl.slots[s].bar !== barOfNote[pk]) s++;
       const id = s <= to && s >= from ? flowIdx[s - from].get(pk) : undefined;
+      if (id === undefined && s < from) continue; // begun before this stretch: what is held into it still belongs
       if (id === undefined) break;
       mine.push(id);
       noteTarget[id] = i;

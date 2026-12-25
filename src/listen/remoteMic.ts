@@ -316,6 +316,9 @@ function sendJson(conn: DataConnection | undefined, payload: Record<string, unkn
   }
 }
 
+/** Both ends work this out from the pairing's nonces. The QR code alone does not give it away. */
+const resumeKeyFor = (secret: string, hostNonce: string, phoneNonce: string) => hmacProof(secret, `${REMOTE_MIC_PROTOCOL}:resume-key:${hostNonce}:${phoneNonce}`);
+
 /**
  * Laptop-side host: opens an ephemeral PeerJS endpoint, authenticates one phone via HMAC over
  * the control channel, answers its audio-only WebRTC call (`recvonly`), and delivers the live
@@ -325,7 +328,8 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
   const timeoutMs = callbacks.connectionTimeoutMs ?? 20_000;
   let peer: Peer | undefined;
   let invite: RemoteMicInvite | undefined;
-  let pairedOnce = false;
+  let resumeKey: string | undefined; // proves a reconnecting phone is the one that paired, once the QR code has expired
+  let abortStart: (() => void) | undefined;
   let disposed = false;
   let activeControl: DataConnection | undefined;
   let activeCall: MediaConnection | undefined;
@@ -408,6 +412,8 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
     }
     const hostNonce = randomCode(16);
     let authed = false;
+    let checking = false;
+    let closed = false;
     const authTimer = setTimeout(() => {
       if (!authed) conn.close();
     }, 10_000);
@@ -434,7 +440,10 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
           conn.close();
           return;
         }
-        if (!pairedOnce && Date.now() >= invite.expiresAt) {
+        if (checking) return; // one proof per connection; its answer is on the way
+        const expired = Date.now() >= invite.expiresAt;
+        const resuming = resumeKey;
+        if (expired && (!resuming || typeof msg.resume !== "string")) {
           sendJson(conn, { type: "reject", reason: "expired" });
           conn.close();
           return;
@@ -442,24 +451,35 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
         const phoneNonce = msg.nonce;
         const phoneName = typeof msg.deviceName === "string" && msg.deviceName.trim() ? msg.deviceName.trim().slice(0, 60) : "Phone";
         const currentInvite = invite;
+        checking = true;
+        const gone = () => disposed || closed || invite !== currentInvite;
         void (async () => {
           try {
             const expected = await hmacProof(currentInvite.secret, `${REMOTE_MIC_PROTOCOL}:phone:${hostNonce}:${phoneNonce}`);
-            if (disposed || !equalStrings(expected, msg.proof as string)) {
+            const expectedResume = expired && resuming ? await hmacProof(resuming, `${REMOTE_MIC_PROTOCOL}:resume:${hostNonce}:${phoneNonce}`) : null;
+            if (gone()) { conn.close(); return; }
+            if (expectedResume !== null && !equalStrings(expectedResume, msg.resume as string)) {
+              sendJson(conn, { type: "reject", reason: "expired" });
+              conn.close();
+              return;
+            }
+            if (!equalStrings(expected, msg.proof as string)) {
               sendJson(conn, { type: "reject", reason: "unauthorized" });
               conn.close();
               return;
             }
+            const callToken = randomCode(16);
+            const hostProof = await hmacProof(currentInvite.secret, `${REMOTE_MIC_PROTOCOL}:host:${phoneNonce}:${hostNonce}:${callToken}`);
+            const nextResume = await resumeKeyFor(currentInvite.secret, hostNonce, phoneNonce);
+            if (gone()) { conn.close(); return; }
             clearTimeout(authTimer);
             authed = true;
-            pairedOnce = true;
+            resumeKey = nextResume;
             intentionalDisconnect = false;
             // Replace any stale phone connection cleanly (supports seamless reconnect from the same phone).
             if (activeControl && activeControl !== conn) {
               dropActivePhone(false, false, "");
             }
-            const callToken = randomCode(16);
-            const hostProof = await hmacProof(currentInvite.secret, `${REMOTE_MIC_PROTOCOL}:host:${phoneNonce}:${hostNonce}:${callToken}`);
             activeControl = conn;
             pendingCall = { peerId: conn.peer, callToken, phoneName };
             sendJson(conn, { type: "accept", hostProof, callToken });
@@ -484,6 +504,7 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
     });
 
     conn.on("close", () => {
+      closed = true;
       clearTimeout(authTimer);
       if (activeControl === conn && !disposed) {
         const wasIntentional = intentionalDisconnect;
@@ -496,6 +517,7 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
     });
 
     conn.on("error", () => {
+      closed = true;
       clearTimeout(authTimer);
       if (activeControl === conn && !disposed) {
         dropActivePhone(true, false, "Lost connection to phone microphone.");
@@ -569,21 +591,30 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
         hostName: callbacks.hostName.trim().slice(0, 60) || "Computer",
       };
       const url = buildRemoteMicUrl(appUrl, nextInvite);
+      abortStart?.();
+      dropActivePhone(false, false, "");
+      const previous = peer;
+      peer = undefined;
+      try { previous?.destroy(); } catch { /* already gone */ }
       invite = nextInvite;
-      pairedOnce = false;
+      resumeKey = undefined;
 
       await new Promise<void>((resolve, reject) => {
         let settled = false;
         const timer = setTimeout(() => {
           finish(new Error("Could not reach the pairing broker. Check your internet connection and try again."));
         }, timeoutMs);
+        let own: Peer | undefined;
+        const abort = () => finish(new Error("Phone mic session was closed."));
+        abortStart = abort;
         const finish = (err?: Error) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
+          if (abortStart === abort) abortStart = undefined;
           if (err) {
-            peer?.destroy();
-            peer = undefined;
+            try { own?.destroy(); } catch { /* already gone */ }
+            if (peer === own) peer = undefined;
             reject(err);
           } else {
             resolve();
@@ -595,7 +626,7 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
             ...network.signaling,
             config: { iceServers: network.iceServers },
           });
-          peer = current;
+          peer = own = current;
           current.on("open", () => {
             if (peer === current && !disposed) {
               callbacks.onWaiting?.(nextInvite);
@@ -634,6 +665,7 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
     },
     close() {
       disposed = true;
+      abortStart?.();
       const hadOpenControl = Boolean(activeControl?.open);
       const currentPeer = peer;
       peer = undefined;
@@ -650,6 +682,9 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
   };
 }
 
+/** The phone's last pairing, for reconnecting after the QR code has expired. Kept in memory only. */
+let phonePairing: { invite: string; key: string } | undefined;
+
 /**
  * Phone-side sender: connects to the laptop host, mutually authenticates with the QR secret,
  * streams the phone's raw microphone via low-latency Opus WebRTC, and reports live mute/RTT.
@@ -663,6 +698,7 @@ export function createRemoteMicSender(callbacks: RemoteMicSenderCallbacks): Remo
   let disposed = false;
   let statsTimer: ReturnType<typeof setInterval> | undefined;
   let intentionalDisconnect = false;
+  let attempt = 0;
 
   const stopTimers = () => {
     if (statsTimer !== undefined) {
@@ -710,6 +746,7 @@ export function createRemoteMicSender(callbacks: RemoteMicSenderCallbacks): Remo
           : parseInvite(rawInvite, Date.now(), allowExpired);
       const network = resolveNetwork(callbacks.network);
       cleanup(false, false, "");
+      const mine = ++attempt;
       intentionalDisconnect = false;
       stream = micStream;
 
@@ -725,7 +762,7 @@ export function createRemoteMicSender(callbacks: RemoteMicSenderCallbacks): Remo
           settled = true;
           clearTimeout(timer);
           if (err) {
-            cleanup(false, false, "");
+            if (mine === attempt) cleanup(false, false, ""); // a newer attempt keeps its own connection
             reject(err);
           } else {
             resolve({ hostName: hostName ?? invite.hostName });
@@ -734,7 +771,7 @@ export function createRemoteMicSender(callbacks: RemoteMicSenderCallbacks): Remo
 
         const fail = (err: Error) => {
           if (!settled) finish(err);
-          else if (!disposed) {
+          else if (!disposed && mine === attempt) {
             callbacks.onError?.(err);
             cleanup(true, false, err.message);
           }
@@ -769,13 +806,18 @@ export function createRemoteMicSender(callbacks: RemoteMicSenderCallbacks): Remo
               }
               if (msg.type === "challenge" && typeof msg.nonce === "string" && !hostNonce) {
                 hostNonce = msg.nonce;
-                void hmacProof(invite.secret, `${REMOTE_MIC_PROTOCOL}:phone:${hostNonce}:${phoneNonce}`)
-                  .then((proof) => {
+                const known = phonePairing?.invite === invite.secret ? phonePairing.key : undefined;
+                void Promise.all([
+                  hmacProof(invite.secret, `${REMOTE_MIC_PROTOCOL}:phone:${hostNonce}:${phoneNonce}`),
+                  known ? hmacProof(known, `${REMOTE_MIC_PROTOCOL}:resume:${hostNonce}:${phoneNonce}`) : undefined,
+                ])
+                  .then(([proof, resume]) => {
                     if (disposed || control !== conn) return;
                     sendJson(conn, {
                       type: "auth",
                       nonce: phoneNonce,
                       proof,
+                      ...(resume ? { resume } : {}),
                       deviceName: callbacks.deviceName.trim().slice(0, 60) || "Phone",
                     });
                   })
@@ -797,14 +839,18 @@ export function createRemoteMicSender(callbacks: RemoteMicSenderCallbacks): Remo
                 typeof msg.callToken === "string"
               ) {
                 const callToken = msg.callToken;
-                void hmacProof(invite.secret, `${REMOTE_MIC_PROTOCOL}:host:${phoneNonce}:${hostNonce}:${callToken}`)
-                  .then((expectedHostProof) => {
+                accepted = true; // one call per connection, however often it is answered
+                void Promise.all([
+                  hmacProof(invite.secret, `${REMOTE_MIC_PROTOCOL}:host:${phoneNonce}:${hostNonce}:${callToken}`),
+                  resumeKeyFor(invite.secret, hostNonce, phoneNonce),
+                ])
+                  .then(([expectedHostProof, key]) => {
                     if (disposed || control !== conn) return;
                     if (!equalStrings(expectedHostProof, msg.hostProof as string)) {
                       fail(new Error("Could not verify your computer. Scan a fresh QR code."));
                       return;
                     }
-                    accepted = true;
+                    phonePairing = { invite: invite.secret, key };
                     const mediaCall = currentPeer.call(invite.peerId, micStream, {
                       metadata: { protocol: REMOTE_MIC_PROTOCOL, callToken },
                       sdpTransform: optimizeGuitarOpusSdp,
@@ -823,6 +869,7 @@ export function createRemoteMicSender(callbacks: RemoteMicSenderCallbacks): Remo
                     mediaCall.on("error", (err) => {
                       if (call === mediaCall && !disposed) fail(errorFrom(err));
                     });
+                    stopTimers();
                     statsTimer = setInterval(() => {
                       if (disposed || call !== mediaCall) return;
                       void readIceMetrics(mediaCall.peerConnection).then((metrics) => {

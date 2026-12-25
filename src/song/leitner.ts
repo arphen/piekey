@@ -169,13 +169,21 @@ export function saveStore(tuneId: string, s: Store) {
   try {
     const retained = retainCleanTempos(s);
     const history = retained.history && chronologicalAttempts(retained.history).slice(-MAX_HISTORY);
+    let before: Store | null = null;
+    try { before = parse(getStoredItem(key(tuneId))); } catch { /* unreadable: everything here counts as changed */ }
     setStoredItem(key(tuneId), JSON.stringify(history ? { ...retained, history } : retained));
     const shared = loadShared();
+    const same = (a: CardState | undefined, b: CardState | undefined) => JSON.stringify(a) === JSON.stringify(b);
     for (const [id, st] of Object.entries(retained.cards)) if (isShared(id)) {
-      const best = Math.max(st.bestCleanBpm ?? 0, shared.cards[id]?.bestCleanBpm ?? 0);
-      shared.cards[id] = best ? { ...st, bestCleanBpm: best } : st;
+      const known = shared.cards[id];
+      const was = before?.cards[id];
+      // Only what this save changed, and never over plays another tune or window has added since
+      const mine = !known || (!same(st, was) && (st.seen >= known.seen || same(known, was)));
+      const next = mine ? st : known;
+      const best = Math.max(st.bestCleanBpm ?? 0, known?.bestCleanBpm ?? 0);
+      shared.cards[id] = best ? { ...next, bestCleanBpm: best } : next;
     }
-    for (const [id, c] of Object.entries(s.credit ?? {})) if (isShared(id)) shared.credit[id] = c;
+    for (const [id, c] of Object.entries(s.credit ?? {})) if (isShared(id) && (shared.credit[id] === undefined || c !== before?.credit?.[id])) shared.credit[id] = c;
     setStoredItem(SHARED, JSON.stringify(shared));
   } catch (error) {
     reportStorageError(key(tuneId), error);
@@ -260,6 +268,17 @@ export function allStores(): { tuneId: string; store: Store }[] {
     // nothing to show
   }
   return out;
+}
+
+/** The player's own exercises (scales, technique, recorded ones) across tunes: the copy with most plays behind it. */
+export function sharedProgress(stores = allStores()): { cards: Record<string, CardState>; credit: Record<string, number> } {
+  const { cards, credit } = loadSharedSkills();
+  const known = new Set(Object.keys(credit)); // the shared box owns the credit; a tune's copy may be old
+  for (const { store } of stores) {
+    for (const [id, state] of Object.entries(store.cards)) if (isShared(id) && (!cards[id] || state.seen > cards[id].seen)) cards[id] = state;
+    for (const [id, c] of Object.entries(store.credit ?? {})) if (isShared(id) && !known.has(id)) credit[id] = Math.max(credit[id] ?? 0, c);
+  }
+  return { cards, credit };
 }
 
 export function today(d = new Date()): string {

@@ -133,7 +133,8 @@ class PiekeyAttackDetector extends AudioWorkletProcessor {
 registerProcessor("${ATTACK_WORKLET_NAME}", PiekeyAttackDetector);
 `;
 
-const registeredContexts = new WeakSet<AudioContext>();
+/** One registration per context, shared by callers that ask while it is still loading. */
+const registeredContexts = new WeakMap<AudioContext, Promise<void>>();
 
 export interface AttachedAttackWorklet {
   node: AudioWorkletNode;
@@ -162,16 +163,14 @@ export async function attachAttackWorklet(
     return null;
   }
   try {
-    if (!registeredContexts.has(ctx)) {
-      const blob = new Blob([ATTACK_WORKLET_SOURCE], { type: "application/javascript" });
-      const url = URL.createObjectURL(blob);
-      try {
-        await ctx.audioWorklet.addModule(url);
-        registeredContexts.add(ctx);
-      } finally {
-        URL.revokeObjectURL(url);
-      }
+    let registering = registeredContexts.get(ctx);
+    if (!registering) {
+      const url = URL.createObjectURL(new Blob([ATTACK_WORKLET_SOURCE], { type: "application/javascript" }));
+      registering = ctx.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      registeredContexts.set(ctx, registering);
+      registering.catch(() => registeredContexts.delete(ctx));
     }
+    await registering;
     const node = new AudioWorkletNode(ctx, ATTACK_WORKLET_NAME, {
       numberOfInputs: 1,
       numberOfOutputs: 1,
@@ -201,6 +200,7 @@ export async function attachAttackWorklet(
       sink,
       dispose() {
         node.port.onmessage = null;
+        try { source.disconnect(node); } catch { /* already disconnected */ }
         try { node.disconnect(); } catch { /* already disconnected */ }
         try { sink.disconnect(); } catch { /* already disconnected */ }
       },

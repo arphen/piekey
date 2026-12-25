@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { InputApi } from "../listen/useInput";
 import { loadLibraryAsync, parseTuneEntry, saveCurrentTuneId } from "../tunes/library";
 import type { LeadSheet } from "../tunes/musicxml";
@@ -42,6 +42,7 @@ function FreePlayRoom({ input, onClose }: { input: InputApi; onClose(): void }) 
   // stable between renders: a new list rebuilds every deck, and the exercise playing restarts from its top
   const others = useMemo(() => music.filter(({ sheet }) => sheet.id !== selected), [music, selected]);
   const current = music.find(({ sheet }) => sheet.id === selected);
+  const escape = useRef<(() => boolean) | null>(null);
   const chooseTune = async (id: string) => {
     if (!music.some(({ sheet }) => sheet.id === id)) throw new Error("That tune is no longer available. Choose another tune.");
     await settlePracticeWrites();
@@ -51,7 +52,7 @@ function FreePlayRoom({ input, onClose }: { input: InputApi; onClose(): void }) 
   };
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !picking && !selected && !instruments) onClose();
+      if (event.key === "Escape" && !picking && !selected && !instruments && !escape.current?.()) onClose();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -65,7 +66,7 @@ function FreePlayRoom({ input, onClose }: { input: InputApi; onClose(): void }) 
       {picking ? <>
         {libraryError ? <p className="ss-sub" role="status">{libraryError}</p> : null}
         <TunePicker input={input} sources={sources} currentTuneId="" onCancel={() => setPicking(false)} onChoose={chooseTune} />
-      </> : <FreePlay input={input} onClose={onClose} onPractise={() => undefined} onChooseTune={() => setPicking(true)} onToolsChange={setInstruments} />}
+      </> : <FreePlay input={input} onClose={onClose} onPractise={() => undefined} onChooseTune={() => setPicking(true)} onToolsChange={setInstruments} escape={escape} />}
       {!picking && !instruments ? <div className="fp-standalone-input"><InputBar input={input} /></div> : null}
       {!picking && !instruments ? <div className="ss-chrome">
         <button type="button" className="ss-icon" onClick={onClose} aria-label="leave free play" title="Leave (Esc)">×</button>

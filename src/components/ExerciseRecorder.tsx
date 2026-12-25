@@ -6,7 +6,7 @@ import { createAttacks } from "../listen/attacks";
 import { midiOf } from "../listen/pitch";
 import type { InputApi } from "../listen/useInput";
 import { mod } from "../musicTheory";
-import { setNavMuted } from "../nav/useGuitarNav";
+import { muteNav } from "../nav/useGuitarNav";
 import { claimSpace, isSpaceKey } from "./keyboard";
 import {
   alternatePositions,
@@ -296,8 +296,7 @@ export function ExerciseRecorder({
   };
 
   useEffect(() => {
-    setNavMuted(activeListening);
-    return () => { setNavMuted(false); };
+    if (activeListening) return muteNav();
   }, [activeListening]);
 
   useEffect(() => {

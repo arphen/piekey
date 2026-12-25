@@ -105,12 +105,15 @@ function timeScore(a: Attempt): number {
   return Math.max(0, Math.min(1, 1 - Math.max(0, t.spread - 25) / 75));
 }
 
+/** Played without a beat: the tempo stored with it was never kept up in time. */
+const ownPace = (a: Attempt) => a.conditions?.tempo === "own-pace";
+
 /** Outcomes govern review scheduling; the profile reports measured playing instead. */
 function scoreOf(axis: Axis, a: Attempt): number | null {
   if (a.result === "skip") return null;
   if (axis === "time") return a.ev?.time ? timeScore(a) : null;
   if (axis === "tempo") {
-    if (a.result !== "clean" || !a.goalBpm || !Number.isFinite(a.goalBpm) || a.goalBpm <= 0 || !Number.isFinite(a.bpm) || a.bpm <= 0) return null;
+    if (ownPace(a) || a.result !== "clean" || !a.goalBpm || !Number.isFinite(a.goalBpm) || a.goalBpm <= 0 || !Number.isFinite(a.bpm) || a.bpm <= 0) return null;
     return Math.min(1, a.bpm / a.goalBpm);
   }
   const notes = a.ev?.notes;
@@ -213,10 +216,12 @@ function ceilingsOf(attempts: Attempt[]): Record<string, Ceiling> {
   const out: Record<string, Ceiling> = {};
   for (const a of attempts) {
     const c = (out[a.id] ??= { clean: null, fail: null });
+    if (ownPace(a)) continue;
     if (a.result === "clean") c.clean = Math.max(c.clean ?? 0, a.bpm);
   }
   for (const a of attempts) {
     const c = out[a.id];
+    if (ownPace(a)) continue;
     if (a.result === "fail" && (c.clean === null || a.bpm > c.clean)) c.fail = c.fail === null ? a.bpm : Math.min(c.fail, a.bpm);
   }
   return out;

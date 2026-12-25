@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useDialogFocus } from "../nav/useDialogFocus";
 import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
 import { ctxToPerf, fitLatency, saveLatency } from "../audio/latency";
@@ -272,6 +273,9 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
     setAuditProgress(null);
   };
 
+  const panel = useRef<HTMLDivElement>(null);
+  useDialogFocus(panel); // the room itself listens for Escape
+
   const say = !listening
     ? input.status === "starting"
       ? "Opening the input…"
@@ -302,7 +306,7 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
   const activeModel = getActiveStringModel();
 
   return (
-    <div className="ss-cal" role="dialog" aria-label="calibration">
+    <div className="ss-cal" ref={panel} tabIndex={-1} role="dialog" aria-label="calibration">
       <p className="ss-kicker">{stringCheck ? "Acoustic string detection" : "Before we play"}</p>
       <h1 className="ss-display">{stringCheck ? "String timbre check" : "Let me hear your guitar"}</h1>
       {stringCheck ? (

@@ -44,11 +44,12 @@ export class Tuner {
     if (!job) return;
     this.running = job;
     const worker = this.open();
-    if (worker) worker.postMessage(job.request);
-    else this.finishHere();
+    if (!worker) return this.finishHere();
+    try { worker.postMessage(job.request); }
+    catch { this.abandon(worker); }
   }
 
-  private finish(tuned: Float32Array): void {
+  private finish(tuned: Float32Array | null): void {
     const job = this.running;
     this.running = null;
     job?.done(tuned);
@@ -58,7 +59,20 @@ export class Tuner {
   /** No worker (old browser, blocked script): tune on the page, slower but right. */
   private finishHere(): void {
     const job = this.running;
-    if (job) this.finish(applyVocalAutotune(job.request.samples, job.request.sampleRate, job.request.settings));
+    if (!job) return;
+    let tuned: Float32Array | null = null;
+    try { tuned = applyVocalAutotune(job.request.samples, job.request.sampleRate, job.request.settings); }
+    catch { /* the take stays as it was sung; the ones waiting still get their turn */ }
+    this.finish(tuned);
+  }
+
+  /** The worker cannot be used (any more): what it was doing is done here instead. */
+  private abandon(worker: Worker): void {
+    worker.terminate();
+    if (this.worker !== worker) return;
+    this.worker = null;
+    this.broken = true;
+    this.finishHere();
   }
 
   private open(): Worker | null {
@@ -68,12 +82,8 @@ export class Tuner {
       worker.onmessage = ({ data }: MessageEvent<{ serial: number; samples: Float32Array }>) => {
         if (data.serial === this.running?.request.serial) this.finish(data.samples);
       };
-      worker.onerror = () => {
-        worker.terminate();
-        this.worker = null;
-        this.broken = true;
-        this.finishHere();
-      };
+      worker.onerror = () => this.abandon(worker);
+      worker.onmessageerror = () => this.abandon(worker); // an answer that cannot be read never comes again
       this.worker = worker;
     } catch {
       this.broken = true;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { uid } from "../core/uid";
 import { createPracticeWindow, practiceMessenger, settlePracticeWrites, subscribePracticeRecovery, type PracticeWindowSnapshot } from "./practiceWindow";
 import "./platform.css";
 
@@ -12,7 +13,7 @@ export function PracticeWindowBoundary({ children, onExit }: { children: ReactNo
     let disposed = false;
     const manager = createPracticeWindow({
       locks: navigator.locks,
-      id: crypto.randomUUID(),
+      id: uid(),
       listen: practiceMessenger,
       changed: setSnapshot,
       subscribeRecovery: subscribePracticeRecovery,

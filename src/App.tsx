@@ -28,7 +28,7 @@ import type { GlyphName, TutorTargetTab } from "./overview/modes";
 import { useInput } from "./listen/useInput";
 import { useVirtualGuitar } from "./listen/virtualGuitar";
 import { saveCurrentTuneId } from "./tunes/library";
-import { getStoredItem, setStoredItem } from "./storage";
+import { clearStorageError, getStoredItem, reportStorageError, setStoredItem } from "./storage";
 import { GuitarTools } from "./tools/GuitarTools";
 import { LooperView } from "./looper/LooperRoom";
 import { StudioView } from "./studio/StudioRoom";
@@ -76,7 +76,7 @@ const tabRank = (route: Route, tool: ShellTool | null = null, surface: RoomSurfa
   return 2;
 };
 
-type ViewTransitionLike = { finished?: Promise<unknown> };
+type ViewTransitionLike = { finished?: Promise<unknown>; ready?: Promise<unknown>; updateCallbackDone?: Promise<unknown> };
 type ViewTransitionDocument = Document & { startViewTransition?(update: () => Promise<void> | void): ViewTransitionLike };
 type TransitionKind = "right" | "left" | "fade";
 /** Resolves once a selector has appeared, checked on timers (rendering is held during a view transition). */
@@ -135,7 +135,10 @@ function transitionScreen(
       flushSync(update);
       if (options?.waitSelector) await appeared(options.waitSelector, 450);
     });
-    if (vt?.finished && typeof vt.finished.finally === "function") void vt.finished.finally(clear);
+    // An overtaken or hidden-page transition rejects; the screen itself has changed all the same.
+    vt?.ready?.catch?.(() => undefined);
+    vt?.updateCallbackDone?.catch?.((error: unknown) => console.error("Screen change failed", error));
+    if (vt?.finished && typeof vt.finished.then === "function") void vt.finished.then(clear, clear);
     else window.setTimeout(clear, 550);
   } catch {
     unmark();
@@ -221,6 +224,22 @@ function MainApp() {
   const suspendedRoomRef = useRef<RoomLaunch | null>(null);
   const roomSerial = useRef(1);
   const roomHandle = useRef<RoomHandle | null>(null);
+  const leaving = useRef(0);
+  /**
+   * Let the room finish and save, for one asker at a time: whoever asked last goes on. False when a
+   * newer choice took over, or when practice could not be saved (the room then stays as it was).
+   */
+  const leaveRoom = useCallback(async (): Promise<boolean> => {
+    const turn = ++leaving.current;
+    try {
+      await roomHandle.current?.leave();
+      if (turn === leaving.current) clearStorageError("practice-leave");
+    } catch (error) {
+      if (turn === leaving.current) reportStorageError("practice-leave", error, error instanceof Error ? error.message : undefined);
+      return false;
+    }
+    return turn === leaving.current;
+  }, []);
   const [roomLive, setRoomLive] = useState(() => Boolean(initialApp?.roomLive && initialApp?.room));
   const roomLiveRef = useRef(roomLive);
   roomLiveRef.current = roomLive;
@@ -243,6 +262,9 @@ function MainApp() {
   const [singTuneId, setSingTuneId] = useState<string | null>(null);
   const toolsRef = useRef(toolsTool);
   toolsRef.current = toolsTool;
+  const devicesRef = useRef(devicesOpen);
+  devicesRef.current = devicesOpen;
+  const closeDevicesRef = useRef<() => void>(() => undefined);
   const toolsOpen = toolsTool !== null;
   const handleRoomSurface = useCallback((surface: RoomSurface) => {
     roomSurfaceRef.current = surface;
@@ -260,6 +282,7 @@ function MainApp() {
   }, []);
 
   // ---------- routes and the browser history ----------
+  const backRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     try { history.replaceState({ ...(history.state ?? {}), ffl: routeRef.current }, ""); } catch { /* history is a convenience */ }
     const onPop = (event: PopStateEvent) => {
@@ -267,6 +290,14 @@ function MainApp() {
       const prevTool = toolsRef.current;
       const prevSurface = roomSurfaceRef.current;
       const nextRoute = routeOf(event.state) ?? HOME;
+      // Back with something open over the page closes that first, like the app's own Back.
+      if (nextRoute.depth < prev.depth && (devicesRef.current || prevTool || (prev.tab === "play" && prevSurface !== "practice"))) {
+        try { history.pushState({ ffl: prev }, ""); } catch { /* history is a convenience */ }
+        if (devicesRef.current) closeDevicesRef.current();
+        else backRef.current();
+        return;
+      }
+      if (devicesRef.current) closeDevicesRef.current();
       const diff = tabRank(nextRoute, null, "practice") - tabRank(prev, prevTool, prevSurface);
       const dir: TransitionKind = diff > 0 ? "right" : diff < 0 ? "left" : "fade";
       routeRef.current = nextRoute;
@@ -368,15 +399,15 @@ function MainApp() {
     if (tuneId && !isKeyStudyId(tuneId) && !isCurriculumStudyId(tuneId)) trySaveTune(tuneId);
     if (!prepared) openPractice(input);
     setLaunch(undefined);
+    if (!(await leaveRoom())) return;
     suspendedRoomRef.current = null;
-    await roomHandle.current?.leave();
     roomSerial.current += 1;
     const nextRoom: RoomLaunch = { serial: roomSerial.current, tuneId, cardId, ...options };
     go("play", null, false, () => {
       setRoomRequest(undefined);
       setRoom(nextRoom);
     });
-  }, [input, go]);
+  }, [input, go, leaveRoom]);
   const startTune = useCallback((tuneId: string | null, cardId?: string, prepared = false, options?: PracticeLaunchOptions) => { void startPractice(tuneId, cardId, prepared, options); }, [startPractice]);
   const startCurriculum = useCallback(() => { void startPractice(null, undefined, false, { curriculum: true }); }, [startPractice]);
   /** The Play tab: back to the room as it was left, or the next session when none is open. */
@@ -420,6 +451,7 @@ function MainApp() {
     if (routeRef.current.depth > 0) historyBack();
     else go("tutor");
   }, [go, toolsOpen, closeTools, historyBack, openPlay]);
+  backRef.current = back;
   /** The room closed itself (Esc, another window took the practice): it unmounts, the shell steps back. */
   const closeRoom = useCallback(() => {
     suspendedRoomRef.current = null;
@@ -433,12 +465,12 @@ function MainApp() {
   }, [go, historyBack]);
   // arriving on Play through history with no room (after a reload or a closed room): the next session
   useEffect(() => {
-    if (tab !== "play" || room) return;
+    if (tab !== "play" || room || devicesOpen) return; // Devices keeps practice closed until it is done
     const suspended = suspendedRoomRef.current;
     suspendedRoomRef.current = null;
     roomSerial.current += 1;
     setRoom(suspended ? { ...suspended, serial: roomSerial.current } : { serial: roomSerial.current, tuneId: null, curriculum: true });
-  }, [tab, room]);
+  }, [tab, room, devicesOpen]);
   /** Devices pairs only outside practice: save and park the room snapshot, then reopen it on close. */
   const changeDevices = useCallback((open: boolean) => {
     setToolsTool(null);
@@ -453,17 +485,18 @@ function MainApp() {
       return;
     }
     void (async () => {
-      const current = roomRef.current;
       const wasLive = roomLiveRef.current;
+      if (!(await leaveRoom())) return;
+      const current = roomRef.current;
       if (current) suspendedRoomRef.current = { ...current, autoStart: false, autoResume: wasLive };
-      await roomHandle.current?.leave();
       setRoom(null);
       setRoomLive(false);
       roomSurfaceRef.current = "practice";
       setRoomSurface("practice");
       setDevicesOpen(true);
     })();
-  }, []);
+  }, [leaveRoom]);
+  closeDevicesRef.current = () => changeDevices(false);
   const handleChosenTune = useCallback((tuneId: string) => {
     setRoom((prev) => (prev ? { ...prev, chosenTuneId: tuneId } : prev));
   }, []);
@@ -562,8 +595,9 @@ function MainApp() {
     if ((target === "triads" || target === "ear") && room) {
       void (async () => {
         const wasLive = roomLiveRef.current;
-        suspendedRoomRef.current = { ...room, autoStart: false, autoResume: wasLive };
-        await roomHandle.current?.leave();
+        if (!(await leaveRoom())) return;
+        const current = roomRef.current; // the tune may have changed while the room was saving
+        if (current) suspendedRoomRef.current = { ...current, autoStart: false, autoResume: wasLive };
         setRoom(null);
         setRoomLive(false);
         roomSurfaceRef.current = "practice";
@@ -573,7 +607,7 @@ function MainApp() {
       return;
     }
     go(target);
-  }, [input, go, room, askRoom]);
+  }, [input, go, room, askRoom, leaveRoom]);
   const launched = useCallback(() => setLaunch(undefined), []);
   const closeFree = back;
 

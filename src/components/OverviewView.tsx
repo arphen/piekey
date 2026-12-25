@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { useDialogFocus } from "../nav/useDialogFocus";
 import type { TutorTargetTab } from "../overview/modes";
 import { cachedSong, useSongSummaries } from "../overview/useSongSummaries";
 import { hubIdForKey, keyDetail, keyName, practiceMap, songFill, songKey, type MapSong } from "../overview/map";
@@ -17,7 +18,7 @@ import type { InputApi } from "../listen/useInput";
 import type { PracticeLaunchOptions } from "./TuneView";
 import { Glyph } from "./Glyph";
 import { SongMap } from "./SongMap";
-import { KEYSTONES, keystoneId, type KeystoneFocus } from "../overview/homeTree";
+import { foundationProgress, KEYSTONES, keystoneId, type KeystoneFocus } from "../overview/homeTree";
 import { loadTriads, triadsFill } from "../triads/box";
 import { TRIAD_CARDS } from "../triads/triads";
 import { earSummary } from "../ear/useEarTrainer";
@@ -104,6 +105,8 @@ export function OverviewView({
   const [mixMode, setMixMode] = useState(false);
   const [showAllSongs, setShowAllSongs] = useState(false);
   const [adding, setAdding] = useState(false);
+  const sheet = useRef<HTMLDivElement>(null);
+  useDialogFocus(sheet, adding, () => setAdding(false));
   const [demoBusy, setDemoBusy] = useState(false);
   const demoLock = useRef(false);
   const byId = useMemo(() => new Map(songs.map((song) => [song.tuneId, song])), [songs]);
@@ -198,12 +201,9 @@ export function OverviewView({
   const foundation = useMemo(() => {
     const track = selectedFoundation ? TECHNIQUE_TRACKS.find((t) => t.id === selectedFoundation) : undefined;
     if (!track) return null;
-    const st = shared.cards[track.id];
-    const box = st?.box ?? 0;
     const needs = track.needs ? TECHNIQUE_TRACKS.find((t) => t.id === track.needs) : undefined;
-    const locked = Boolean(needs) && (shared.cards[needs!.id]?.box ?? 0) < 2 && (shared.credit[track.id] ?? 0) < 1;
-    return { track, box, bpm: st?.bpm ?? track.bpm, needs, locked, key: parseHubId(track.hub)!, status: box >= 4 ? ("mastered" as const) : box > 0 ? ("growing" as const) : ("unexplored" as const) };
-  }, [selectedFoundation, shared]);
+    return { track, needs, key: parseHubId(track.hub)!, ...foundationProgress(track, map, shared) };
+  }, [selectedFoundation, shared, map]);
 
   // a selected foundation takes over the core: it plays that exercise, in its key;
   // when nothing is selected, the core reflects the entire active curriculum (songs + custom exercises + scales + foundations)
@@ -652,6 +652,7 @@ export function OverviewView({
           onToggleSession={(id) => session.toggle(id)}
           onAddSong={() => setAdding(true)}
           keystones={keystoneState.fill}
+          canLaunch={!foundation && centerPlan.kind === "full-mix" && curCounts.total > 0}
         />
 
         <ul className="hm-legend" aria-label="Colours" data-nav-skip>
@@ -705,7 +706,7 @@ export function OverviewView({
       </section>
 
       {adding ? (
-        <div className="hm-sheet" role="dialog" aria-modal="true" aria-label="Add songs to next session">
+        <div className="hm-sheet" ref={sheet} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Add songs to next session">
           <div className="hm-sheet-scrim" onClick={() => setAdding(false)} />
           <section className="hm-sheet-body">
             <header>

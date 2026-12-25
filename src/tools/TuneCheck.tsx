@@ -94,20 +94,15 @@ export function TuneCheck({ input, onDone, onSkip }: { input: InputApi; onDone()
     setLive(found);
     if (!found) { hold.current = null; return; }
     const inTune = Math.abs(found.cents) <= OK_CENTS;
-    setMarks((prev) => {
-      const next = [...prev];
-      const here = prev[found.index];
-      if (!inTune) {
-        if (here !== "none" && Math.abs(found.cents) > OK_CENTS * 2) next[found.index] = "none";
-        hold.current = null;
-        return next;
-      }
-      const since = hold.current?.index === found.index ? hold.current.since : performance.now();
-      hold.current = { index: found.index, since };
-      if (performance.now() - since < 280) return prev;
-      if (here === "none") next[found.index] = "confirmed";
-      return next;
-    });
+    const mark = (to: Mark) => setMarks((prev) => (prev[found.index] === to ? prev : prev.map((m, i) => (i === found.index ? to : m))));
+    if (!inTune) {
+      hold.current = null;
+      if (Math.abs(found.cents) > OK_CENTS * 2) mark("none");
+      return;
+    }
+    const now = performance.now();
+    if (hold.current?.index !== found.index) hold.current = { index: found.index, since: now };
+    if (now - hold.current.since >= 280) mark("confirmed");
   }, [reading]);
 
   const allConfirmed = marks.every((m) => m === "confirmed");

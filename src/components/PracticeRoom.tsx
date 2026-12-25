@@ -39,6 +39,12 @@ export function sessionLead(library: readonly TuneEntry[]): string | null {
   return ids[0] ?? null;
 }
 
+/** The same tunes in the same versions: keep the list, so decks are not rebuilt for nothing. */
+const sameLibrary = (a: readonly TuneEntry[], b: readonly TuneEntry[]) => a.length === b.length && a.every((x, i) => {
+  const y = b[i];
+  return x === y || (x.id === y.id && x.name === y.name && x.partId === y.partId && x.voice === y.voice && x.octaveShift === y.octaveShift && x.thinOk === y.thinOk && x.xml === y.xml);
+});
+
 const trySaveTune = (id: string) => { try { saveCurrentTuneId(id); } catch { /* the save notice reports it */ } };
 
 export function PracticeRoom({ input, launch, parked, request, handle, onClose, onLive, onSurface, onChosenTune, onOpenLibrary, onOpenCurriculum }: {
@@ -59,15 +65,18 @@ export function PracticeRoom({ input, launch, parked, request, handle, onClose, 
   // a tune chosen inside the room replaces the launch's tune and drops its card and mix
   const [chosen, setChosen] = useState<string | null>(() => launch.chosenTuneId ?? null);
 
-  const hasLibrary = library !== null;
+  // Read when the room opens and again each time it comes back into view: a tune can be edited,
+  // added or removed in Library meanwhile. A session under way keeps its music until it ends.
+  const [live, setLive] = useState(false);
+  const reportLive = useCallback((value: boolean) => { setLive(value); onLive(value); }, [onLive]);
   useEffect(() => {
-    if (parked || hasLibrary) return;
+    if (parked || live) return;
     let gone = false;
-    void loadLibraryAsync().then((entries) => { if (!gone) setLibrary(entries); }).catch((error: unknown) => {
+    void loadLibraryAsync().then((entries) => { if (!gone) { setLoadError(null); setLibrary((held) => (held && sameLibrary(held, entries) ? held : entries)); } }).catch((error: unknown) => {
       if (!gone) setLoadError(error instanceof Error ? error.message : "The saved library could not be opened.");
     });
     return () => { gone = true; };
-  }, [parked, hasLibrary]);
+  }, [parked, live]);
 
   const tuneId = chosen ?? launch.tuneId ?? (library ? sessionLead(library) : null);
   const options: PracticeLaunchOptions = chosen ? {} : launch;
@@ -161,7 +170,7 @@ export function PracticeRoom({ input, launch, parked, request, handle, onClose, 
       parked={parked}
       request={request}
       handle={handle}
-      onLive={onLive}
+      onLive={reportLive}
       onSurface={onSurface}
       onClose={onClose}
       tunes={(library ?? []).map((tune) => ({ id: tune.id, title: tune.name }))}

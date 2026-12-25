@@ -272,23 +272,37 @@ export function homeTreeProgress(
     }
     else if (d.type === "foundation") {
       const t = d.track;
-      const st = shared.cards[t.id];
-      const box = st?.box ?? 0;
-      const freeF = map.foundationFill?.get(t.id) ?? 0;
-      const freeBpm = map.foundationTempo?.get(t.id) ?? 0;
-      const combinedFill = Math.max(box / BOXES, freeF);
-      const bpm = Math.max(st?.bpm ?? t.bpm, freeBpm || 0);
-      const locked = Boolean(t.needs) && (shared.cards[t.needs!]?.box ?? 0) < 2 && (shared.credit[t.id] ?? 0) < 1 && (map.foundationFill?.get(t.needs!) ?? 0) < 0.35;
+      const { fill: grown, box, bpm, locked, status } = foundationProgress(t, map, shared);
       out.set(n.id, {
-        fill: combinedFill,
+        fill: grown,
         box,
         locked,
         tempo: { bpm, start: t.bpm, goal: t.goalBpm },
-        tags: combinedFill >= 0.8 ? ["mastered"] : combinedFill > 0 ? ["growing"] : [],
+        tags: status === "unexplored" ? [] : [status],
       });
     }
   }
   return out;
+}
+
+export interface FoundationProgress { fill: number; box: number; bpm: number; locked: boolean; status: "mastered" | "growing" | "unexplored" }
+
+/** How far a foundation has come, from its exercise and from playing it freely: the same on the map and on its card. */
+export function foundationProgress(
+  track: { id: string; bpm: number; needs?: string },
+  map: Pick<PracticeMap, "foundationFill" | "foundationTempo">,
+  shared: { cards: Record<string, CardState>; credit: Record<string, number> },
+): FoundationProgress {
+  const st = shared.cards[track.id];
+  const box = st?.box ?? 0;
+  const fill = Math.max(box / BOXES, map.foundationFill?.get(track.id) ?? 0);
+  return {
+    fill,
+    box,
+    bpm: Math.max(st?.bpm ?? track.bpm, map.foundationTempo?.get(track.id) ?? 0),
+    locked: Boolean(track.needs) && (shared.cards[track.needs!]?.box ?? 0) < 2 && (shared.credit[track.id] ?? 0) < 1 && (map.foundationFill?.get(track.needs!) ?? 0) < 0.35,
+    status: fill >= 0.8 ? "mastered" : fill > 0 ? "growing" : "unexplored",
+  };
 }
 
 /** 0..1 along a tempo's road from where it started to its goal. */

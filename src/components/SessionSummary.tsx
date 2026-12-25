@@ -4,7 +4,7 @@ import { hush, interlude } from "../song/cues";
 import { FAMILY_LABEL, type Deck, type Family } from "../song/deck";
 import { loadFreePlay } from "../song/freeplay";
 import { isShared } from "../song/ids";
-import { allStores, BOXES, chronologicalAttempts, type CardState, type Result } from "../song/leitner";
+import { allStores, BOXES, chronologicalAttempts, sharedProgress, type Result } from "../song/leitner";
 import { ROLE_LABEL, type SessionPlan } from "../song/planner";
 import { familyOf, meanShare, sessionTrend, totals } from "../song/stats";
 import { buildTree } from "../song/tree";
@@ -195,12 +195,10 @@ export function SessionSummary({
   // ---------- the map ----------
 
   const tree = useMemo(() => {
-    const cards: Record<string, CardState> = {};
-    const credit: Record<string, number> = {};
+    const stores = allStores();
+    const { cards, credit } = sharedProgress(stores);
     const tunesIn: { id: string; title: string; key: string; fill: number }[] = [];
-    for (const { tuneId: id, store } of allStores()) {
-      for (const [cid, st] of Object.entries(store.cards)) if (cid.startsWith("scale:") && (!cards[cid] || st.seen >= cards[cid].seen)) cards[cid] = st;
-      Object.assign(credit, store.credit);
+    for (const { tuneId: id, store } of stores) {
       const own = Object.entries(store.cards).filter(([cid]) => !isShared(cid));
       if (store.meta) tunesIn.push({ id, title: store.meta.title, key: store.meta.key, fill: own.length ? own.reduce((n, [, st]) => n + st.box, 0) / own.length / BOXES : 0 });
     }

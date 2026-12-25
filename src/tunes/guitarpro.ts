@@ -14,7 +14,7 @@ const VALUE_DIVS: Record<string, { divs: number; type: string }> = {
   Eighth: { divs: DIV / 2, type: "eighth" },
   "16th": { divs: DIV / 4, type: "16th" },
   "32nd": { divs: DIV / 8, type: "32nd" },
-  "64th": { divs: DIV / 16, type: "32nd" },
+  "64th": { divs: DIV / 16, type: "64th" },
 };
 
 const SHARP_SPELL: [string, number][] = [
@@ -81,7 +81,10 @@ function parseChordName(raw: string): { rootStep: string; rootAlter: number; kin
   if (!m) return null;
   const [, rootStep, rootAcc, qualRaw, bassStep, bassAcc] = m;
   const alterOf = (acc: string | undefined) => (acc === "#" ? 1 : acc === "b" ? -1 : 0);
-  const q = qualRaw.trim();
+  const q = qualRaw
+    .replace(/[()\s]/g, "")
+    .replace(/^(?:Maj|MAJ|Ma(?!j)|M(?!in|IN))/, "maj") // capital M is major: CM9, CM13
+    .replace(/^(?:Min|MIN|mi(?!n)|−)/, "m");
   const kindMap: Record<string, string> = {
     "": "major",
     maj: "major",
@@ -122,11 +125,22 @@ function parseChordName(raw: string): { rootStep: string; rootAlter: number; kin
     sus4: "suspended-fourth",
     sus: "suspended-fourth",
     mmaj7: "major-minor",
-    "m(maj7)": "major-minor",
+    mM7: "major-minor",
+    minmaj7: "major-minor",
+    maj6: "major-sixth",
+    min6: "minor-sixth",
+    min9: "minor-ninth",
+    min11: "minor-11th",
+    min13: "minor-13th",
+    min7b5: "half-diminished",
+    "-7b5": "half-diminished",
+    "m7-5": "half-diminished",
   };
   let kind = kindMap[q];
   if (!kind) {
-    if (/^m(?!aj)/i.test(q)) kind = q.includes("7") ? "minor-seventh" : "minor";
+    const rest = q.replace(/^(?:maj|min|m|-)/, "");
+    if (/^(?:m(?!aj)|-)/.test(q)) kind = /^7.*[b♭-]5/.test(rest) ? "half-diminished" : rest.startsWith("13") ? "minor-13th" : rest.startsWith("11") ? "minor-11th" : rest.startsWith("9") ? "minor-ninth" : rest.startsWith("7") ? "minor-seventh" : rest.startsWith("6") ? "minor-sixth" : "minor";
+    else if (q.startsWith("maj")) kind = rest.startsWith("13") ? "major-13th" : rest.startsWith("11") ? "major-11th" : rest.startsWith("9") ? "major-ninth" : rest.startsWith("7") ? "major-seventh" : rest.startsWith("6") ? "major-sixth" : "major";
     else if (q.includes("maj7") || q.includes("M7")) kind = "major-seventh";
     else if (q.includes("sus4")) kind = "suspended-fourth";
     else if (q.includes("sus2")) kind = "suspended-second";
@@ -166,7 +180,8 @@ function parseRhythm(el: Element): RhythmInfo {
   const noteValue = childText(el, "NoteValue") || "Quarter";
   const base = VALUE_DIVS[noteValue] ?? VALUE_DIVS.Quarter;
   const dotEl = child(el, "AugmentationDot");
-  const dots = dotEl ? Math.max(1, Number(dotEl.getAttribute("count") ?? "1") || 1) : 0;
+  const dotCount = Number(dotEl?.getAttribute("count") ?? "1");
+  const dots = dotEl ? (Number.isFinite(dotCount) ? Math.max(0, Math.min(2, Math.round(dotCount))) : 1) : 0;
   let divs = base.divs;
   if (dots === 1) divs = Math.round(divs * 1.5);
   else if (dots === 2) divs = Math.round(divs * 1.75);
@@ -885,6 +900,16 @@ export function gpifToMusicXml(gpifXml: string, fallbackTitle = "Untitled"): str
             });
           }
           pos += r.divs;
+        }
+        // This track stops early in the bar, but another one changes chord after that: a rest carries it.
+        const barDivs = Math.round((beatsNum * 4 * DIV) / beatType);
+        const later = barChords ? [...barChords.entries()].filter(([cpos]) => !emittedChords.has(cpos) && cpos < barDivs).sort((a, b) => a[0] - b[0]) : [];
+        if (later.length && pos < barDivs) {
+          for (const [cpos, cname] of later) {
+            activeChord = parseChord(cname);
+            out.push(harmonyXml(cname, Math.max(0, cpos - pos)));
+          }
+          out.push(`<note><rest/><duration>${barDivs - pos}</duration><voice>1</voice></note>`);
         }
       }
 

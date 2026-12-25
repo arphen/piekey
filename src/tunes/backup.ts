@@ -31,6 +31,17 @@ const share = (value: unknown) => finite(value) && value >= 0 && value <= 1;
 const result = (value: unknown) => typeof value === "string" && ["clean", "ok", "fail", "skip"].includes(value);
 const tally = (value: unknown) => Array.isArray(value) && value.length === 2 && value.every(count) && value[1] <= value[0];
 
+/** Older versions could save a card with more clean plays than plays, which the exchange refuses for good. */
+function repairCounts(store: unknown): boolean {
+  let repaired = false;
+  for (const card of Object.values(record(store) && record(store.cards) ? store.cards : {})) {
+    if (!record(card) || !count(card.seen) || !count(card.clean) || card.clean <= card.seen) continue;
+    card.seen = card.clean;
+    repaired = true;
+  }
+  return repaired;
+}
+
 function validCard(value: unknown): boolean {
   return record(value) && count(value.box) && value.box >= 1 && value.box <= 5 && typeof value.due === "string"
     && finite(value.bpm) && value.bpm > 0 && count(value.seen) && count(value.clean)
@@ -128,6 +139,7 @@ export function parseBackup(raw: string): PracticeBackup {
       try { store = JSON.parse(entry); } catch { throw new Error("A practice history in the backup is not readable."); }
       if (!validPracticeStore(store, key === "guitar-skills"))
         throw new Error("A practice history in the backup is invalid.");
+      if (repairCounts(store)) portable[key] = JSON.stringify(store);
     }
     if (key === "guitar-goals-v1") {
       let goals: unknown;

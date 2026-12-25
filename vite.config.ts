@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,29 +64,46 @@ function offlineShell(): Plugin {
     enforce: "post",
     generateBundle(_, bundle) {
       const assets = Object.keys(bundle).filter((name) => !name.endsWith(".map"));
-      assets.push("manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png");
-      // Every deployment gets its own complete cache, including public files with stable names.
-      const revision = Date.now().toString(36);
+      const stable = ["manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
+      const publicFile = (name: string) => readFileSync(join(projectRoot, "public", name));
+      // The caches are named after what is in them: a deployment that changes nothing downloads nothing,
+      // and the instruments (large, and rarely new) outlive a change to the app.
+      const shellHash = createHash("sha256");
+      for (const name of [...assets].sort()) {
+        const file = bundle[name];
+        shellHash.update(name).update(file.type === "chunk" ? file.code : file.source);
+      }
+      for (const name of stable) shellHash.update(name).update(publicFile(name));
+      const revision = shellHash.digest("hex").slice(0, 16);
+      const audioHash = createHash("sha256");
+      for (const name of readdirSync(join(projectRoot, "public", "audio")).sort()) audioHash.update(name).update(publicFile(`audio/${name}`));
+      const audioRevision = audioHash.digest("hex").slice(0, 16);
+      const notices = assets.filter((name) => name.startsWith("licenses/"));
+      const shell = [...assets.filter((name) => !name.startsWith("licenses/")), ...stable];
       this.emitFile({
         type: "asset",
         fileName: "sw.js",
         source: `const ROOT = new URL("./", self.location.href);
 const PREFIX = "fretboard-shell:" + ROOT.pathname + ":";
 const CACHE = PREFIX + "${revision}";
-const ASSETS = ${JSON.stringify(assets.sort())}.map(path => new URL(path, ROOT).href);
+const AUDIO_CACHE = PREFIX + "audio:${audioRevision}";
+const SHELL_ASSETS = ${JSON.stringify(shell.sort())}.map(path => new URL(path, ROOT).href);
+const NOTICES = ${JSON.stringify(notices.sort())}.map(path => new URL(path, ROOT).href);
+const ASSETS = [...SHELL_ASSETS, ...NOTICES];
 const AUDIO_PREFIX = new URL("audio/", ROOT).href;
 const SHELL = new URL("index.html", ROOT).href;
 
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(
-    ASSETS.map(url => new Request(url, { cache: "reload" }))
-  )));
+  const fresh = url => new Request(url, { cache: "reload" });
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL_ASSETS.map(fresh))
+    // One license text that fails to load must not keep the app from working offline.
+    .then(() => Promise.allSettled(NOTICES.map(url => cache.add(fresh(url)))))));
 });
 
 // Leave an update waiting until every old app window closes. Never reload a practice session.
 self.addEventListener("activate", event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(
-    keys.filter(key => key.startsWith(PREFIX) && key !== CACHE).map(key => caches.delete(key))
+    keys.filter(key => key.startsWith(PREFIX) && key !== CACHE && key !== AUDIO_CACHE).map(key => caches.delete(key))
   )));
 });
 
@@ -97,8 +115,8 @@ self.addEventListener("fetch", event => {
     event.respondWith(caches.open(CACHE).then(cache => cache.match(request)).then(cached => cached || fetch(request)));
   } else if (url.href.startsWith(AUDIO_PREFIX)) {
     // Lazy-loaded CC0 instrument sprites: cache on first fetch so playback works offline afterwards.
-    event.respondWith(caches.open(CACHE).then(cache => cache.match(request).then(cached => cached || fetch(request).then(resp => {
-      if (resp && resp.ok) cache.put(request, resp.clone());
+    event.respondWith(caches.open(AUDIO_CACHE).then(cache => cache.match(request).then(cached => cached || fetch(request).then(resp => {
+      if (resp && resp.status === 200) cache.put(request, resp.clone());
       return resp;
     }))));
   } else if (request.mode === "navigate") {

@@ -514,9 +514,15 @@ export function wrapLoopBuffer(
         out[at] = out[at] * Math.cos(t * Math.PI * 0.5) + before * Math.sin(t * Math.PI * 0.5);
       }
     }
-  } else if (tailLen === 0) {
-    // No pre-roll and no post-tail: apply tiny 4 ms edge taper to prevent a hard step click.
+  } else if (!rings) {
+    // Nothing recorded before the start to run into, and no ring-out over it.
     const edge = Math.min(ms(4), Math.floor(len * 0.05));
+    // An early pick for the next round would sound right before the loop's own first note: it goes.
+    const cut = Math.min(earlyNext, Math.floor(len * 0.2));
+    if (cut > 0) {
+      for (let i = 0; i < cut; i++) out[len - cut + i] *= i < edge ? 0.5 * (1 + Math.cos((Math.PI * i) / edge)) : 0;
+    }
+    // A tiny taper at both edges prevents a hard step click.
     for (let i = 0; i < edge; i++) {
       const w = 0.5 * (1 - Math.cos((Math.PI * i) / edge));
       out[i] *= w;

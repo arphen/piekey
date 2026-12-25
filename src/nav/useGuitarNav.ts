@@ -29,20 +29,31 @@ type NavId = (typeof NAV_KEYS)[number]["id"];
 const PRESSABLE = 'button:not(:disabled), select:not(:disabled), a[href], [role="button"]:not([aria-disabled="true"])';
 const CURSOR = "gnav-cursor";
 
-let muted = false;
-/** A screen that makes its own sound (the ear trainer) mutes the nav while it plays, so the speakers cannot press keys. */
-export function setNavMuted(on: boolean) {
-  muted = on;
+const mutes = new Set<symbol>();
+/**
+ * A screen that makes its own sound (the ear trainer) mutes the nav while it plays, so the speakers
+ * cannot press keys. Returns the way to let go; the nav hears again once every holder has.
+ */
+export function muteNav(): () => void {
+  const hold = Symbol();
+  mutes.add(hold);
+  return () => { mutes.delete(hold); };
 }
 
 /** True while a full-screen session is open: it has its own gestures, the shell stays quiet. */
 /** A practice room or free play owns the guitar; a room parked behind another tab does not. */
 export const sessionOpen = () => document.querySelector(".ss:not(.is-parked)") !== null;
 
+/** With a modal open, only what is in it can be reached. */
+function topLayer(): ParentNode {
+  const modals = [...document.querySelectorAll<HTMLElement>('dialog[open], [aria-modal="true"]')].filter((el) => el.getClientRects().length > 0);
+  return modals[modals.length - 1] ?? document;
+}
+
 /** Everything pressable and showing, in reading order. */
-export function pressables(root: ParentNode = document): HTMLElement[] {
+export function pressables(root: ParentNode = topLayer()): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(PRESSABLE)].filter(
-    (el) => !el.closest("[data-nav-skip]") && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden",
+    (el) => !el.closest('[data-nav-skip], [inert], [aria-hidden="true"]') && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden",
   );
 }
 
@@ -60,7 +71,10 @@ export function step(list: HTMLElement[], from: HTMLElement | null, dir: 1 | -1)
 /** A select moves to its next option, like a dial; everything else is clicked. */
 export function press(el: HTMLElement) {
   if (el instanceof HTMLSelectElement) {
-    const next = (el.selectedIndex + 1) % el.options.length;
+    const n = el.options.length;
+    const usable = (option: HTMLOptionElement) => !option.disabled && !(option.parentElement instanceof HTMLOptGroupElement && option.parentElement.disabled);
+    const next = Array.from({ length: n }, (_, i) => (el.selectedIndex + 1 + i + n) % n).find((i) => usable(el.options[i]));
+    if (next === undefined || next === el.selectedIndex) return;
     const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
     set?.call(el, el.options[next].value);
     el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -137,6 +151,7 @@ export function useGuitarNav(
     if (!listening) {
       keysRef.current = null;
       showRef.current = null;
+      place(null);
       return;
     }
     const keys = createLeadKeys(NAV_LEAD, NAV_KEYS.map((k) => k.midi), silenceRef.current);
@@ -152,7 +167,7 @@ export function useGuitarNav(
     showRef.current = show;
     const unsub = subscribe((f) => {
       // a session or a sounding screen owns the guitar: nothing armed there carries over
-      if (sessionOpen() || muted) {
+      if (sessionOpen() || mutes.size > 0) {
         keys.reset();
         show();
         return;
@@ -166,7 +181,7 @@ export function useGuitarNav(
       if (keysRef.current === keys) keysRef.current = null;
       if (showRef.current === show) showRef.current = null;
     };
-  }, [listening, subscribe, fire]);
+  }, [listening, subscribe, fire, place]);
 
   useEffect(() => {
     if (keysRef.current) {

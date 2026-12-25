@@ -148,7 +148,7 @@ function repetitionFor(kind: string, text: string): number {
   }
 }
 
-const BEAMABLE = new Set(["8", "16", "32"]);
+const BEAMABLE = new Set(["8", "16", "32", "64"]);
 
 /**
  * Beam consecutive short notes within the same beat group, never across rests, silent gaps,
@@ -545,7 +545,7 @@ export const Score = memo(function Score({
             ? after.x
             : before.x + ((chordBeat - before.beat) / (after.beat - before.beat)) * (after.x - before.x);
         chordEnd = drawChord(ctx, symbol, Math.max(at, chordEnd + 10), y + 4, chordInk);
-        chordBeat += 4 / bar.chordSymbols.length;
+        chordBeat += barBeats / bar.chordSymbols.length;
       });
 
       if (showFingering) {

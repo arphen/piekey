@@ -1217,6 +1217,7 @@ export async function renderPedalboardOffline(
   sampleRate: number,
   state: PedalboardState,
   bpm: number,
+  loops = true, // false: a stretch that does not come round, so its end never rings into its start
 ): Promise<Float32Array> {
   if (samples.length === 0 || !hasPedalProcessing(state) || typeof OfflineAudioContext === "undefined") {
     return samples;
@@ -1224,16 +1225,16 @@ export async function renderPedalboardOffline(
   const n = samples.length;
   const late = ampOn(state) ? ampLatencySamples(ampSettings(state)) : 0;
   try {
-    const off = new OfflineAudioContext(1, n * 2 + late, sampleRate);
+    const off = new OfflineAudioContext(1, (loops ? n * 2 : n) + late, sampleRate);
     const buf = off.createBuffer(1, n, sampleRate);
     buf.getChannelData(0).set(samples);
     const src = off.createBufferSource();
     src.buffer = buf;
-    src.loop = true;
+    src.loop = loops;
     buildPedalboardGraph(off, src, off.destination, state, bpm, 0, true);
     src.start(0);
     const rendered = await off.startRendering();
-    return loopFromSecondPass(rendered.getChannelData(0), n, late, sampleRate);
+    return loops ? loopFromSecondPass(rendered.getChannelData(0), n, late, sampleRate) : rendered.getChannelData(0).slice(late, late + n);
   } catch {
     return samples;
   }

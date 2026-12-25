@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
 import type { NoteResult } from "../core/contract";
 import type { InputApi } from "../listen/useInput";
 import { usePoolEmit } from "../pool/PoolRoom";
@@ -133,6 +133,7 @@ export function FreePlay({
   active = true,
   onChooseTune,
   onToolsChange,
+  escape,
 }: {
   input: InputApi;
   deck?: Deck;
@@ -141,6 +142,8 @@ export function FreePlay({
   active?: boolean;
   onChooseTune?(): void;
   onToolsChange?(open: boolean): void;
+  /** Escape goes to the host: this closes the guitar menu first, and says whether it did. */
+  escape?: MutableRefObject<(() => boolean) | null>;
 }) {
   const [pad, setPad] = useState<number | null>(null);
   const [tool, setTool] = useState<"tuner" | "metronome" | null>(null);
@@ -152,6 +155,18 @@ export function FreePlay({
     onToolsChange?.(tool !== null);
     return () => onToolsChange?.(false);
   }, [tool, onToolsChange]);
+
+  const padRef = useRef(pad);
+  padRef.current = pad;
+  useEffect(() => {
+    if (!escape) return;
+    escape.current = () => {
+      if (padRef.current === null) return false;
+      setPad(null);
+      return true;
+    };
+    return () => { escape.current = null; };
+  }, [escape]);
 
   const roomActive = active && tool === null;
   const fp = useFreePlay(input, roomActive && pad === null);

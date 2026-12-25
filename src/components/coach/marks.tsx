@@ -281,6 +281,27 @@ export function StageBeatRail({
 export const ScoreShadows = memo(function ScoreShadows({ host, wrong, keySignature }: { host: RefObject<HTMLDivElement>; wrong: WrongNote[]; keySignature: string }) {
   const key = wrong.map((w) => `${w.n}:${w.midi}`).join(",");
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
+  const [layout, setLayout] = useState(0);
+  const shown = wrong.length > 0;
+  // zooming or resizing engraves the score again somewhere else: the marks follow it
+  useEffect(() => {
+    const el = host.current;
+    if (!shown || !el || typeof ResizeObserver === "undefined") return;
+    let frame = 0;
+    let first = true;
+    const moved = () => {
+      if (first) { first = false; return; }
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setLayout((n) => n + 1));
+    };
+    const observer = new ResizeObserver(moved);
+    observer.observe(el);
+    const drawn = el.querySelector("svg");
+    if (drawn) observer.observe(drawn);
+    const redrawn = new MutationObserver((records) => { if (records.some((r) => [...r.addedNodes].some((n) => n instanceof SVGSVGElement))) { first = false; moved(); } });
+    redrawn.observe(el, { childList: true, subtree: true });
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); redrawn.disconnect(); };
+  }, [shown, host]);
   useEffect(() => {
     const el = host.current;
     if (!el || !wrong.length) {
@@ -327,7 +348,7 @@ export const ScoreShadows = memo(function ScoreShadows({ host, wrong, keySignatu
         ];
       }),
     );
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, layout]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       {ghosts.map((g) => (

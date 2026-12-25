@@ -668,13 +668,14 @@ export async function renderVocalBoardOffline(
   sampleRate: number,
   state: VocalBoardState,
   bpm: number,
+  loops = true, // false: a stretch that does not come round, so its end never rings into its start
 ): Promise<Float32Array> {
   if (samples.length === 0 || !hasVocalProcessing(state) || typeof OfflineAudioContext === "undefined") {
     return samples;
   }
   const n = samples.length;
   const late = vocalLatencySamples(state, sampleRate);
-  const totalLen = n * 2 + late;
+  const totalLen = (loops ? n * 2 : n) + late;
 
   try {
     const off = new OfflineAudioContext(1, totalLen, sampleRate);
@@ -683,7 +684,7 @@ export async function renderVocalBoardOffline(
 
     const src = off.createBufferSource();
     src.buffer = buf;
-    src.loop = true;
+    src.loop = loops;
     src.loopStart = 0;
     src.loopEnd = buf.duration;
 

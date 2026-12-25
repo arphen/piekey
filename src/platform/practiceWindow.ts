@@ -1,5 +1,7 @@
+import { uid } from "../core/uid";
 import { pendingStorageWrites, retryStorageWrites, subscribeStorageIssues } from "../storage";
 import { getPendingTakes, retryPendingTakes, subscribeRecordingSaves } from "../audio/recorder";
+
 
 /** Origin-scoped: installed and ordinary browser windows share this browser-managed lock. */
 export const PRACTICE_LOCK = "fretboard-focus:practice";
@@ -118,6 +120,7 @@ export function createPracticeWindow(options: PracticeWindowOptions) {
   async function attempt(): Promise<void> {
     if (stopped || !desired || held || requesting || !options.locks) return;
     requesting = true;
+    let released = false;
     try {
       await options.locks.request(PRACTICE_LOCK, { ifAvailable: true }, async (lock) => {
         requesting = false;
@@ -137,14 +140,18 @@ export function createPracticeWindow(options: PracticeWindowOptions) {
         set("active", "Practice is active in this window.");
         messenger.send({ type: "owner", from: options.id });
         await hold;
+        released = true;
         held = false;
         presence(-1);
         unlock = undefined;
         releasing = false;
-        if (!stopped) set("blocked", "Practice continued in another window. Continue here to move it back.");
+        if (!stopped && desired) set("checking", "Checking practice windows…");
+        else if (!stopped) set("blocked", "Practice continued in another window. Continue here to move it back.");
         messenger.send({ type: "released", from: options.id });
         if (stopped) messenger.close();
       });
+      // Wanted again while it was being released (the page came back from the back/forward cache).
+      if (released && desired && !stopped) void attempt();
     } catch {
       requesting = false;
       set("error", "This browser could not protect practice across windows. Close other app windows and try a browser with Web Locks.");
@@ -157,7 +164,11 @@ export function createPracticeWindow(options: PracticeWindowOptions) {
       else void attempt();
     },
     retry() {
-      if (held) { void release(); return; }
+      if (held) {
+        if (releasing) desired = true; // reopen as soon as the release under way has finished
+        void release();
+        return;
+      }
       desired = true;
       handoff = true;
       if (owner) { messenger.send({ type: "handoff", from: options.id, to: owner }); handoff = false; }
@@ -194,7 +205,7 @@ export function practiceMessenger(receive: (message: Message) => void): Messenge
   };
   window.addEventListener("storage", listener);
   return {
-    send(message) { try { localStorage.setItem(MESSAGE_KEY, JSON.stringify({ ...message, nonce: crypto.randomUUID() })); } catch { /* The Web Lock still protects practice; close the old window to move it. */ } },
+    send(message) { try { localStorage.setItem(MESSAGE_KEY, JSON.stringify({ ...message, nonce: uid() })); } catch { /* The Web Lock still protects practice; close the old window to move it. */ } },
     close() { window.removeEventListener("storage", listener); },
   };
 }

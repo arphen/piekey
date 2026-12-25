@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useDialogFocus } from "../nav/useDialogFocus";
 import type { InputApi } from "../listen/useInput";
-import { setNavMuted } from "../nav/useGuitarNav";
+import { muteNav } from "../nav/useGuitarNav";
 import { noteName, useNoteKeys } from "./GuitarPad";
 import { Glyph } from "./Glyph";
-import { claimSpace, isSpaceKey } from "./keyboard";
+import { claimSpace, isSpaceKey, isTextEntryTarget } from "./keyboard";
 import { useEarTrainer, type EarTrainer } from "../ear/useEarTrainer";
 import {
   dirSymbol,
@@ -148,7 +149,7 @@ function useShortcuts(ear: EarTrainer, drawer: string | null, closeDrawer: () =>
         else ear.play(true);
         return;
       }
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isTextEntryTarget(e.target) || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "Escape" && drawer) {
         e.preventDefault();
         closeDrawer();
@@ -197,8 +198,7 @@ const EAR_KEYS = [
 
 function useEarKeys(ear: EarTrainer, input: InputApi): number | null {
   useEffect(() => {
-    setNavMuted(ear.playing);
-    return () => setNavMuted(false);
+    if (ear.playing) return muteNav();
   }, [ear.playing]);
   return useNoteKeys(
     input,
@@ -761,6 +761,8 @@ function UnlockToast({ ear }: { ear: EarTrainer }) {
 /* ---------- ghostly HUD Map / Stages / Mastery overlay ---------- */
 
 function HudMapOverlay({ ear, onClose }: { ear: EarTrainer; onClose: () => void }) {
+  const panel = useRef<HTMLDivElement>(null);
+  useDialogFocus(panel, true, onClose);
   const isIntervals = ear.mode === "intervals";
   const myGroups = useMemo(() => {
     const byProg = new Map<string, MySong[]>();
@@ -792,7 +794,7 @@ function HudMapOverlay({ ear, onClose }: { ear: EarTrainer; onClose: () => void 
   );
 
   return (
-    <div className="ear-overlay" role="dialog" aria-label="Ear path and mastery" onClick={onClose}>
+    <div className="ear-overlay" ref={panel} tabIndex={-1} role="dialog" aria-label="Ear path and mastery" onClick={onClose}>
       <div className="ear-hud-sheet" onClick={(e) => e.stopPropagation()}>
         <header className="ear-sheet-head">
           <h3>{isIntervals ? "Interval path" : `Path · ${TRACKS[ear.track].label}`}</h3>
@@ -949,9 +951,11 @@ function HudMapOverlay({ ear, onClose }: { ear: EarTrainer; onClose: () => void 
 /* ---------- compact ghostly Settings popover ---------- */
 
 function HudSettingsPopover({ ear, onClose }: { ear: EarTrainer; onClose: () => void }) {
+  const panel = useRef<HTMLDivElement>(null);
+  useDialogFocus(panel, true, onClose);
   const s = ear.settings;
   return (
-    <div className="ear-overlay is-popover" role="dialog" aria-label="Ear audio settings" onClick={onClose}>
+    <div className="ear-overlay is-popover" ref={panel} tabIndex={-1} role="dialog" aria-label="Ear audio settings" onClick={onClose}>
       <div className="ear-hud-sheet is-narrow" onClick={(e) => e.stopPropagation()}>
         <header className="ear-sheet-head">
           <h3>Sound &amp; pace</h3>

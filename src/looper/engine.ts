@@ -242,6 +242,7 @@ interface LayerChannel {
   source: AudioBufferSourceNode | null;
   sourceGain: GainNode | null;
   sourceStartS: number;
+  sourceFadesIn: boolean;
   /** Set while only the opening of a take is playing (see `queueTakeStart`): when it starts and runs out. */
   opening: { startS: number; endS: number } | null;
   xfade: GainNode;
@@ -580,6 +581,7 @@ export class LooperAudioEngine {
         attachedWorklet = false;
       }
     }
+    if (gen !== this.captureGen) return false; // also when the worklet failed to load after being replaced
 
     if (!attachedWorklet && typeof native.createScriptProcessor === "function") {
       this.fallbackSwitchDetector = createSwitchDetector(native.sampleRate, this.switchSensitivity);
@@ -638,6 +640,7 @@ export class LooperAudioEngine {
     this.monitorGain = null;
     this.captureStream = null;
     this.chunks = [];
+    this.holds = [];
     this.inputPeak = 0;
     this.fallbackSwitchDetector?.reset();
   }
@@ -1252,6 +1255,7 @@ export class LooperAudioEngine {
       source: null,
       sourceGain: null,
       sourceStartS: 0,
+      sourceFadesIn: false,
       opening: null,
       xfade,
       hpf,
@@ -1344,7 +1348,9 @@ export class LooperAudioEngine {
     ch.source = src;
     ch.sourceGain = gain;
     ch.sourceStartS = startS;
+    ch.sourceFadesIn = false;
     ch.opening = { startS, endS: startS + config.samples.length / raw.sampleRate };
+    this.applyLayerGains(); // another track may be on solo
     this.applyImmediateArrangementGates();
     return true;
   }
@@ -1809,8 +1815,19 @@ export class LooperAudioEngine {
     const send = layerReverbSend(ch.fx);
     const type = layerReverbType(ch.fx, ch.tone);
     if (send > 0 && (!ch.roomTap || ch.reverbTapType !== type)) {
-      try { ch.roomTap?.disconnect(); } catch { /* ignore */ }
       const bus = this.reverbInput(type);
+      const from = ch.panner ?? ch.arrangeGain;
+      const old = ch.roomTap;
+      if (old) {
+        // The other room fades in as this one fades out
+        old.gain.cancelScheduledValues(now);
+        old.gain.setTargetAtTime(0, now, 0.02);
+        ch.roomTap = null;
+        this.later(140, () => {
+          try { from.disconnect(old); } catch { /* ignore */ }
+          old.disconnect();
+        });
+      }
       if (bus) {
         ch.roomTap = raw.createGain();
         ch.roomTap.gain.value = 0;
@@ -1875,7 +1892,7 @@ export class LooperAudioEngine {
 
   /** Fade a track's current audio out from `atS` and let it go. */
   private retireSource(ch: LayerChannel, atS: number): void {
-    const { source, sourceGain, sourceStartS } = ch;
+    const { source, sourceGain, sourceStartS, sourceFadesIn } = ch;
     ch.source = null;
     ch.sourceGain = null;
     if (!source) return;
@@ -1890,7 +1907,12 @@ export class LooperAudioEngine {
         letGo();
         return;
       }
-      sourceGain?.gain.setValueAtTime(1, atS);
+      const risen = sourceFadesIn ? Math.min(1, (atS - sourceStartS) / SWAP_FADE_S) : 1;
+      if (sourceGain && risen < 1) {
+        // Still fading in: up to where it gets by then, not a jump to full
+        sourceGain.gain.cancelScheduledValues(atS);
+        sourceGain.gain.linearRampToValueAtTime(risen, atS);
+      } else sourceGain?.gain.setValueAtTime(1, atS);
       sourceGain?.gain.linearRampToValueAtTime(0, atS + SWAP_FADE_S);
       source.onended = letGo;
       source.stop(atS + SWAP_FADE_S + 0.004);
@@ -1934,6 +1956,7 @@ export class LooperAudioEngine {
     ch.source = src;
     ch.sourceGain = gain;
     ch.sourceStartS = atS;
+    ch.sourceFadesIn = frame > cycleFrame;
   }
 
   private startGrooveScheduler(): void {

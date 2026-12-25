@@ -4,7 +4,7 @@ import { version as appVersion } from "../../package.json";
 import { buildPracticeBrief, type BriefDays, type BriefMaterial, type BriefScope, type PracticeBrief } from "../agent/brief";
 import { ensureAudio } from "../audio/context";
 import type { InputApi } from "../listen/useInput";
-import { setNavMuted } from "../nav/useGuitarNav";
+import { muteNav } from "../nav/useGuitarNav";
 import { pitchClassToName } from "../musicTheory";
 import { getLibraryIssues, hasOldLibrary, loadCurrentTuneId, loadLibrary, loadLibraryAsync, newTuneId, parseTuneEntry, removeLibraryEntry, sameTuneContent, saveCurrentTuneId, saveLibrary, subscribeLibraryIssues, type TuneEntry } from "../tunes/library";
 import { loadTuneFile, parseMusicXml, type LeadSheet } from "../tunes/musicxml";
@@ -332,9 +332,8 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
     setBusy(true);
     const { repairId: _repair, ...score } = candidate;
     const imported: TuneEntry = { ...score, id: replaceId || newTuneId(), partId: previewSource.partId, voice: previewSource.voice };
-    const next = [...library.filter((saved) => saved.id !== imported.id), imported];
-    if (await saveLibrary(next)) {
-      setLibrary(next);
+    const next = await editLibrary((entries) => [...entries.filter((saved) => saved.id !== imported.id), imported]);
+    if (next) {
       if (!replaceId) addSessionTune(imported.id, next.map((saved) => saved.id));
       pick(imported.id);
       setPending((queue) => queue.slice(1));
@@ -345,11 +344,27 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
     setBusy(false);
   };
 
+  /**
+   * Change the library as it is saved now, not as this screen last read it: another view may have
+   * added or edited a tune since. Null when nothing was saved.
+   */
+  const editLibrary = async (change: (entries: TuneEntry[]) => TuneEntry[]): Promise<TuneEntry[] | null> => {
+    try {
+      const next = change(await loadLibraryAsync());
+      if (!(await saveLibrary(next))) return null;
+      setLibrary(next);
+      return next;
+    } catch { return null; } // the save notice has the reason
+  };
+  const updateEntry = (id: string, patch: Partial<TuneEntry>) => editLibrary((entries) => entries.map((saved) => (saved.id === id ? { ...saved, ...patch } : saved)));
+
   const acceptAllPending = async () => {
     if (!pending.length || busy) return;
     setBusy(true);
     setLoadError(null);
-    const next = [...library];
+    let next: TuneEntry[];
+    try { next = [...await loadLibraryAsync()]; }
+    catch { setLoadError("The library could not be opened, so nothing was imported. Try again."); setBusy(false); return; }
     const addedIds: string[] = [];
     let skipped = 0;
     let failed = 0;
@@ -394,10 +409,7 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
     if (!entry || busy || entry.partId === partId) return;
     setBusy(true);
     setLoadError(null);
-    const updated: TuneEntry = { ...entry, partId, voice: undefined, octaveShift: undefined, thinOk: undefined };
-    const next = library.map((saved) => (saved.id === entry.id ? updated : saved));
-    if (await saveLibrary(next)) {
-      setLibrary(next);
+    if (await updateEntry(entry.id, { partId, voice: undefined, octaveShift: undefined, thinOk: undefined })) {
       setNotice(null);
     } else {
       setLoadError("Could not save the selected part.");
@@ -410,10 +422,7 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
     if (!entry || busy || entry.thinOk) return;
     setBusy(true);
     setLoadError(null);
-    const updated: TuneEntry = { ...entry, thinOk: true };
-    const next = library.map((saved) => (saved.id === entry.id ? updated : saved));
-    if (await saveLibrary(next)) setLibrary(next);
-    else setLoadError("Could not keep this part.");
+    if (!(await updateEntry(entry.id, { thinOk: true }))) setLoadError("Could not keep this part.");
     setBusy(false);
   };
 
@@ -422,10 +431,7 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
     if (!entry || busy || entry.octaveShift === clean) return;
     setBusy(true);
     setLoadError(null);
-    const updated: TuneEntry = { ...entry, octaveShift: clean };
-    const next = library.map((saved) => (saved.id === entry.id ? updated : saved));
-    if (await saveLibrary(next)) {
-      setLibrary(next);
+    if (await updateEntry(entry.id, { octaveShift: clean })) {
       setNotice(null);
     } else {
       setLoadError("Could not save the octave setting.");
@@ -499,8 +505,7 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
   startRef.current = start;
 
   useEffect(() => {
-    setNavMuted(playback.playing);
-    return () => setNavMuted(false);
+    if (playback.playing) return muteNav();
   }, [playback.playing]);
   useEffect(() => {
     if (playingRef.current) startRef.current(Math.max(0, slotRef.current));
@@ -538,14 +543,16 @@ export function TuneView({ input, launch, onLaunched, songId, onSong, onStartPra
         ensureAudio();
         audioReady = Tone.start().then(() => true, () => false);
       } else if (action === "practice") openPractice(input);
-      const saved = library.find((tune) => tune.id === demo.entry.id);
+      let current = library;
+      try { current = await loadLibraryAsync(); } catch { /* the study can still be previewed */ }
+      const saved = current.find((tune) => tune.id === demo.entry.id);
       if (libraryIssues.some((issue) => issue.id === demo.entry.id)) {
         toLibrary();
         return;
       }
       const chosen = saved ?? demo.entry;
       const chosenSheet = parseTuneEntry(chosen);
-      const next = saved ? library : [...library, chosen];
+      const next = saved ? current : [...current, chosen];
       let persisted = Boolean(saved);
       if (!saved) {
         try { persisted = await saveLibrary(next); }

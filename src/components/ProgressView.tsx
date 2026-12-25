@@ -293,18 +293,19 @@ function SchedulerDiagnostics({
             </div>
             <p>{insight.pacingReason}</p>
             <div className="pr-zone-meter" aria-label={insight.recentCleanPct !== null ? `Recent clean rate ${insight.recentCleanPct}%` : "Collecting baseline attempts"}>
-              <span className="pr-zone-seg is-low" title="<60%: Consolidating (0 new)" />
-              <span className="pr-zone-seg is-mid" title="60–85%: Steady" />
-              <span className="pr-zone-seg is-high" title=">85%: Cruising (+2 new)" />
+              <span className="pr-zone-seg is-low" title="Under 55%: consolidating, hardly anything new" />
+              <span className="pr-zone-seg is-footing" title="55–70%: building footing, fewer new exercises" />
+              <span className="pr-zone-seg is-mid" title="70–85%: the sweet spot, the usual number" />
+              <span className="pr-zone-seg is-high" title="Over 85%: cruising, extra new exercises" />
               {insight.recentCleanPct !== null ? (
                 <i className="pr-zone-pin" style={{ left: `${Math.max(2, Math.min(98, insight.recentCleanPct))}%` }} />
               ) : null}
             </div>
             <div className="pr-zone-labels">
-              <span>0% Pause new</span>
-              <span>60%</span>
+              <span>Fewer new</span>
+              <span>55%</span>
+              <span>70%</span>
               <span>85%</span>
-              <span>+2 extra</span>
             </div>
           </div>
 
@@ -707,7 +708,7 @@ export function ProgressView({ onOpenSong, onStartPractice }: { onOpenSong(tuneI
   const dashboard = useMemo(() => {
     const stores = allStores();
     return buildPracticeDashboard(stores, day, latencyMeasured(), freeInsights);
-  }, [day, songs.length, freeInsights]);
+  }, [day, songs, freeInsights]);
 
   const schedulerInsight = useMemo(() => {
     if (!music) return null;

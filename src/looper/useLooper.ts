@@ -628,6 +628,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
 
   const savingRef = useRef<Promise<boolean> | null>(null);
   const unsavedWarned = useRef(false);
+  const leaveTurn = useRef(0);
+  const aliveRef = useRef(true);
   const removedRef = useRef<RemovedItem[]>([]);
   const [restorableName, setRestorableName] = useState<string | null>(null);
 
@@ -811,6 +813,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         for (const lid of dirtySnapshot) dirtyAudioIdsRef.current.add(lid);
       }
       setLibrarySessions(loadLoopLibraryIndex());
+      if (ok) unsavedWarned.current = false;
       if (activeSessionIdRef.current === id) {
         setSessionSaveState(ok ? "saved" : "error");
       }
@@ -823,6 +826,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   const scheduleAutoSave = useCallback(
     (immediate = false) => {
       if (hydratingRef.current || !hasAnyRecordedLayers()) return;
+      unsavedWarned.current = false; // something new to lose: ask again before dropping it
       clearPendingSaveTimer();
       setSessionSaveState("saving");
       if (immediate) {
@@ -868,9 +872,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       let waiting = true;
       const openingLeft = engine.openingLeftS(layer.id);
       if (openingLeft !== null) {
-        window.setTimeout(() => {
+        const timerId = window.setTimeout(() => {
+          tailTimers.current.delete(timerId);
           if (waiting && layer.tuneGen === gen && engine.openingLeftS(layer.id) !== null) putLayerAudio(layer, timed);
         }, Math.max(0, (openingLeft - 0.3) * 1000));
+        tailTimers.current.add(timerId);
       } else if (!engine.hasLayer(layer.id) || layer.processedBuffer.length !== timed.length) {
         putLayerAudio(layer, timed);
       }
@@ -1243,7 +1249,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
 
   // Full cleanup on unmount (flushing any pending auto-save immediately).
   useEffect(() => {
+    aliveRef.current = true;
     return () => {
+      aliveRef.current = false;
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
@@ -1349,11 +1357,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       autotune: isVoice ? { ...snap.vocalboard.pitch } : defaultAutotuneSettings(),
       volume: mix.volume,
       pan: isVoice ? 0 : mix.pan,
-      print: async (dry: Float32Array, sr: number, atBpm: number): Promise<Float32Array> => {
+      print: async (dry: Float32Array, sr: number, atBpm: number, loops = true): Promise<Float32Array> => {
         if (!prints) return dry;
         const wet = isVoice
-          ? await renderVocalBoardOffline(dry, sr, snap.vocalboard, atBpm)
-          : await renderPedalboardOffline(dry, sr, snap.pedalboard, atBpm);
+          ? await renderVocalBoardOffline(dry, sr, snap.vocalboard, atBpm, loops)
+          : await renderPedalboardOffline(dry, sr, snap.pedalboard, atBpm, loops);
         return blendDryWet(dry, wet, snap.monitorSettings.fxMix, 0.92);
       },
     };
@@ -1392,8 +1400,15 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         for (let i = 0; i < lead && i < 96; i++) dry[i] *= i / 96;
         const sound = takeSound(job.layerIndex, part);
         void sound
-          .print(dry, sr, job.bpm)
+          .print(dry, sr, job.bpm, false)
           .then((printed) => {
+            const newest = job.opening;
+            if (newest && newest !== opening) {
+              // A longer opening is on its way already. Until it is ready this one can stand in, but its
+              // tuning must not take the other's place in the queue.
+              if (!newest.samples) { newest.samples = printed; newest.lead = lead; }
+              return null;
+            }
             opening.samples = printed;
             opening.lead = lead;
             return sound.autotune.amount > 0 ? tunerRef.current?.tune("opening", printed, sr, sound.autotune) : null;
@@ -1552,10 +1567,12 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
           syncPublicLayers();
           scheduleAutoSave();
         };
-        if (sound.prints) void sound.print(dryRaw, sr, job.bpm).then(commit);
-        else commit(dryRaw);
+        if (!sound.prints) return commit(dryRaw);
+        const printing = sound.print(dryRaw, sr, job.bpm).then(commit).finally(() => { tuningRef.current.delete(printing); });
+        tuningRef.current.add(printing); // an export waits for it
       };
 
+      const tailWaitMs = Math.round((TAIL_WRAP_S + 0.08) * 1000 + latencyMs);
       // Its opening is playing already, or its effects take a moment: nothing to swap in yet
       layer.peaks = computeWaveformPeaks(rawImmediate, 140);
       const openingLeft = job.openingLayerId ? engine.openingLeftS(id) : null;
@@ -1566,6 +1583,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
           if (engine.openingLeftS(id) !== null) processAndPushLayer(layer, job.totalBeats, isLayerOne);
         }, Math.max(0, (openingLeft - 0.15) * 1000));
         tailTimers.current.add(timerId);
+        // The take is complete already, or its opening will not last until its ring-out has been added
+        if (alreadyPastTail || openingLeft * 1000 < tailWaitMs + 250) deliver(rawImmediate);
       } else {
         if (sound.prints) processAndPushLayer(layer, job.totalBeats, isLayerOne);
         deliver(rawImmediate);
@@ -1594,14 +1613,13 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
 
       // Stage 2 (only needed if full 320 ms ring-out tail hadn't arrived yet when cut fired):
       if (!alreadyPastTail) {
-        const waitMs = Math.round((TAIL_WRAP_S + 0.08) * 1000 + latencyMs);
         const timerId = window.setTimeout(() => {
           tailTimers.current.delete(timerId);
           const stillThere = partsRef.current.some((p) => p.layers.includes(layer));
           if (!stillThere) return;
           layer.tailWrapped = true;
           deliver(buildRaw(true));
-        }, waitMs);
+        }, tailWaitMs);
         tailTimers.current.add(timerId);
       }
     },
@@ -2716,6 +2734,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       active.barHistory = [];
       clearPoll();
       clearTailTimers();
+      if (jobRef.current?.openingLayerId) engine.removeLayer(jobRef.current.openingLayerId);
       jobRef.current = null;
       engine.stopTransport();
       drumsPlayingRef.current = false;
@@ -2808,6 +2827,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   const leaveWorkspace = useCallback(
     (next: () => void) => {
       const unsaved = hasAnyRecordedLayers() && (saveTimerRef.current !== null || dirtyAudioIdsRef.current.size > 0);
+      const turn = ++leaveTurn.current; // whichever way out was asked for last is the one taken
       if (unsavedWarned.current || (!unsaved && !savingRef.current)) {
         unsavedWarned.current = false;
         next();
@@ -2815,6 +2835,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       }
       clearPendingSaveTimer();
       void (unsaved ? persistActiveSession() : savingRef.current ?? Promise.resolve(true)).then((ok) => {
+        if (turn !== leaveTurn.current) return;
         const p = phaseRef.current;
         if (p === "count-in" || p === "recording" || p === "armed-overdub" || p === "overdubbing") return; // playing on already
         if (ok) return next();
@@ -3225,7 +3246,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       return;
     }
     setStatusNote("Finishing autotune, then exporting…");
-    void Promise.all(tuningRef.current).then(renderWav);
+    void (async () => {
+      // Finishing one take can start the next step of it: effects first, then autotune
+      while (tuningRef.current.size > 0) await Promise.allSettled([...tuningRef.current]);
+      if (aliveRef.current) renderWav();
+    })();
   }, [renderWav]);
 
   /** Built-in 10-click Sync Check: measures round-trip hardware lag using Piekey's proven `fitLatency`. */
@@ -3679,8 +3704,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       if (phaseRef.current === "calibrating" || phaseRef.current === "recording" || phaseRef.current === "overdubbing") {
         return;
       }
+      const gen = ++sessionLoadGenRef.current; // from the click on: a loop asked for earlier must not arrive over this one
       leaveWorkspace(() => void (async () => {
-        const gen = ++sessionLoadGenRef.current;
+        if (sessionLoadGenRef.current !== gen) return;
         const loaded = await loadLoopSession(sessionId);
         if (sessionLoadGenRef.current !== gen) return;
         if (!loaded) {

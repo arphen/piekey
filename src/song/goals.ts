@@ -36,7 +36,7 @@ function route(deck: Deck, kind: GoalKind): Card[] {
   const cards = deck.intro.map((id) => byId.get(id)).filter((card): card is Card => Boolean(card));
   if (kind === "melody") {
     const final = cards.filter((card) => card.step?.kind === "tune" || card.run);
-    return [...cards.filter((card) => card.family === "melody" && ["new", "join", "section"].includes(card.step?.kind ?? "")).slice(0, 12 - final.length), ...final].slice(0, 12);
+    return [...cards.filter((card) => card.family === "melody" && ["new", "join", "section"].includes(card.step?.kind ?? "")).slice(0, Math.max(0, 12 - final.length)), ...final].slice(0, 12);
   }
   if (kind === "accompaniment") return cards.filter((card) => card.id.startsWith("sec:") && (card.kind === "voicings" || card.id.endsWith(":comp24"))).slice(0, 12);
   if (kind === "ear") return cards.filter((card) => card.id === "ear:call" || card.id.startsWith("ear:tune:")).slice(0, 12);

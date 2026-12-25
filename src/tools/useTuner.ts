@@ -34,7 +34,8 @@ export function useTuner(input: InputApi, active: boolean): TunerReading {
     });
     const timer = window.setInterval(() => {
       const value = latest.current;
-      setReading(value && performance.now() - value.at < 450 ? value.reading : { state: "quiet" });
+      const next: TunerReading = value && performance.now() - value.at < 450 ? value.reading : { state: "quiet" };
+      setReading((prev) => (next.state !== "pitch" && prev.state === next.state ? prev : next)); // silence redraws nothing
     }, 100);
     return () => { unsubscribe(); window.clearInterval(timer); };
   }, [listening, subscribe]);

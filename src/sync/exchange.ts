@@ -68,8 +68,9 @@ async function inventory(progress?: Progress, includePending = false) {
     progress?.({ message: "Checking recordings", done: index, total: takes.length });
     recordings.push({ ...meta, size: blob.size, mime: blob.type, hash: await recordingHash(blob) });
   }
+  // Exactly the fields the other side reads back: anything else would change the checksum there.
   return { snapshot, takes, manifest: { kind: "inventory", version: 1,
-    transactions: snapshot.transactions.map((transaction) => transaction.id), recordings } satisfies Inventory };
+    transactions: snapshot.transactions.map((transaction) => transaction.id), recordings: parseRecordingManifest(recordings) } satisfies Inventory };
 }
 
 function parseInventory(value: unknown): Inventory {
@@ -133,7 +134,7 @@ export async function exchangeState(connection: SyncConnection, progress?: Progr
       throw new Error("Some changes did not arrive. Sync again to finish; nothing has been marked as synced.");
     const incoming = parseRecordingManifest(message.recordings);
     const expected = remote.recordings.filter((take) => !ourTakes.has(take.id));
-    if (incoming.length !== expected.length || incoming.some((take, index) => JSON.stringify(take) !== JSON.stringify(expected[index])))
+    if (incoming.length !== expected.length || incoming.some((take, index) => canonical(take) !== canonical(expected[index])))
       throw new Error("The recording list changed during transfer. Sync again.");
     for (const [index, meta] of incoming.entries()) {
       progress?.({ message: "Saving recordings", done: index, total: incoming.length });

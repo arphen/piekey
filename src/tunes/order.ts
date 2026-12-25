@@ -169,7 +169,7 @@ export function buildTimeline(sheet: Pick<LeadSheet, "bars" | "comp">): Timeline
         slot: si,
         t: at,
         dur: n.durationBeats,
-        ...(n.string > 0 ? { string: n.string, fret: n.fret } : {}),
+        ...(n.string >= 0 && n.fret >= 0 ? { string: n.string + 1, fret: n.fret } : {}), // printed notes count strings from 0, the sound from 1
         ...(n.lyric ? { lyric: n.lyric } : {}),
       });
       tied = Boolean(n.tieToNext);

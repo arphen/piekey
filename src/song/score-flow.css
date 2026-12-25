@@ -148,7 +148,7 @@
 .flow-chunk {
   position: absolute;
   top: 0;
-  contain: layout style paint;
+  contain: layout style; /* no paint: a tie or slur may reach into the next piece */
 }
 
 .flow-paper svg {

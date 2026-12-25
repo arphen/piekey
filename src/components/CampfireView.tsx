@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useWakeLock } from "../platform/useWakeLock";
 import { parseTuneEntry, type TuneEntry } from "../tunes/library";
 import { buildCampfireSheet } from "../tunes/campfire";
 import { ChordBox } from "./ChordBox";
@@ -24,7 +25,7 @@ export function CampfireView({ library, initialTuneId, onClose, onOpenScore, onP
   const [transpose, setTranspose] = useState(0);
   const [showDiagrams, setShowDiagrams] = useState(true);
   const [scrollSpeed, setScrollSpeed] = useState<ScrollSpeed>(0);
-  const [awake, setAwake] = useState(false);
+  const awake = useWakeLock(); // the screen stays lit off-grid while Campfire is open
 
   // Reset transpose & auto-scroll when switching songs
   useEffect(() => {
@@ -32,34 +33,18 @@ export function CampfireView({ library, initialTuneId, onClose, onOpenScore, onP
     setScrollSpeed(0);
   }, [selectedId]);
 
-  // Request Screen Wake Lock while Campfire view is open so the screen stays lit off-grid
-  useEffect(() => {
-    let lock: { release(): Promise<void> } | null = null;
-    let active = true;
-    const wakeLock = (navigator as Navigator & { wakeLock?: { request(type: "screen"): Promise<{ release(): Promise<void> }> } }).wakeLock;
-    if (wakeLock?.request) {
-      void wakeLock.request("screen").then((sentinel) => {
-        if (!active) { void sentinel.release().catch(() => undefined); return; }
-        lock = sentinel;
-        setAwake(true);
-      }).catch(() => { if (active) setAwake(false); });
-    }
-    return () => {
-      active = false;
-      setAwake(false);
-      if (lock) void lock.release().catch(() => undefined);
-    };
-  }, []);
-
   // Gentle hands-free auto-scroll
   useEffect(() => {
     if (scrollSpeed === 0 || !selectedId) return;
     let frame = 0;
     let last = performance.now();
+    let owed = 0; // slow scrolling is less than a pixel per frame, which some browsers round away
     const tick = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      window.scrollBy(0, SCROLL_PX_PER_SEC[scrollSpeed] * dt);
+      owed += SCROLL_PX_PER_SEC[scrollSpeed] * dt;
+      const whole = Math.floor(owed);
+      if (whole > 0) { window.scrollBy(0, whole); owed -= whole; }
       frame = window.requestAnimationFrame(tick);
     };
     frame = window.requestAnimationFrame(tick);

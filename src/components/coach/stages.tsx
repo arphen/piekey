@@ -273,8 +273,9 @@ function SpotNeck({ card, session: s }: { card: Card; session: SessionApi }) {
 
 /** The printed bars a card plays, cut out of the sheet: nothing else is on the page. */
 function excerptOf(sheet: LeadSheet, bars: number[]) {
+  if (!bars.length || !sheet.bars.length) return { exercise: { bars: [] as ReadingBar[], keySignature: sheet.keySignature, timeSignature: sheet.timeSignature }, from: 0, offset: 0, count: 0 };
   const from = Math.min(...bars);
-  const to = Math.max(...bars);
+  const to = Math.min(sheet.bars.length - 1, Math.max(...bars));
   let keySignature = sheet.keySignature;
   let timeSignature = sheet.timeSignature;
   let carriedChord: string | null = null;

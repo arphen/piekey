@@ -415,7 +415,7 @@ export function Running({
                     <em style={{ bottom: `${passBar * 100}%` }} />
                   </span>
                 ) : null}
-                {s.phase === "time" && s.playback.lastPass ? <TimingStrip at={s.playback.lastPass.at} first={card.first} last={card.last} beatMs={60000 / s.bpm} /> : null}
+                {s.phase === "time" && s.playback.lastPass ? <TimingStrip at={s.playback.lastPass.at} first={card.first} last={card.last} beatMs={60000 / (s.playback.lastPass.bpm ?? s.bpm)} /> : null}
               </span>
             ) : null}
           </div>

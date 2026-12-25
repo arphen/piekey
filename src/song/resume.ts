@@ -41,6 +41,7 @@ export interface VisitSnapshot {
   memoryStage: VisitMemoryStage;
   memorySeen: VisitMemoryStage[];
   exposed: boolean;
+  heard?: boolean; // the music was played to the player during a memory visit
   committed?: boolean;
   cardMs: number;
   visitState: VisitState;

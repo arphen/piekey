@@ -46,6 +46,7 @@ export function PracticeAtmosphere({
   const energy = useRef<{ level: number; heard: number; played: number; hit: number; lastHit: number; miss: number; lastMiss: number; noteX: number; noteY: number; noteHue: number; noteAt: number; wake?: () => void }>({
     level: 0, heard: -Infinity, played: 0, hit: 0, lastHit: hitSerial, miss: 0, lastMiss: missSerial, noteX: 0, noteY: 0, noteHue: 0.5, noteAt: -Infinity,
   });
+  const cssWake = useRef<() => void>();
   const render = useRoomRender();
   const living = render.effective === "living";
   const sharedWater = useLiveAbyssalWater();
@@ -128,6 +129,7 @@ export function PracticeAtmosphere({
         }
         if (state.current.playing) {
           energy.current.wake?.();
+          cssWake.current?.();
           wakeWaterDrive();
         }
       }
@@ -167,7 +169,8 @@ export function PracticeAtmosphere({
       breath += ((heard ? energy.current.level : 0) - breath) * (1 - Math.exp(-dt / 550));
       const decayTarget = unit(s.decay);
       decayLevel += (decayTarget - decayLevel) * (1 - Math.exp(-dt / (decayTarget > decayLevel ? 550 : 2800)));
-      if (!media?.matches) drift += (dt / 1000) * (s.playing ? 0.45 + bloom * 1.15 : 0.25);
+      const calm = media?.matches || render.mode === "still";
+      if (!calm) drift += (dt / 1000) * (s.playing ? 0.45 + bloom * 1.15 : 0.25);
       const zone = Math.pow(unit(bloom), 1.55);
       el.style.setProperty("--bloom", zone.toFixed(3));
       el.style.setProperty("--breath", (media?.matches ? 0 : breath * (0.25 + 0.75 * bloom)).toFixed(3));
@@ -176,10 +179,26 @@ export function PracticeAtmosphere({
       el.style.setProperty("--miss", (media?.matches ? 0 : energy.current.miss).toFixed(3));
       el.style.setProperty("--drift-x", `${(Math.sin(drift / 22) * 2.2).toFixed(3)}%`);
       el.style.setProperty("--drift-y", `${(Math.cos(drift / 27) * 1.8).toFixed(3)}%`);
+      // Nothing moves any more: sleep until something is played or goes wrong
+      if (calm && !heard && bloom < 0.001 && breath < 0.001 && energy.current.hit < 0.001 && energy.current.miss < 0.001 && Math.abs(decayTarget - decayLevel) < 0.001) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
     };
-    frame = requestAnimationFrame(paint);
-    return () => cancelAnimationFrame(frame);
-  }, [living, sharedWater, render.effective]);
+    const wake = cssWake.current = () => {
+      if (frame) return;
+      last = performance.now() - 50;
+      frame = requestAnimationFrame(paint);
+    };
+    wake();
+    media?.addEventListener?.("change", wake);
+    return () => {
+      cancelAnimationFrame(frame);
+      cssWake.current = undefined;
+      media?.removeEventListener?.("change", wake);
+    };
+  }, [living, sharedWater, render.effective, render.mode]);
+  useEffect(() => { cssWake.current?.(); }, [playing, decay, hitSerial, missSerial]);
 
   return (
     <div className="practice-atmosphere" ref={room} aria-hidden="true" data-nav-skip>

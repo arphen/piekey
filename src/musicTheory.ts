@@ -340,6 +340,8 @@ function normalizeScaleName(value: string): string {
 
 function normalizeChordSuffix(value: string): string {
   return value
+    .trim()
+    .replace(/^[-−]/, "m") // "C-", "C-7": minor. Dropped, it would read as the plain major chord.
     .toLowerCase()
     .replace(/\s+/g, "")
     .replace(/[()]/g, "")

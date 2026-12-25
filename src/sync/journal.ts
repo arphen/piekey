@@ -12,9 +12,10 @@ const BY_TARGET = "by-target";
 const PRACTICE_READ_LIMIT = 5000;
 const PRACTICE_READ_CHARS = 8 * 1024 * 1024;
 const OUTBOX = "fretboard-sync-outbox-v1";
+const DAMAGED = "fretboard-sync-damaged-v1"; // unreadable outbox entries, set aside rather than dropped
 interface Identity { device: string; seq: number; clock: number; vector: Record<string, number>; known: Record<string, boolean> }
 interface Change { kind: "storage" | "tune"; key: string; before: string | null; after: string | null; initial?: string | null; baseline?: true; delta?: true; reset?: true; label?: string }
-interface Batch { token: string; at: number; changes: Change[] }
+interface Batch { token: string; at: number; changes: Change[]; /** Rebuilt from the saved state on the next start, so it needs no outbox copy. */ volatile?: true }
 export interface SyncState { pending: number; error: string | null; revision: number; transactions: number }
 let state: SyncState = { pending: 0, error: null, revision: 0, transactions: 0 };
 const listeners = new Set<() => void>();
@@ -24,27 +25,63 @@ let running: Promise<void> | undefined;
 const pending: Batch[] = [];
 const capturedTargets = new Set<string>();
 let outboxError: string | null = null;
+let lastAt = 0;
+let damaged = false;
+/** Batches made in the same millisecond still restore in the order they were made. */
+const stamp = () => (lastAt = Math.max(Date.now(), lastAt + 1));
 
 export const getSyncState = (): SyncState => state;
 export function subscribeSyncState(listener: () => void): () => void { listeners.add(listener); return () => listeners.delete(listener); }
 function update(patch: Partial<SyncState>) { state = { ...state, ...patch }; listeners.forEach((listener) => listener()); }
 
+function readBatch(raw: string): Batch | null {
+  let batch: Batch;
+  try { batch = JSON.parse(raw) as Batch; } catch { return null; }
+  return batch && typeof batch === "object" && typeof batch.token === "string" && Number.isFinite(batch.at) && Array.isArray(batch.changes)
+    && batch.changes.every((change) => change && (change.kind === "tune" || change.kind === "storage")
+      && typeof change.key === "string" && (change.before === null || typeof change.before === "string")
+      && (change.after === null || typeof change.after === "string")) ? batch : null;
+}
+
+/** Whether an outbox entry had to be set aside (now, or before a reload that came before the repair). */
+export function hasDamagedHistory(): boolean {
+  if (damaged) return true;
+  try { return Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).some((key) => key?.startsWith(`${DAMAGED}:`) && localStorage.getItem(key) !== ""); }
+  catch { return false; }
+}
+/** The saved state has been compared with the history: the set-aside text is no longer needed. */
+export function clearDamagedHistory(): void {
+  damaged = false;
+  try {
+    for (const key of Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))) if (key?.startsWith(`${DAMAGED}:`)) localStorage.removeItem(key);
+  } catch { /* Compared again next time. */ }
+}
+
 function restoreOutbox() {
   try {
     const saved: Batch[] = [];
-    for (let index = 0; index < localStorage.length; index++) {
-      const key = localStorage.key(index);
-      if (!key?.startsWith(`${OUTBOX}:`)) continue;
-      const value: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
-      const batch = value as Batch;
-      if (!batch || typeof batch.token !== "string" || !Array.isArray(batch.changes)
-        || !batch.changes.every((change) => change && (change.kind === "tune" || change.kind === "storage")
-          && typeof change.key === "string" && (change.before === null || typeof change.before === "string")
-          && (change.after === null || typeof change.after === "string"))) throw new Error("The pending exchange history is not readable.");
+    const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter((key): key is string => Boolean(key?.startsWith(`${OUTBOX}:`)));
+    for (const key of keys) {
+      const raw = localStorage.getItem(key);
+      if (raw === null) continue; // another tab has just finished it
+      const batch = readBatch(raw);
+      if (!batch) {
+        // One unreadable entry must not hold back every later change. Its text is kept, and the
+        // state it described is compared with the history again (sync/state.ts repairDamagedHistory).
+        localStorage.setItem(`${DAMAGED}:${key.slice(OUTBOX.length + 1)}`, raw);
+        localStorage.removeItem(key);
+        damaged = true;
+        continue;
+      }
       if (!pending.some((entry) => entry.token === batch.token)) saved.push(batch);
       for (const change of batch.changes) capturedTargets.add(`${change.kind}:${change.key}`);
     }
-    pending.push(...saved.sort((a, b) => a.at - b.at));
+    if (saved.length) {
+      // Another tab's changes take their place in time; whatever is being written now stays first.
+      const head = running ? pending.splice(0, 1) : [];
+      const rest = [...pending.splice(0), ...saved].sort((a, b) => a.at - b.at);
+      pending.push(...head, ...rest);
+    }
     if (pending.length) update({ pending: pending.length });
     outboxError = null;
   } catch (error) {
@@ -139,7 +176,9 @@ function drain(): Promise<void> {
     while (pending.length) {
       const batch = pending[0];
       const added = await append(batch);
-      pending.shift();
+      const done = pending.indexOf(batch); // other tabs' batches may have been sorted in meanwhile
+      if (done >= 0) pending.splice(done, 1);
+      for (const change of batch.changes) capturedTargets.add(`${change.kind}:${change.key}`);
       // One immutable key per batch means another browser tab cannot replace this outbox.
       try { localStorage.removeItem(`${OUTBOX}:${batch.token}`); } catch { /* IDB token makes retry safe. */ }
       update({ pending: pending.length, transactions: state.transactions + added, revision: state.revision + (added ? 1 : 0), error: outboxError });
@@ -156,13 +195,18 @@ function enqueue(changes: Change[]) {
   restoreOutbox();
   const compact = changes.map((change) => {
     const target = `${change.kind}:${change.key}`, first = !capturedTargets.has(target);
-    capturedTargets.add(target);
+    // A baseline only counts as captured once it is in the history: it has no outbox copy, so a
+    // change made before then still carries the state it started from.
+    if (!change.baseline) capturedTargets.add(target);
     return change.baseline || change.reset ? change : { ...change, ...compactValues(change.before, change.after, change.key), ...(first ? { initial: change.before } : {}) };
   });
   const bytes = crypto.getRandomValues(new Uint8Array(16));
-  const batch = { token: [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join(""), at: Date.now(), changes: compact };
+  // Baselines are read again from the saved library and stores on every start. Copying them (whole
+  // scores included) into localStorage could only fill it up.
+  const volatile = compact.every((change) => change.baseline);
+  const batch: Batch = { token: [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join(""), at: stamp(), changes: compact, ...(volatile ? { volatile } : {}) };
   pending.push(batch);
-  saveOutbox(batch);
+  if (!volatile) saveOutbox(batch);
   update({ pending: pending.length });
   void drain().catch(() => undefined); // The pending batch remains available for retry/export.
 }
@@ -193,11 +237,24 @@ export function recordLibraryRemoval(id: string): void {
   enqueue([{ kind: "tune", key: id, before: null, after: null, label: "Remove unavailable score" }]);
 }
 
+/** What the history already has, so whole scores are not serialized again on every start. */
+async function knownTargets(): Promise<Record<string, boolean>> {
+  try {
+    const db = await open();
+    return await new Promise((resolve, reject) => {
+      const request = db.transaction(META, "readonly").objectStore(META).get("identity");
+      request.onsuccess = () => resolve((request.result as Identity | undefined)?.known ?? {});
+      request.onerror = () => reject(request.error);
+    });
+  } catch { return {}; } // enqueueing everything is safe: the history skips what it knows
+}
+
 export function bootstrapStorage(key: string, value: string): void {
   if (syncableStorageKey(key)) enqueue([{ kind: "storage", key, before: null, after: value, baseline: true, label: "Existing practice" }]);
 }
-export function bootstrapLibrary(entries: readonly TuneEntry[]): void {
-  enqueue(entries.map((entry) => ({ kind: "tune", key: entry.id, before: null, after: canonical(entry), baseline: true, label: "Existing tune" })));
+export async function bootstrapLibrary(entries: readonly TuneEntry[]): Promise<void> {
+  const known = await knownTargets();
+  enqueue(entries.filter((entry) => !known[`tune:${entry.id}`]).map((entry) => ({ kind: "tune", key: entry.id, before: null, after: canonical(entry), baseline: true, label: "Existing tune" })));
 }
 
 export function withSyncSuppressed<T>(action: () => T): T {

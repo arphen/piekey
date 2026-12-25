@@ -1,3 +1,5 @@
+import { useRef } from "react";
+import { useDialogFocus } from "../nav/useDialogFocus";
 import type { SingResult } from "./useSing";
 import type { VocalPhrase } from "./phrases";
 
@@ -16,9 +18,11 @@ export function SingResults({ title, result, phrases, onLoop, onAgain, onClose }
   onAgain(): void;
   onClose(): void;
 }) {
+  const panel = useRef<HTMLDivElement>(null);
+  useDialogFocus(panel); // the room itself listens for Escape
   const weakest = result.weakestPhrases[0]?.phraseIndex;
   return (
-    <div className="sing-results-veil" role="dialog" aria-modal="true" aria-label="Result" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="sing-results-veil" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Result" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="sing-results">
         <header>
           <div>

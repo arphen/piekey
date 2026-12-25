@@ -60,9 +60,10 @@ export class BackingAudioPlayer {
 
   /** The recording and how it sits against the chart. Another recording or offset is heard at once. */
   setTrack(track: { buffer: AudioBuffer; baseBpm: number; offsetMs: number } | null): void {
-    const moved = Boolean(track && this.track && (track.buffer !== this.track.buffer || track.offsetMs !== this.track.offsetMs));
+    const moved = Boolean(track && (!this.track || track.buffer !== this.track.buffer || track.offsetMs !== this.track.offsetMs));
     this.track = track;
-    if (!track) this.stop();
+    // The place in the chart is kept, so a recording chosen halfway through the song comes in where the song is
+    if (!track) this.release();
     else if (moved && this.anchor) {
       const ctx = audioContext();
       if (!ctx) return;
@@ -76,12 +77,12 @@ export class BackingAudioPlayer {
   }
 
   follow = (chunk: TrackChunk): void => {
-    if (!this.track) return;
     if (!this.anchor || this.anchor.pass !== chunk.pass) {
       this.until = null;
+      this.anchor = chunk;
       this.begin(chunk);
     } else if (Math.abs(this.anchor.spb - chunk.spb) > 1e-6) {
-      this.source?.playbackRate.setValueAtTime(rateFor(chunk.spb, this.track.baseBpm), chunk.time);
+      if (this.track) this.source?.playbackRate.setValueAtTime(rateFor(chunk.spb, this.track.baseBpm), chunk.time);
       this.anchor = chunk;
     }
     if (chunk.until !== undefined) {
@@ -99,6 +100,8 @@ export class BackingAudioPlayer {
     const rate = rateFor(chunk.spb, track.baseBpm);
     const at = trackPosition(chunk.beat, track.baseBpm, track.offsetMs);
     if (at >= track.buffer.duration) return; // the recording is over by here
+    const startAt = at < 0 ? chunk.time - at / rate : chunk.time;
+    if (this.until !== null && startAt >= this.until) return; // nor before this pass falls silent
     const src = ctx.createBufferSource();
     src.buffer = track.buffer;
     src.playbackRate.value = rate;
@@ -111,7 +114,7 @@ export class BackingAudioPlayer {
       src.disconnect();
       gain.disconnect();
     };
-    src.start(at < 0 ? chunk.time - at / rate : chunk.time, Math.max(0, at));
+    src.start(startAt, Math.max(0, at));
     if (this.until !== null) src.stop(this.until);
     this.source = src;
     this.gain = gain;
@@ -122,8 +125,10 @@ export class BackingAudioPlayer {
     const { source } = this;
     this.source = null;
     this.gain = null;
-    if (at === undefined) source?.stop();
-    else source?.stop(at);
+    try {
+      if (at === undefined) source?.stop();
+      else source?.stop(at);
+    } catch { /* it had ended already */ }
   }
 
   stop(): void {

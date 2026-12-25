@@ -204,6 +204,7 @@ class EncryptedConnection implements SyncConnection {
     private readonly secret: string,
     private readonly options: SyncTransportOptions,
     private readonly authenticate: (device: PairedDevice) => void,
+    private readonly pairing: boolean, // a first meeting through an invitation, not a known device
   ) {
     this.maxBytes = options.maxMessageBytes ?? DEFAULT_MAX_BYTES;
     this.timeout = options.transferTimeoutMs ?? 120_000;
@@ -224,7 +225,7 @@ class EncryptedConnection implements SyncConnection {
     if (this.sentHello || this.ended) return;
     this.sentHello = true;
     await this.sendFrame(0, encoder.encode(JSON.stringify({
-      type: "hello", deviceId: this.options.deviceId, name: this.options.deviceName.slice(0, 80), nonce: this.nonce,
+      type: "hello", deviceId: this.options.deviceId, name: this.options.deviceName.slice(0, 80), nonce: this.nonce, rotate: 1,
     })));
   }
 
@@ -254,7 +255,8 @@ class EncryptedConnection implements SyncConnection {
 
   private async waitForBuffer(limit: number): Promise<void> {
     const started = Date.now();
-    while (this.channel.dataChannel.bufferedAmount > limit) {
+    // PeerJS drops its data channel as soon as the connection closes
+    while (((this.channel.dataChannel as RTCDataChannel | null | undefined)?.bufferedAmount ?? 0) > limit) {
       if (this.ended || !this.channel.open) throw new Error("The device connection closed during the transfer.");
       if (Date.now() - started > this.timeout) throw new Error("The device transfer stopped responding.");
       await new Promise<void>((resolve) => setTimeout(resolve, 20));
@@ -319,6 +321,14 @@ class EncryptedConnection implements SyncConnection {
     [this.sendKey, this.receiveKey] = await Promise.all([
       derive(this.options.deviceId, hello.deviceId), derive(hello.deviceId, this.options.deviceId),
     ]);
+    // The QR code's secret is only for this meeting. What the devices remember is derived from it and
+    // from both random nonces, which travel encrypted: a photo of the code cannot impersonate either
+    // device later. A device running an older version keeps the invitation's secret, so both do.
+    if (this.pairing && hello.rotate === 1) {
+      const bits = await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info: encoder.encode(`${PROTOCOL}:paired`) },
+        await crypto.subtle.importKey("raw", decodeBytes(this.secret, 32).slice().buffer, "HKDF", false, ["deriveBits"]), 256);
+      this.remote = { ...this.remote, secret: encodeBytes(new Uint8Array(bits)) };
+    }
     await this.hello();
     await this.control({ type: "ready" });
     this.sentReady = true;
@@ -471,13 +481,13 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
   const paired = () => typeof options.pairedDevices === "function" ? options.pairedDevices() : options.pairedDevices;
   const report = (error: unknown) => options.onError?.(errorFrom(error));
 
-  function attach(channel: DataConnection, initiator: boolean, secret: string, invite?: PairInvite): Promise<SyncConnection> {
+  function attach(channel: DataConnection, initiator: boolean, secret: string, invite?: PairInvite, pairing = false): Promise<SyncConnection> {
     const connection = new EncryptedConnection(channel, initiator, secret, options, () => {
       if (invite && !initiator) {
         if (invites.get(invite.inviteId) !== invite || invite.expiresAt <= Date.now()) throw new Error("This device invitation has expired or was already used.");
         invites.delete(invite.inviteId);
       }
-    });
+    }, Boolean(invite) || pairing);
     links.add(connection);
     void connection.closed.then(() => links.delete(connection));
     void connection.ready.then((ready) => options.onConnection(ready)).catch((error: unknown) => { connection.close(); report(error); });
@@ -539,7 +549,9 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
           if (settleStart) settleStart(errorFrom(error)); else report(error);
         });
         current.on("disconnected", () => {
-          if (peer === current && !disposed) report(new Error("The pairing service disconnected. Reconnect to make another device exchange."));
+          if (peer !== current || disposed) return;
+          const lost = new Error("The pairing service disconnected. Reconnect to make another device exchange.");
+          if (settleStart) settleStart(lost); else report(lost);
         });
       }
     } catch (error) { settleStart?.(errorFrom(error)); }
@@ -565,7 +577,7 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
       if (disposed || !peer?.open) throw new Error("The pairing service is disconnected. Reopen Devices to try again.");
       if (invite.peerId === peerId) throw new Error("Open this invitation on the other device.");
       const channel = peer!.connect(invite.peerId, { reliable: true, serialization: "raw", metadata: { protocol: PROTOCOL, mode: "invite", inviteId: invite.inviteId } });
-      return attach(channel, true, invite.secret);
+      return attach(channel, true, invite.secret, undefined, true);
     },
     async connectPaired(device) {
       if (peerIdFor(device.deviceId) !== device.peerId || device.peerId === peerId) throw new Error("Invalid paired device.");

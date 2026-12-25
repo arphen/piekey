@@ -385,7 +385,9 @@ export function RenderedWater({ playing, warmth, flow, hitSerial = 0, beat, leve
     };
 
     const cachedImages = new Map<number, HTMLImageElement>();
-    const fetchPond = (index: number, onReady: (img: HTMLImageElement) => void) => {
+    const RETRY_MS = 15000;
+    let retry = 0;
+    const fetchPond = (index: number, onReady: (img: HTMLImageElement) => void, onFail: () => void) => {
       const i = index % PONDS.length;
       const existing = cachedImages.get(i);
       if (existing) { onReady(existing); return; }
@@ -393,7 +395,7 @@ export function RenderedWater({ playing, warmth, flow, hitSerial = 0, beat, leve
         if (disposed) return;
         cachedImages.set(i, img);
         onReady(img);
-      }).catch(() => undefined);
+      }).catch(() => { if (!disposed) retry = window.setTimeout(onFail, RETRY_MS); }); // offline for a moment: ask again later
     };
 
     const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -473,7 +475,7 @@ export function RenderedWater({ playing, warmth, flow, hitSerial = 0, beat, leve
             fetchPond(pondIndex + 1, (img) => {
               nextImg = img;
               loadingNext = false;
-            });
+            }, () => { loadingNext = false; });
           }
           if (pondPhase >= 1 && nextImg) {
             upload(1, texB, nextImg);
@@ -546,11 +548,13 @@ export function RenderedWater({ playing, warmth, flow, hitSerial = 0, beat, leve
       if (!disposed && !failed && !document.hidden && !frame) { previous = 0; frame = requestAnimationFrame(paint); }
     };
 
-    fetchPond(0, (img) => {
+    const first = () => fetchPond(0, (img) => {
       upload(0, texA, img);
       hasTexA = true;
+      painted = false; // with reduced motion the still picture is drawn once more
       start();
-    });
+    }, first);
+    first();
 
     wake.current = start;
     level.current.wake = start;
@@ -568,6 +572,7 @@ export function RenderedWater({ playing, warmth, flow, hitSerial = 0, beat, leve
     start();
     return () => {
       disposed = true;
+      window.clearTimeout(retry);
       wake.current = () => undefined;
       level.current.wake = undefined;
       resize?.disconnect();

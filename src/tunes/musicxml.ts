@@ -59,6 +59,7 @@ export interface MusicXmlSource {
   octaveShift?: number;
 }
 
+const OPEN_STRINGS = [64, 59, 55, 50, 45, 40]; // high e to low E, sounding
 const STEP_PC: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const TYPE_DUR: Record<string, ReadingNote["duration"]> = {
   whole: "w",
@@ -67,6 +68,7 @@ const TYPE_DUR: Record<string, ReadingNote["duration"]> = {
   eighth: "8",
   "16th": "16",
   "32nd": "32",
+  "64th": "64",
 };
 const BY_BEATS: [number, ReadingNote["duration"], boolean][] = [
   [4, "w", false],
@@ -79,6 +81,7 @@ const BY_BEATS: [number, ReadingNote["duration"], boolean][] = [
   [0.375, "16", true],
   [0.25, "16", false],
   [0.125, "32", false],
+  [0.0625, "64", false],
 ];
 const UNIT_BEATS: Record<string, number> = { whole: 4, half: 2, quarter: 1, eighth: 0.5, "16th": 0.25 };
 const MAJOR_KEYS = ["Cb", "Gb", "Db", "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#"];
@@ -140,6 +143,12 @@ const accStr = (alter: number) => {
 };
 const keySpec = (fifths: number, minor: boolean) => (minor ? MINOR_KEYS : MAJOR_KEYS)[fifths + 7] + (minor ? "m" : "");
 
+/** "120", "c. 120" or a range, "120-132": the middle of what is marked. */
+function markedTempo(value: string): number | null {
+  const marks = (value.match(/\d+(?:\.\d+)?/g) ?? []).slice(0, 2).map(Number).filter((n) => n > 0);
+  return marks.length ? marks.reduce((a, b) => a + b, 0) / marks.length : null;
+}
+
 function chordSymbol(h: Element): string {
   const root = child(h, "root");
   if (!root) return "";
@@ -177,7 +186,7 @@ interface RawNote {
   pos: number; // quarter-note beats into the bar (normalised while walking the XML)
   dur: number;
   rest: boolean;
-  pitches: { step: string; alter: number; octave: number; written: number }[];
+  pitches: { el: Element; step: string; alter: number; octave: number; written: number }[]; // `el`: the pitch's own <note>, which carries its string, fret and tie
 }
 
 interface RawBar {
@@ -253,7 +262,7 @@ function readPart(part: Element, selectedVoice?: string): RawBar[] {
                 const octave = num(p, "octave") ?? 4;
                 if (STEP_PC[step] === undefined || !Number.isInteger(octave) || octave < -1 || octave > 9)
                   throw new Error("A melody pitch has an invalid note name or octave.");
-                return { step, alter, octave, written: (octave + 1) * 12 + (STEP_PC[step] ?? 0) + alter };
+                return { el, step, alter, octave, written: (octave + 1) * 12 + (STEP_PC[step] ?? 0) + alter };
               })()
             : null;
           if (stacked) {
@@ -338,6 +347,7 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
   if (melodyPart.getElementsByTagName("transpose").length)
     warnings.push("This part contains instrument transposition. Check the sounding range before importing; the reader uses guitar octave notation.");
 
+  const capoFret = extractTuningAndCapo(root, raw[0]?.attributes ?? []).capo;
   let fifths = 0;
   let minor = false;
   let firstKey: string | null = null;
@@ -362,7 +372,7 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
     for (const a of rb.attributes) {
       const key = child(a, "key");
       if (key) {
-        fifths = Math.max(-7, Math.min(7, num(key, "fifths") ?? 0));
+        fifths = Math.max(-7, Math.min(7, Math.round(num(key, "fifths") ?? 0)));
         minor = text(key, "mode") === "minor";
         const spec = keySpec(fifths, minor);
         if (firstKey === null) firstKey = spec;
@@ -371,7 +381,8 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
       }
       const t = child(a, "time");
       if (t && num(t, "beats")) {
-        const next = `${num(t, "beats")}/${num(t, "beat-type") ?? 4}`;
+        const unit = num(t, "beat-type") ?? 4;
+        const next = `${num(t, "beats")}/${unit > 0 ? unit : 4}`;
         if (firstTime === null) firstTime = next;
         else if (next !== time) bar.timeChange = next;
         time = next;
@@ -428,7 +439,8 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
         if (child(dt, "segno")) addJump("segno", "");
         if (child(dt, "coda")) codaSign = true;
         const met = child(dt, "metronome");
-        if (met && num(met, "per-minute")) bar.tempo = Math.round((num(met, "per-minute") ?? 0) * (UNIT_BEATS[text(met, "beat-unit")] ?? 1) * (child(met, "beat-unit-dot") ? 1.5 : 1));
+        const perMinute = met ? markedTempo(text(met, "per-minute")) : null;
+        if (met && perMinute) bar.tempo = Math.round(perMinute * (UNIT_BEATS[text(met, "beat-unit")] ?? 1) * (child(met, "beat-unit-dot") ? 1.5 : 1));
       }
       const sound = child(el, "sound");
       if (sound) {
@@ -455,8 +467,8 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
       const inNotations = (name: string) => notations.flatMap((n) => [...n.getElementsByTagName(name)]);
       const tuplet = tm
         ? {
-            actual: num(tm, "actual-notes") ?? 3,
-            normal: num(tm, "normal-notes") ?? 2,
+            actual: num(tm, "actual-notes") || 3,
+            normal: num(tm, "normal-notes") || 2,
             edge: (inNotations("tuplet")[0]?.getAttribute("type") ?? undefined) as "start" | "stop" | undefined,
           }
         : undefined;
@@ -480,16 +492,20 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
         tuplet,
       };
 
+      if (rn.rest) tiedIn = false; // a tie does not reach over a rest
       if (!rn.rest && top) {
+        // the practised note is the top of a chord: its own string, fret, tie and accidental, not the lowest note's
+        const own = top.el;
+        const ownNotations = kids(own, "notations");
         const octave = top.octave + octaveUp + userOctaveShift;
         const acc = accStr(top.alter);
         note.midi = top.written + 12 * (octaveUp + userOctaveShift) - 12;
         note.vexKey = `${top.step.toLowerCase()}${acc}/${octave}`;
         const tieToNext =
-          kids(el, "tie").some((c) => c.getAttribute("type") === "start") || inNotations("tied").some((c) => c.getAttribute("type") === "start");
+          kids(own, "tie").some((c) => c.getAttribute("type") === "start") || ownNotations.flatMap((n) => [...n.getElementsByTagName("tied")]).some((c) => c.getAttribute("type") === "start");
         if (tieToNext) note.tieToNext = true;
         const letterKey = `${top.step}${octave}`;
-        if (explicitAcc) note.accidental = ACCIDENTAL[text(el, "accidental")] ?? null;
+        if (explicitAcc) note.accidental = ACCIDENTAL[text(own, "accidental")] ?? null;
         else if (!tiedIn) {
           const current = state.get(letterKey) ?? sig[top.step] ?? "";
           if (acc !== current) note.accidental = (acc === "" ? "n" : acc) as ReadingNote["accidental"];
@@ -511,14 +527,16 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
         const stops = single || wavy.includes("stop");
         if (starts || stops) note.vibrato = starts && stops ? "both" : starts ? "start" : "stop";
 
-        const s = num(el, "notations technical string");
-        const f = num(el, "notations technical fret");
+        const technical = ownNotations.map((n) => child(n, "technical")).find((t) => t && child(t, "string") && child(t, "fret")) ?? null;
+        const s = num(technical, "string");
+        const f = num(technical, "fret");
         if (userOctaveShift === 0 && s !== null && f !== null && s >= 1 && s <= 6) {
           note.string = s - 1;
-          note.fret = f;
+          // With a capo the tab counts frets from it; the neck on screen counts them from the nut.
+          note.fret = capoFret > 0 && note.midi === OPEN_STRINGS[s - 1] + f + capoFret ? f + capoFret : f;
         } else note.fret = -1; // fingered below
 
-        const noteLyric = lyricToken(el);
+        const noteLyric = lyricToken(el) || lyricToken(own);
         if (noteLyric) note.lyric = noteLyric;
       }
       bar.notes.push(note);
@@ -545,7 +563,7 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
   const sounding = bars.flatMap((b) => b.notes.filter((n) => !n.rest));
   sounding.forEach((n, k) => {
     const next = sounding[k + 1];
-    if (next && n.slur?.start !== undefined && next.slur?.stop === n.slur.start && next.midi === n.midi) {
+    if (next && n.slur?.start !== undefined && next.slur?.stop === n.slur.start && next.midi === n.midi && Math.abs(n.startBeat + n.durationBeats - next.startBeat) < 1e-6) {
       n.tieToNext = true;
       delete n.slur.start;
       delete next.slur.stop;
@@ -587,10 +605,15 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
     : parts.find((p) => p.getElementsByTagName("lyric").length > 0);
   if (lyricPart) {
     const measures = kids(lyricPart, "measure");
+    // one singer's words: the melody's own voice when it has any, else the first voice that does
+    const singer = (note: Element) => `${text(note, "staff") || "1"}:${text(note, "voice") || "1"}`;
+    const sung = [...lyricPart.getElementsByTagName("note")].filter((note) => child(note, "lyric")).map(singer);
+    const line = lyricPart === melodyPart && sung.includes(`1:${voice}`) ? `1:${voice}` : sung[0];
     measures.forEach((m, mi) => {
       if (mi >= bars.length) return;
       const partsText: string[] = [];
       for (const note of kids(m, "note")) {
+        if (singer(note) !== line) continue;
         const t = lyricToken(note);
         if (t) partsText.push(t);
       }

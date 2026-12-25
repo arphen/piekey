@@ -457,8 +457,9 @@
   margin-top: 4px;
 }
 .pr-zone-seg { height: 100%; border-radius: 999px; }
-.pr-zone-seg.is-low { width: 60%; background: rgba(236, 138, 106, 0.32); }
-.pr-zone-seg.is-mid { width: 25%; background: rgba(56, 232, 198, 0.36); }
+.pr-zone-seg.is-low { width: 55%; background: rgba(236, 138, 106, 0.32); }
+.pr-zone-seg.is-footing { width: 15%; background: rgba(226, 190, 106, 0.32); }
+.pr-zone-seg.is-mid { width: 15%; background: rgba(56, 232, 198, 0.36); }
 .pr-zone-seg.is-high { width: 15%; background: rgba(120, 245, 92, 0.46); }
 .pr-zone-pin {
   position: absolute;
@@ -471,8 +472,8 @@
   transform: translateX(-50%);
 }
 .pr-zone-labels {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 55% 15% 15% 15%;
   color: var(--ink-faint);
   font: 400 9.5px var(--font-mono);
 }

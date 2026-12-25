@@ -104,10 +104,11 @@ function TriadGlyph() {
 function Popover({ node, view, below, inward, children }: { node: { x: number; y: number }; view: TreeView; below?: boolean; inward?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const toRight = (node.x >= MID) !== Boolean(inward);
+  const placeRef = useRef<() => void>(() => undefined);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const place = () => {
+    const place = placeRef.current = () => {
       const world = el.closest(".hm-world")?.getBoundingClientRect();
       if (!world) return;
       el.style.setProperty("--dx", "0px");
@@ -119,7 +120,6 @@ function Popover({ node, view, below, inward, children }: { node: { x: number; y
       el.style.setProperty("--dx", `${dx}px`);
       el.style.setProperty("--dy", `${dy}px`);
     };
-    place();
     window.addEventListener("resize", place);
     const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
     watch?.observe(el);
@@ -127,7 +127,8 @@ function Popover({ node, view, below, inward, children }: { node: { x: number; y
       window.removeEventListener("resize", place);
       watch?.disconnect();
     };
-  });
+  }, []);
+  useLayoutEffect(() => placeRef.current()); // another node or other content moves it
   return (
     <div ref={ref} className={`hm-pop ${toRight ? "is-right" : "is-left"} ${below ? "is-below" : ""} ${inward ? "is-inward" : ""}`} style={stagePoint(view, node.x, node.y)} onClick={(event) => event.stopPropagation()}>
       {children}
@@ -159,6 +160,7 @@ export function SongMap({
   onToggleSession,
   onAddSong,
   keystones,
+  canLaunch = false,
 }: {
   songs: readonly MapSong[];
   map: PracticeMap;
@@ -185,6 +187,8 @@ export function SongMap({
   onAddSong?(): void;
   /** 0..1 per keystone: how far its own trainer has come. */
   keystones?: Partial<Record<KeystoneFocus, number>>;
+  /** The core has something to play although the plan names no tune or key (a curriculum without songs). */
+  canLaunch?: boolean;
 }) {
   const [hovered, setHovered] = useState<Hovered | null>(null);
   const spec = useMemo(() => homeTreeSpec(songs), [songs]);
@@ -202,7 +206,7 @@ export function SongMap({
   const primaryFocusHub = hovered?.hubId ?? (selectedKeyIds.size === 1 ? [...selectedKeyIds][0] : null) ?? (centerPlan.activeHubIds.length === 1 ? centerPlan.activeHubIds[0] : null);
   const kin = useMemo(() => kinshipHubs(primaryFocusHub), [primaryFocusHub]);
   const selectionCount = selectedKeyIds.size + selectedSongIds.size + (selectedFocus ? 1 : 0) + (selectedFoundation ? 1 : 0);
-  const canLaunchCenter = Boolean(centerPlan.openTab || centerPlan.tuneIds.length || centerPlan.studyHubIds.length);
+  const canLaunchCenter = Boolean(canLaunch || centerPlan.openTab || centerPlan.tuneIds.length || centerPlan.studyHubIds.length);
   const techniqueLit = selectedFocus === "technique";
 
   const hubFocus = (hubId: string) => primaryFocusHub === hubId || activeHubs.has(hubId);

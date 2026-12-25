@@ -1,6 +1,6 @@
 import { getStoredItem, removeStoredItem, retryStorageWrites, setStoredItem, storedKeys } from "../storage";
 import { loadCompleteLibraryAsync, parseTuneEntry, saveLibrary } from "../tunes/library";
-import { bootstrapLibrary, bootstrapStorage, flushSyncJournal, getSyncState, importSyncTransactions, readSyncJournal, syncableStorageKey, withSyncSuppressed } from "./journal";
+import { bootstrapLibrary, bootstrapStorage, clearDamagedHistory, flushSyncJournal, getSyncState, hasDamagedHistory, importSyncTransactions, readSyncJournal, recordLibraryChange, recordStorageChange, syncableStorageKey, withSyncSuppressed } from "./journal";
 import { canonical, isRecord, parseSyncSnapshot, parseValue, unionTransactions, type MergeResult, type SyncSnapshot } from "./model";
 import { projectTransactions, type Projection } from "./merge";
 
@@ -20,8 +20,9 @@ export function initializeSyncJournal(): Promise<void> {
       const value = getStoredItem(key);
       if (value !== null) bootstrapStorage(key, value);
     }
-    bootstrapLibrary(await loadCompleteLibraryAsync());
+    await bootstrapLibrary(await loadCompleteLibraryAsync());
     await flushSyncJournal();
+    await repairDamagedHistory();
   })().catch((error: unknown) => { initializing = undefined; throw error; });
   return initializing;
 }
@@ -31,6 +32,8 @@ export async function captureSnapshot(): Promise<SyncSnapshot> {
   // Hydration may have succeeded earlier, before a score was lost or damaged. A full-state
   // export must recheck the current library rather than silently exporting only its journal.
   await loadCompleteLibraryAsync();
+  await flushSyncJournal();
+  await repairDamagedHistory();
   const { device, transactions } = await readSyncJournal();
   return parseSyncSnapshot({ format: "fretboard-focus-sync", version: 1, device, createdAt: new Date().toISOString(), transactions });
 }
@@ -42,6 +45,26 @@ function displayValue(key: string, raw: string | null): string | null {
   if (Array.isArray(value.history)) value.history = value.history.slice(-800);
   if (Array.isArray(value.sessions)) value.sessions = value.sessions.slice(-200);
   return canonical(value);
+}
+
+/**
+ * An outbox entry that could not be read was set aside, so the history may lack a change the saved
+ * state has. Record the difference between the two, or the next exchange would undo that change.
+ */
+async function repairDamagedHistory(): Promise<void> {
+  if (!hasDamagedHistory()) return;
+  const tunes = await loadCompleteLibraryAsync();
+  const { transactions } = await readSyncJournal();
+  const projection = projectTransactions(transactions);
+  for (const key of storedKeys()) {
+    if (!syncableStorageKey(key)) continue;
+    const before = displayValue(key, projection.storage.get(key) ?? null), after = getStoredItem(key);
+    if (after !== null && canonical(parseValue(before)) !== canonical(parseValue(after))) recordStorageChange(key, before, after, "Repaired history");
+  }
+  const saved = new Set(tunes.map((entry) => entry.id));
+  recordLibraryChange(projection.tunes.filter((entry) => saved.has(entry.id)), tunes, "Repaired history");
+  await flushSyncJournal();
+  clearDamagedHistory();
 }
 
 /** Journal commit precedes projection; retries repair a failed projection without new events. */
@@ -58,6 +81,7 @@ function validateProjection(projection: Projection) {
 
 async function applySnapshot(incoming: SyncSnapshot): Promise<MergeResult> {
   await initializeSyncJournal();
+  await repairDamagedHistory();
   await loadCompleteLibraryAsync();
   const local = await readSyncJournal();
   validateProjection(projectTransactions(unionTransactions(local.transactions, incoming.transactions)));

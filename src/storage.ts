@@ -39,7 +39,7 @@ export function storedKeys(): string[] {
 }
 export function retryStorageWrites(): boolean {
   let saved = true;
-  for (const [key, value] of [...pending]) saved = (value === null ? removeStoredItem(key) : setStoredItem(key, value)) && saved;
+  for (const [key, value] of [...pending]) saved = (value === null ? removeStoredItem(key, false) : setStoredItem(key, value, false)) && saved; // journaled when first written
   return saved;
 }
 

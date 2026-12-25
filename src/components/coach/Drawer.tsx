@@ -1,5 +1,6 @@
 // The room's settings drawer and its controls.
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useRef, type ReactNode } from "react";
+import { useDialogFocus } from "../../nav/useDialogFocus";
 import { useOutputs } from "../../audio/output";
 import type { InputApi } from "../../listen/useInput";
 import { type Deck } from "../../song/deck";
@@ -100,6 +101,8 @@ export function Drawer({
   mix: boolean | null; // null: there are no other tunes
   onMix(): void;
 }) {
+  const panel = useRef<HTMLElement>(null);
+  useDialogFocus(panel); // the room itself listens for Escape
   const byId = useMemo(() => new Map(deck.cards.map((c) => [c.id, c])), [deck]);
   const { settings, updateSettings, store } = s;
   const targetAcc = clampTargetAccuracy(settings.targetAccuracy);
@@ -116,7 +119,7 @@ export function Drawer({
   return (
     <>
       <div className="ss-scrim" onClick={onClose} />
-      <aside className="ss-drawer" aria-label="settings">
+      <aside className="ss-drawer" ref={panel} tabIndex={-1} aria-label="settings">
         <header>
           <h2>Settings</h2>
           <button type="button" className="ss-icon" onClick={onClose} aria-label="close settings">

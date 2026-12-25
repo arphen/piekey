@@ -1,7 +1,6 @@
-import { complete, compile, formats, image, pair, release, releasePair, target, type Format, type Pair, type Program, type Target } from "./gl";
+import { complete, compile, formats, pair, release, releasePair, target, type Format, type Pair, type Program, type Target } from "./gl";
 import * as S from "./shaders";
 import type { PoolParams } from "../params";
-import { mulberry32 } from "../golden";
 
 // The living pool's GPU side. It never touches window or document, so it can move into a worker
 // with an OffscreenCanvas if profiling ever asks for it. No readPixels and no getError per frame.
@@ -53,29 +52,17 @@ export interface FrameState {
   flashes: readonly Flash[];
   rects: readonly PoolRect[];
   tuner: { x: number; y: number; radius: number; amount: number; phase: number; ratio: number } | null;
-  morph: { amount: number; seed: Vec2 } | null; // the pond turning into the next photograph, 0–1
 }
 
-// Yellow and orange leaves in water-texture.webp (image space, y down), found once by analysis.
-const SPRITES = [
-  [0.515, 0.3463, 0.5983, 0.3987], [0.5317, 0.6687, 0.605, 0.7188], [0.615, 0.6863, 0.705, 0.7238],
-  [0.3117, 0.9012, 0.365, 0.9587], [0.245, 0.5387, 0.3017, 0.5988], [0.4883, 0.8013, 0.5383, 0.8438],
-];
-export const PHOTO_SCALE = 1.7; // one photograph height in screen heights
-const PARTICLES = 34;
 const LN2 = Math.LN2;
 
-type Programs = Record<"curl" | "forces" | "divergence" | "pressure" | "gradient" | "advect" | "heat" | "marble" | "waves" | "dye" | "particles" | "floaters" | "bright" | "blur" | "composite" | "copy", Program>;
+type Programs = Record<"curl" | "forces" | "divergence" | "pressure" | "gradient" | "advect" | "heat" | "dye" | "composite" | "copy", Program>;
 
 export class Renderer {
   readonly gl: WebGL2RenderingContext;
   private readonly f: ReturnType<typeof formats>;
   private readonly p: Programs;
   private readonly vao: WebGLVertexArrayObject;
-  private photo: WebGLTexture | null = null; // the pond as it is now
-  private pond: WebGLTexture | null = null; // the photograph it is becoming
-  private origin: WebGLTexture | null = null; // the first photograph: its leaves float as sprites
-  private leaf: WebGLTexture | null = null;
   private black: WebGLTexture;
   private tier: Tier = TIERS[2];
   private width = 1;
@@ -84,17 +71,11 @@ export class Renderer {
   private velocity: Pair | null = null;
   private pressure: Pair | null = null;
   private heat: Pair | null = null;
-  private marble: Pair | null = null;
-  private waves: Pair | null = null;
   private dye: Pair | null = null;
-  private particles: Pair | null = null;
   private curl: Target | null = null;
   private divergence: Target | null = null;
-  private bloomA: Target | null = null;
-  private bloomB: Target | null = null;
-  private floaterLayer: Target | null = null;
   private heatIdle = 20; // skip heat passes completely until mist actually wakes in groove
-  private readonly arrays = { rects: new Float32Array(64), meta: new Float32Array(64), a8: new Float32Array(32), b8: new Float32Array(32), c4: new Float32Array(16), w4: new Float32Array(16), t8: new Float32Array(24), r8: new Float32Array(8), f2: new Float32Array(8), sprites: new Float32Array(SPRITES.flat()) };
+  private readonly arrays = { rects: new Float32Array(64), meta: new Float32Array(64), a8: new Float32Array(32), b8: new Float32Array(32), c4: new Float32Array(16), w4: new Float32Array(16), t8: new Float32Array(24), r8: new Float32Array(8), f2: new Float32Array(8) };
   private readonly timer: { ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null; free: WebGLQuery[]; busy: WebGLQuery[]; ms: number | null };
 
   constructor(gl: WebGL2RenderingContext, readonly floats: boolean) {
@@ -103,9 +84,8 @@ export class Renderer {
     const make = (fragment: string, vertex = S.VERTEX) => compile(gl, vertex, fragment);
     this.p = {
       curl: make(S.CURL), forces: make(S.FORCES), divergence: make(S.DIVERGENCE), pressure: make(S.PRESSURE),
-      gradient: make(S.GRADIENT), advect: make(S.ADVECT), heat: make(S.HEAT), marble: make(S.MARBLE), waves: make(S.WAVES),
-      dye: make(S.DYE), particles: make(S.PARTICLES), floaters: make(S.FLOATER_FRAGMENT, S.FLOATER_VERTEX),
-      bright: make(S.BRIGHT), blur: make(S.BLUR), composite: make(S.COMPOSITE), copy: make(S.COPY),
+      gradient: make(S.GRADIENT), advect: make(S.ADVECT), heat: make(S.HEAT),
+      dye: make(S.DYE), composite: make(S.COMPOSITE), copy: make(S.COPY),
     };
     const vao = gl.createVertexArray();
     if (!vao) throw new Error("vao");
@@ -122,26 +102,6 @@ export class Renderer {
 
   /** Last GPU frame time from a non-blocking timer query, when the browser offers one. */
   get gpuMs(): number | null { return this.timer.ms; }
-
-  setImages(photo: TexImageSource, leaf: TexImageSource): void {
-    this.origin = image(this.gl, photo);
-    this.photo = this.origin;
-    this.leaf = image(this.gl, leaf);
-  }
-
-  /** The next photograph the pond turns into; `morph` in the frame state says how far. */
-  setPond(next: TexImageSource): void {
-    if (this.pond && this.pond !== this.photo && this.pond !== this.origin) this.gl.deleteTexture(this.pond);
-    this.pond = image(this.gl, next);
-  }
-
-  /** The turn is complete: the photograph it became is now the pond. */
-  settlePond(): void {
-    if (!this.pond) return;
-    if (this.photo && this.photo !== this.origin) this.gl.deleteTexture(this.photo);
-    this.photo = this.pond;
-    this.pond = null;
-  }
 
   setTier(index: number): void {
     this.tier = TIERS[Math.max(0, Math.min(TIERS.length - 1, index))];
@@ -163,10 +123,9 @@ export class Renderer {
   /** (Re)builds fields at the tier's resolution, resampling what the pool already holds. */
   private allocate(): void {
     const gl = this.gl;
-    const { r, rg, rgba, rgba8, rgba32 } = this.f;
+    const { r, rg, rgba } = this.f;
     const [sw, sh] = this.dims(this.tier.sim);
     const [mw, mh] = this.dims(this.tier.marble);
-    const [ww, wh] = this.dims(this.tier.waves);
     const carry = (old: Pair | null, w: number, h: number, format: Format) => {
       if (old && old.read.width === w && old.read.height === h) return old;
       const next = pair(gl, w, h, format);
@@ -176,24 +135,11 @@ export class Renderer {
     this.velocity = carry(this.velocity, sw, sh, rg);
     this.pressure = carry(this.pressure, sw, sh, r);
     this.heat = carry(this.heat, sw, sh, r);
-    this.marble = carry(this.marble, mw, mh, rgba);
-    this.waves = carry(this.waves, ww, wh, rg);
     this.dye = carry(this.dye, Math.max(8, mw >> 1), Math.max(8, mh >> 1), rgba);
     release(gl, this.curl); release(gl, this.divergence);
     this.curl = target(gl, sw, sh, r);
     this.divergence = target(gl, sw, sh, r);
-    const scale = this.tier.bloom >= 1 ? 4 : 8;
-    release(gl, this.bloomA); release(gl, this.bloomB); release(gl, this.floaterLayer);
-    this.bloomA = target(gl, Math.max(8, Math.round(this.width / scale)), Math.max(8, Math.round(this.height / scale)), rgba);
-    this.bloomB = target(gl, this.bloomA.width, this.bloomA.height, rgba);
-    this.floaterLayer = target(gl, Math.max(8, this.width >> 1), Math.max(8, this.height >> 1), rgba8);
-    if (rgba32 && !this.particles) {
-      const random = mulberry32(34);
-      const seed = new Float32Array(PARTICLES * 4);
-      for (let i = 0; i < PARTICLES; i++) seed.set([random() * this.aspect, random(), random() * 6.283, 0], i * 4);
-      this.particles = { read: target(gl, PARTICLES, 1, rgba32, gl.CLAMP_TO_EDGE, seed), write: target(gl, PARTICLES, 1, rgba32), swap() { const t = this.read; this.read = this.write; this.write = t; } };
-    }
-    if (!complete(gl, this.velocity.read) || !complete(gl, this.marble.read) || !complete(gl, this.dye.read)) throw new Error("half-float render targets are incomplete");
+    if (!complete(gl, this.velocity.read) || !complete(gl, this.dye.read)) throw new Error("half-float render targets are incomplete");
   }
 
   private uniform(u: Program, name: string): WebGLUniformLocation | null { return u.uniforms.get(name) ?? null; }
@@ -252,8 +198,8 @@ export class Renderer {
   /** One simulation step. */
   step(s: FrameState): void {
     const gl = this.gl;
-    const { velocity, pressure, heat, marble, waves, dye, curl, divergence } = this;
-    if (!velocity || !pressure || !heat || !marble || !waves || !dye || !curl || !divergence) return;
+    const { velocity, pressure, heat, dye, curl, divergence } = this;
+    if (!velocity || !pressure || !heat || !dye || !curl || !divergence) return;
     const dt = Math.min(1 / 15, s.dt);
     if (dt <= 0) return;
     gl.bindVertexArray(this.vao);
@@ -267,7 +213,7 @@ export class Renderer {
       this.simUniforms(u, velocity.read);
       this.bind(u, "uVelocity", velocity.read.texture, 0);
       this.bind(u, "uCurl", curl.texture, 1);
-      this.bind(u, "uWaves", waves.read.texture, 2);
+      this.bind(u, "uWaves", this.black, 2); // waves are drawn by the water underneath
       this.bind(u, "uHeat", heat.read.texture, 3);
       this.f1(u, "uDt", dt);
       this.f1(u, "uEpsilon", params.vorticity);
@@ -401,11 +347,11 @@ export class Renderer {
     const gl = this.gl;
     if (this.timing && this.timer.ext) gl.endQuery(this.timer.ext.TIME_ELAPSED_EXT);
     [...this.timer.free, ...this.timer.busy].forEach((q) => gl.deleteQuery(q));
-    [this.velocity, this.pressure, this.heat, this.marble, this.waves, this.dye, this.particles].forEach((p) => releasePair(gl, p));
-    [this.curl, this.divergence, this.bloomA, this.bloomB, this.floaterLayer].forEach((t) => release(gl, t));
+    [this.velocity, this.pressure, this.heat, this.dye].forEach((p) => releasePair(gl, p));
+    [this.curl, this.divergence].forEach((t) => release(gl, t));
     Object.values(this.p).forEach((program) => gl.deleteProgram(program.program));
-    [...new Set([this.photo, this.pond, this.origin, this.leaf, this.black])].forEach((t) => t && gl.deleteTexture(t));
+    gl.deleteTexture(this.black);
     gl.deleteVertexArray(this.vao);
-    this.velocity = this.pressure = this.heat = this.marble = this.waves = this.dye = this.particles = null;
+    this.velocity = this.pressure = this.heat = this.dye = null;
   }
 }

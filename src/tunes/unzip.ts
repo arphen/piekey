@@ -5,6 +5,11 @@ export async function unzip(data: ArrayBuffer): Promise<Map<string, () => Promis
   const view = new DataView(data);
   const bytes = new Uint8Array(data);
   const maxBytes = 20 * 1024 * 1024;
+  let left = 64 * 1024 * 1024; // for the whole archive: many entries just under the limit add up
+  const spend = (size: number) => {
+    left -= size;
+    if (left < 0) throw new Error("The files in that archive are too large together.");
+  };
   const bounds = (at: number, size: number) => {
     if (!Number.isSafeInteger(at) || !Number.isSafeInteger(size) || at < 0 || size < 0 || at + size > bytes.length)
       throw new Error("The .mxl archive is truncated or damaged.");
@@ -39,6 +44,7 @@ export async function unzip(data: ArrayBuffer): Promise<Map<string, () => Promis
     p += 46 + nameLen + extraLen + commentLen;
     entries.set(name, async () => {
       if (expanded > maxBytes) throw new Error("A score inside that .mxl is larger than 20 MB.");
+      spend(expanded);
       bounds(local, 30);
       if (view.getUint32(local, true) !== 0x04034b50) throw new Error("The .mxl archive has a damaged file entry.");
       const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);

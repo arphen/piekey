@@ -1458,7 +1458,9 @@ export function mixDecks(main: Deck, others: { tuneId: string; deck: Deck }[]): 
       cards.push({ ...c, id, needs: c.needs ? glue(tuneId, c.needs) : undefined, after: c.after ? glue(tuneId, c.after) : undefined, anchor: c.anchor ? glue(tuneId, c.anchor) : undefined, followedBy: c.followedBy ? glue(tuneId, c.followedBy) : undefined });
     }
     const at = new Map(deck.intro.map((id, i) => [glue(tuneId, id), i]));
-    lanes.push(lane.sort((a, b) => (at.get(a) ?? 0) - (at.get(b) ?? 0)));
+    // `intro` leaves out cards that are only met when asked for (heard once, one-off passages): so
+    // does the mix, as the main tune's lane does.
+    lanes.push(lane.filter((id) => at.has(id)).sort((a, b) => at.get(a)! - at.get(b)!));
   }
   const intro: string[] = [];
   const seen = new Set<string>();

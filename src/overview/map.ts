@@ -1,4 +1,4 @@
-import { allStores, BOXES, loadSharedSkills, type CardState } from "../song/leitner";
+import { BOXES, sharedProgress } from "../song/leitner";
 import { loadFreePlay } from "../song/freeplay";
 import { freeTreeAttribution } from "../song/freeSession";
 import { parseScaleId } from "../song/kin";
@@ -185,15 +185,7 @@ export function songFill(song: Pick<SongSummary, "boxes" | "total">): number {
 }
 
 export function practiceMap(songs: MapSong[]): PracticeMap {
-  const cards: Record<string, CardState> = {};
-  const credit: Record<string, number> = {};
-  const shared = loadSharedSkills();
-  for (const [id, state] of Object.entries(shared.cards)) if (id.startsWith("scale:")) cards[id] = state;
-  Object.assign(credit, shared.credit);
-  for (const { store } of allStores()) {
-    for (const [id, state] of Object.entries(store.cards)) if (id.startsWith("scale:") && (!cards[id] || state.seen >= cards[id].seen)) cards[id] = state;
-    Object.assign(credit, store.credit);
-  }
+  const { cards, credit } = sharedProgress();
   let free: ReturnType<typeof loadFreePlay> = [];
   try { free = loadFreePlay(); } catch { /* free play history is optional here */ }
   const freeAttr = freeTreeAttribution();

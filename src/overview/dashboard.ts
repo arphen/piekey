@@ -1,7 +1,7 @@
 import { FAMILY_LABEL, type Deck, type Family } from "../song/deck";
 import { loadActiveGoal } from "../song/goals";
-import { localId, tuneOf } from "../song/ids";
-import { addDays, BOXES, chronologicalAttempts, type Store } from "../song/leitner";
+import { isShared, localId, tuneOf } from "../song/ids";
+import { addDays, BOXES, chronologicalAttempts, type CardState, type Store } from "../song/leitner";
 import { loadArc, newCards, planBlocks, ROLE_LABEL, type Arc, type Role } from "../song/planner";
 import { allAttempts, buildProfile, type MistakeClass, type SkillProfile, type Weakness } from "../song/profile";
 import { familyOf } from "../song/stats";
@@ -171,12 +171,20 @@ export function buildPracticeDashboard(
       cur.sessions += 1;
       byDay.set(s.date, cur);
     }
-    // Also mark days that have recorded attempts even if a session was short (<1 min)
+  }
+  // Days with attempts but no finished session (closed halfway, or under a minute) count by what was played
+  const loose = new Map<string, number>();
+  for (const { store } of stores) {
     for (const a of store.history ?? []) {
-      if (!a.day || a.result === "skip") continue;
-      const cur = byDay.get(a.day);
-      if (!cur) byDay.set(a.day, { minutes: Math.max(1, Math.round((a.secs || 30) / 60)), sessions: 1 });
+      if (!a.day || a.result === "skip" || byDay.has(a.day)) continue;
+      loose.set(a.day, (loose.get(a.day) ?? 0) + (a.secs || 30));
     }
+  }
+  for (const [d, secs] of loose) {
+    const minutes = Math.max(1, Math.round(secs / 60));
+    totalMinutes += minutes;
+    totalSessions += 1;
+    byDay.set(d, { minutes, sessions: 1 });
   }
   if (freeInsights) {
     for (const [d, secs] of freeInsights.byDaySeconds) {
@@ -246,25 +254,28 @@ export function buildPracticeDashboard(
 
   // Deduplicated Leitner card boxes & per-family breakdown
   const boxCounts: [number, number, number, number, number] = [0, 0, 0, 0, 0];
-  const seenCardKeys = new Set<string>();
   const famAcc = new Map<Family, { started: number; mastered: number; boxSum: number }>();
   let dueCards = 0;
 
+  // the player's own exercises are in every tune's box: the copy with most plays behind it counts, once
+  const cards = new Map<string, { id: string; state: CardState }>();
   for (const { tuneId, store } of stores) {
     for (const [id, state] of Object.entries(store.cards ?? {})) {
-      const key = id.startsWith("scale:") || id.startsWith("tech:") ? id : `${tuneId}::${id}`;
-      if (seenCardKeys.has(key)) continue;
-      seenCardKeys.add(key);
-      const box = Math.max(1, Math.min(BOXES, state.box || 1));
-      boxCounts[box - 1] += 1;
-      if (state.due && state.due <= day) dueCards += 1;
-      const fam = familyOf(id);
-      const entry = famAcc.get(fam) ?? { started: 0, mastered: 0, boxSum: 0 };
-      entry.started += 1;
-      entry.boxSum += box;
-      if (box >= BOXES) entry.mastered += 1;
-      famAcc.set(fam, entry);
+      const key = isShared(id) ? id : `${tuneId}::${id}`;
+      const known = cards.get(key);
+      if (!known || (state.seen ?? 0) > (known.state.seen ?? 0)) cards.set(key, { id, state });
     }
+  }
+  for (const { id, state } of cards.values()) {
+    const box = Math.max(1, Math.min(BOXES, state.box || 1));
+    boxCounts[box - 1] += 1;
+    if (state.due && state.due <= day) dueCards += 1;
+    const fam = familyOf(id);
+    const entry = famAcc.get(fam) ?? { started: 0, mastered: 0, boxSum: 0 };
+    entry.started += 1;
+    entry.boxSum += box;
+    if (box >= BOXES) entry.mastered += 1;
+    famAcc.set(fam, entry);
   }
 
   const startedCards = boxCounts.reduce((a, b) => a + b, 0);

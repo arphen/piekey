@@ -263,22 +263,26 @@ export function useEarTrainer() {
 
   const intervalStepSec = Math.max(0.38, Math.min(1.05, settings.pace * 0.48));
 
+  const playId = useRef(0); // only the playback started last may say that it has ended
   const run = useCallback(
     async (phrases: Phrase[], keyPc: number, pace = settings.pace) => {
+      const id = ++playId.current;
       setPlaying(true);
-      await engine.current!.play(buildEvents(phrases, keyPc, pace), setCursor);
-      setPlaying(false);
+      try { await engine.current!.play(buildEvents(phrases, keyPc, pace), setCursor); }
+      finally { if (playId.current === id) setPlaying(false); }
     },
     [settings.pace],
   );
 
   const runNotes = useCallback(async (events: NoteEvent[]) => {
+    const id = ++playId.current;
     setPlaying(true);
-    await engine.current!.playNotes(events, setCursor);
-    setPlaying(false);
+    try { await engine.current!.playNotes(events, setCursor); }
+    finally { if (playId.current === id) setPlaying(false); }
   }, []);
 
   const stop = useCallback(() => {
+    playId.current++;
     engine.current?.stop();
     setPlaying(false);
     setCursor(null);
@@ -405,6 +409,12 @@ export function useEarTrainer() {
 
   /* ---------- answering ---------- */
 
+  // A question is answered once, and always on top of the progress as it stands now: a second click
+  // or key can come before the screen has caught up.
+  const savedRef = useRef(saved);
+  savedRef.current = saved;
+  const answered = useRef(0);
+
   const activeSlot = q.kind === "chords" && !q.revealed ? q.answers.findIndex((a) => a === null) : -1;
 
   const pickInterval = useCallback(
@@ -414,11 +424,14 @@ export function useEarTrainer() {
         auditionInterval(id, q.dir);
         return;
       }
+      if (answered.current === q.serial) return;
+      answered.current = q.serial;
       const ok = id === q.interval;
+      const held = savedRef.current.progress.intervals;
       let p = {
-        ...intervalProgress,
-        mastery: { ...intervalProgress.mastery },
-        confusion: { ...intervalProgress.confusion },
+        ...held,
+        mastery: { ...held.mastery },
+        confusion: { ...held.confusion },
       };
       const mKey = intervalMasteryKey(q.interval, q.dir);
       p.mastery[mKey] = updateMastery(p.mastery[mKey], ok);
@@ -441,7 +454,7 @@ export function useEarTrainer() {
       });
       setQ({ ...q, picked: id });
     },
-    [q, intervalProgress, ivVocab, auditionInterval],
+    [q, ivVocab, auditionInterval],
   );
 
   const choose = useCallback(
@@ -476,7 +489,10 @@ export function useEarTrainer() {
 
   const check = useCallback(() => {
     if (q.kind !== "chords" || q.revealed || q.answers.some((a) => a === null)) return;
-    let p = { ...prog, mastery: { ...prog.mastery }, confusion: { ...prog.confusion } };
+    if (answered.current === q.serial) return;
+    answered.current = q.serial;
+    const held = savedRef.current.progress[track];
+    let p = { ...held, mastery: { ...held.mastery }, confusion: { ...held.confusion } };
     let right = 0;
     let scored = 0;
     q.ids.forEach((actual, i) => {
@@ -504,11 +520,12 @@ export function useEarTrainer() {
       };
     });
     setQ({ ...q, revealed: true });
-  }, [q, prog, vocab, track]);
+  }, [q, vocab, track]);
 
   const pickName = useCallback(
     (id: string) => {
-      if (q.kind !== "names" || q.picked) return;
+      if (q.kind !== "names" || q.picked || answered.current === q.serial) return;
+      answered.current = q.serial;
       const ok = id === q.answer.id;
       setQ({ ...q, picked: id });
       setSaved((s) => {
@@ -595,9 +612,15 @@ export function useEarTrainer() {
 
   const reset = useCallback(() => {
     stop();
+    // "For this mode": the rounds and the best streak belong to all of them and stay.
+    if (mode === "names") {
+      setSaved((s) => ({ ...s, stats: { ...s.stats, streak: 0, names: { right: 0, total: 0 } } }));
+      setQ(makeQuestion());
+      return;
+    }
     const target: ProgressTrack = mode === "intervals" ? "intervals" : track;
     const fresh = emptyProgress();
-    setSaved((s) => ({ ...s, progress: { ...s.progress, [target]: fresh }, stats: DEFAULTS.stats }));
+    setSaved((s) => ({ ...s, progress: { ...s.progress, [target]: fresh }, stats: { ...s.stats, streak: 0 } }));
     setQ(
       makeQuestion(
         mode,

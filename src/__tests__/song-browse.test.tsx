@@ -26,7 +26,7 @@ const browser = vi.hoisted(() => ({
 
 vi.mock("tone", () => ({ start: browser.audioStart }));
 vi.mock("../audio/context", () => ({ ensureAudio: vi.fn() }));
-vi.mock("../nav/useGuitarNav", () => ({ setNavMuted: vi.fn() }));
+vi.mock("../nav/useGuitarNav", () => ({ muteNav: () => () => undefined }));
 vi.mock("../tunes/library", async (importOriginal) => ({
   ...await importOriginal<typeof import("../tunes/library")>(),
   loadLibrary: () => browser.library,

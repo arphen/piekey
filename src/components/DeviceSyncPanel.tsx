@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { setNavMuted } from "../nav/useGuitarNav";
+import { muteNav } from "../nav/useGuitarNav";
 import { createSyncTransport, decodePairInvite, syncNetworkConfig, type PairInvite, type SyncConnection, type SyncTransport } from "../sync/transport";
 import { initializeSyncJournal } from "../sync/state";
 import { readSyncJournal } from "../sync/journal";
@@ -99,11 +99,11 @@ export default function DeviceSyncPanel({ onClose, onUpdated }: { onClose: () =>
   useEffect(() => {
     alive.current = true;
     dialog.current?.showModal();
-    setNavMuted(true);
+    const unmuteNav = muteNav();
     const fragment = new URLSearchParams(location.hash.slice(1));
-    if (fragment.has("pair")) { fragment.delete("pair"); history.replaceState(null, "", `${location.pathname}${location.search}${fragment.size ? `#${fragment}` : ""}`); }
+    if (fragment.has("pair")) { fragment.delete("pair"); history.replaceState(history.state, "", `${location.pathname}${location.search}${fragment.size ? `#${fragment}` : ""}`); }
     if (preferences.current.peers.length) void ensureTransport().catch((failure: unknown) => { if (alive.current) setError(errorText(failure)); });
-    return () => { generation.current++; alive.current = false; connection.current?.close(); transport.current?.close(); transport.current = undefined; started.current = undefined; setNavMuted(false); };
+    return () => { generation.current++; alive.current = false; connection.current?.close(); transport.current?.close(); transport.current = undefined; started.current = undefined; unmuteNav(); };
     // The dialog owns one foreground connection lifecycle.
   }, []);
 
@@ -160,7 +160,7 @@ export default function DeviceSyncPanel({ onClose, onUpdated }: { onClose: () =>
     <div className="device-sync-head"><Glyph name="devices" size={24} /><h2 id="devices-title">Devices</h2><button type="button" className="device-sync-close" onClick={onClose} disabled={busy} aria-label="Close devices"><Glyph name="close" size={20} /></button></div>
     <label className="device-sync-name"><span>This device</span><input value={name} maxLength={60} onChange={(event) => setName(event.target.value)} onBlur={rename} disabled={busy || Boolean(progress) || Boolean(invite)} /></label>
 
-    {joining ? <div className="device-sync-join"><Glyph name="devices" size={36} /><p>Merge tunes, practice history and recordings with the other device.</p><button type="button" className="device-sync-primary" disabled={busy || Boolean(progress)} onClick={() => void join(joining)}>Connect & sync <Glyph name="arrow" size={17} /></button></div> : null}
+    {joining ? <div className="device-sync-join"><Glyph name="devices" size={36} /><p>Merge tunes, practice history and recordings with the other device.</p><button type="button" className="device-sync-primary" disabled={busy || Boolean(progress)} onClick={() => void join(joining)}>Connect & sync <Glyph name="arrow" size={17} /></button><button type="button" disabled={busy || Boolean(progress)} onClick={() => { setJoining(""); setError(undefined); }}>Not now</button></div> : null}
 
     {peers.length ? <ul className="device-sync-peers">{peers.map((peer) => <li key={peer.deviceId}><Glyph name="devices" size={24} /><div><strong>{peer.name}</strong><small>Last synced {lastSync(peer.lastSynced)}</small></div><button type="button" disabled={busy || Boolean(progress)} onClick={() => {
       pendingDial.current = true;
