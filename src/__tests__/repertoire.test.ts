@@ -32,6 +32,7 @@ import { MY_SONGS, isInUserRepertoire, songsFor } from "../ear/library";
 vi.mock("../tunes/database", () => ({
   writeTuneXml: vi.fn(async () => undefined),
   readTuneXml: vi.fn(async () => ""),
+  deleteTuneXml: vi.fn(async () => undefined),
 }));
 
 function stubStorage() {

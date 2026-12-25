@@ -192,7 +192,12 @@ export function useEarTrainer() {
   const vocab = useMemo(() => vocabulary(track, prog.stage), [track, prog.stage]);
   const ivVocab = useMemo(() => intervalVocab(intervalProgress.stage), [intervalProgress.stage]);
 
+  // Opening the room is not an answer: what was only read (or is still the default) is not written back,
+  // or every visit would count as a change to exchange with the other devices.
+  const stored = useRef(saved);
   useEffect(() => {
+    if (stored.current === saved) return;
+    stored.current = saved;
     try {
       setStoredItem(STORE, JSON.stringify(saved));
     } catch {
@@ -582,17 +587,18 @@ export function useEarTrainer() {
   const setStage = useCallback(
     (stage: number) => {
       stop();
+      const held = savedRef.current.progress; // with the answer just given, which the screen may not show yet
       if (mode === "intervals") {
-        const p = { ...progress.intervals, stage, recent: [] };
+        const p = { ...held.intervals, stage, recent: [] };
         setSaved((s) => ({ ...s, progress: { ...s.progress, intervals: p } }));
-        setQ(makeQuestion("intervals", track, progress[track], p, settings.intervalDir));
+        setQ(makeQuestion("intervals", track, held[track], p, settings.intervalDir));
         return;
       }
-      const p = { ...progress[track], stage, recent: [] };
+      const p = { ...held[track], stage, recent: [] };
       setSaved((s) => ({ ...s, progress: { ...s.progress, [track]: p } }));
-      setQ(makeQuestion(mode, track, p, progress.intervals, settings.intervalDir));
+      setQ(makeQuestion(mode, track, p, held.intervals, settings.intervalDir));
     },
-    [stop, progress, track, makeQuestion, mode, settings.intervalDir],
+    [stop, track, makeQuestion, mode, settings.intervalDir],
   );
 
   const setIntervalDir = useCallback(

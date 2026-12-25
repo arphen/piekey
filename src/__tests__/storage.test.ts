@@ -18,6 +18,7 @@ vi.mock("../tunes/database", () => ({
     if (database.fail || xml === undefined) throw new Error("score missing");
     return xml;
   }),
+  deleteTuneXml: vi.fn(async (refs: string[]) => { for (const ref of refs) database.files.delete(ref); }),
 }));
 
 const xml = '<score-partwise><part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list><part id="P1"><measure><attributes><divisions>1</divisions></attributes><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note></measure></part></score-partwise>';
@@ -212,5 +213,18 @@ describe("one-file practice backup", () => {
     const edited = parseTuneEntry({ ...entry, xml: entry.xml.replace("<step>C</step>", "<step>D</step>") });
     expect(edited).not.toBe(first);
     expect(edited.bars[0].notes[0].midi).not.toBe(first.bars[0].notes[0].midi);
+  });
+
+  it("drops a large score's file when it is replaced or removed, and not when the save fails", async () => {
+    expect(await saveLibrary([large])).toBe(true);
+    const [old] = [...database.files.keys()];
+    const edited = { ...large, xml: `${large.xml}<!-- edited -->` };
+    vi.spyOn(localStorage, "setItem").mockImplementationOnce(() => { throw new DOMException("full", "QuotaExceededError"); });
+    expect(await saveLibrary([edited])).toBe(false);
+    expect(database.files.has(old)).toBe(true);
+    expect(await saveLibrary([edited])).toBe(true);
+    expect([...database.files.values()]).toContain(edited.xml);
+    expect(await removeLibraryEntry(large.id)).toBe(true);
+    expect([...database.files.values()]).not.toContain(edited.xml);
   });
 });

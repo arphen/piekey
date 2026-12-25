@@ -277,4 +277,12 @@ describe("MusicXML interpreted for practice", () => {
     expect(sheet.bars.flatMap((b) => b.notes.map((n) => n.accidental))).toEqual([null, null, null, null, null, null, null, null]);
   });
 
+  it("prints no sign on a note tied over the bar line, and takes no broken tempo", () => {
+    const held = (alter: string, tie = "") => `<note><pitch><step>F</step>${alter}<octave>4</octave></pitch><duration>2</duration>${tie}<voice>1</voice><type>half</type></note>`;
+    const sharp = "<alter>1</alter>", start = '<tie type="start"/>', stop = '<tie type="stop"/>';
+    const sheet = parseMusicXml(score(`<measure number="1">${attributes}<sound tempo="fast"/>${held(sharp)}${held(sharp, start)}</measure><measure number="2"><sound tempo="0"/>${held(sharp, stop)}${held(sharp)}</measure><measure number="3"><sound tempo="96"/>${held("")}${held("")}</measure>`));
+    // the held F# needs no sign; the next F# struck in that bar does
+    expect(sheet.bars.map((b) => b.notes.map((n) => n.accidental))).toEqual([["#", null], [null, "#"], [null, null]]);
+    expect(sheet.bars.map((b) => b.tempo)).toEqual([undefined, undefined, 96]);
+  });
 });

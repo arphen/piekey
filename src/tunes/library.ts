@@ -1,5 +1,5 @@
 import { clearStorageError, getStoredItem, reportStorageError, setStoredItem } from "../storage";
-import { readTuneXml, writeTuneXml } from "./database";
+import { deleteTuneXml, readTuneXml, writeTuneXml } from "./database";
 import { parseMusicXml, type LeadSheet } from "./musicxml";
 import { recordLibraryChange, recordLibraryRemoval } from "../sync/journal";
 
@@ -176,9 +176,17 @@ export function saveLibrary(entries: TuneEntry[], expectedIndex?: string | null,
   return saveLibrarySnapshot(entries, expectedIndex, journal);
 }
 
+/** Leaving a file behind costs only space, so a failure here is nobody's concern. */
+function discardFiles(refs: readonly string[]): void {
+  if (!refs.length) return;
+  for (const ref of refs) files.delete(ref);
+  void deleteTuneXml(refs).catch(() => undefined);
+}
+
 function saveLibrarySnapshot(entries: TuneEntry[], expectedIndex?: string | null, journal = true, removedIds: ReadonlySet<string> = new Set()): Promise<boolean> {
   const snapshot = entries.map((entry) => ({ ...entry }));
   const save = async () => {
+    const written: string[] = []; // score files made here that no index names yet
     try {
       // An obsolete hydration/migration must not overwrite a newer user edit queued before it.
       if (expectedIndex !== undefined && getStoredItem(LIBRARY_STORAGE) !== expectedIndex) return true;
@@ -199,6 +207,7 @@ function saveLibrarySnapshot(entries: TuneEntry[], expectedIndex?: string | null
         if (!xmlRef) {
           xmlRef = `xml-${newTuneId()}`;
           await writeTuneXml(xmlRef, xml);
+          written.push(xmlRef);
           files.set(xmlRef, xml);
         }
         next.push({ ...entry, xmlRef });
@@ -208,10 +217,14 @@ function saveLibrarySnapshot(entries: TuneEntry[], expectedIndex?: string | null
         recordLibraryChange(previousFull, snapshot);
         for (const id of removedIds) if (unavailable.has(id)) recordLibraryRemoval(id);
       }
+      written.length = 0; // named by the index now (one that could not be stored yet is held in memory and retried)
+      const kept = new Set(next.map((entry) => entry.xmlRef));
+      if (saved) discardFiles(previous.flatMap((entry) => entry.xmlRef && !kept.has(entry.xmlRef) ? [entry.xmlRef] : []));
       publishLibraryIssues(usableEntries(next).issues);
       if (saved) clearStorageError("tune-library-save");
       return saved;
     } catch (error) {
+      discardFiles(written);
       reportStorageError("tune-library-save", error, "The tune library could not be saved. Your previous library is unchanged. Export a backup or free browser storage, then try again.");
       return false;
     }

@@ -230,10 +230,7 @@ export function CurriculumView({
                 <button
                   type="button"
                   className="cur-mini-pill"
-                  onClick={() => {
-                    if (session.ids.length === songs.length) songs.forEach((s) => session.remove(s.tuneId));
-                    else songs.forEach((s) => session.add(s.tuneId));
-                  }}
+                  onClick={() => session.replace(session.ids.length === songs.length ? [] : [...session.ids, ...libraryIds.filter((id) => !session.has(id))])}
                 >
                   {session.ids.length === songs.length ? "None" : "All"}
                 </button>

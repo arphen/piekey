@@ -108,6 +108,7 @@ export function OverviewView({
   const sheet = useRef<HTMLDivElement>(null);
   useDialogFocus(sheet, adding, () => setAdding(false));
   const [demoBusy, setDemoBusy] = useState(false);
+  const [demoError, setDemoError] = useState("");
   const demoLock = useRef(false);
   const byId = useMemo(() => new Map(songs.map((song) => [song.tuneId, song])), [songs]);
 
@@ -332,9 +333,13 @@ export function OverviewView({
     if (demoLock.current) return;
     demoLock.current = true;
     setDemoBusy(true);
+    setDemoError("");
     try {
       const entries = await loadLibraryAsync();
-      if (!entries.some((entry) => entry.id === demo.entry.id)) await saveLibrary([...entries, demo.entry]);
+      if (!entries.some((entry) => entry.id === demo.entry.id) && !await saveLibrary([...entries, demo.entry])) {
+        setDemoError(`${demo.title} could not be added: this browser's storage is full or closed. Make room and try again.`);
+        return;
+      }
       session.add(demo.entry.id);
       makeLead(demo.entry.id);
       setRevision((value) => value + 1);
@@ -685,6 +690,7 @@ export function OverviewView({
           {loading ? <p className="hm-quiet">Opening library…</p> : null}
           {input && input.status === "error" ? <ConnectGuitar input={input} /> : null}
           {error ? <p className="hm-error" role="alert">{error}</p> : null}
+          {demoError ? <p className="hm-error" role="alert">{demoError}</p> : null}
           {issues.length ? <button type="button" className="hm-notice" onClick={onOpenLibrary}>{issues.length} score{issues.length === 1 ? " needs" : "s need"} repair<Glyph name="arrow" size={16} /></button> : null}
         </div>
 

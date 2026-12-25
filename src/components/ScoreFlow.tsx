@@ -384,16 +384,20 @@ export const ScoreFlow = memo(function ScoreFlow({ flow, results, active, clock,
   useLayoutEffect(() => {
     const el = river.current;
     if (!el) return;
-    const measure = (width = el.clientWidth) => setBox({ w: Math.floor(width), h: window.innerHeight });
-    if (typeof ResizeObserver === "undefined") {
-      const resized = () => measure();
-      measure();
-      window.addEventListener("resize", resized);
-      return () => window.removeEventListener("resize", resized);
-    }
-    const ro = new ResizeObserver(([entry]) => measure(entry?.contentRect.width ?? el.clientWidth));
-    ro.observe(el);
-    return () => ro.disconnect();
+    const measure = (width = el.clientWidth) => setBox((old) => {
+      const next = { w: Math.floor(width), h: window.innerHeight };
+      return old.w === next.w && old.h === next.h ? old : next;
+    });
+    // The observer sees the river's width; a window that only grows taller is heard from the window itself
+    const resized = () => measure();
+    window.addEventListener("resize", resized);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(([entry]) => measure(entry?.contentRect.width ?? el.clientWidth));
+    if (ro) ro.observe(el);
+    else measure();
+    return () => {
+      window.removeEventListener("resize", resized);
+      ro?.disconnect();
+    };
   }, []);
 
   const hasWidth = box.w >= 120;

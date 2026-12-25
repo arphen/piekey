@@ -94,6 +94,7 @@ function saveOutbox(batch: Batch) {
   }
 }
 
+// Opened its own way (not through platform/idb): it upgrades an old layout and stays open between writes.
 function open(): Promise<IDBDatabase> {
   if (opening) return opening;
   opening = new Promise<IDBDatabase>((resolve, reject) => {

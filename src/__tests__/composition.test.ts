@@ -234,4 +234,10 @@ describe("the carry-over queue", () => {
     saveCarry([], DAY);
     expect(loadCarry()).toBeNull();
   });
+
+  it("does not take a melody of the player's own for one more song", () => {
+    const own = { ...mixed.cards.find((c) => c.family === "melody")!, id: "custom:lick", tuneId: "custom:lick", needs: undefined, step: undefined };
+    const plan = planCurriculum({ ...mixed, cards: [...mixed.cards, own] }, empty(), DAY, { tuneId: blue.id });
+    expect(plan.blocks.filter((b) => b.role === "music" && b.cards.includes(own.id))).toEqual([]);
+  });
 });

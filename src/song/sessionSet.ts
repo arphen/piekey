@@ -71,6 +71,8 @@ export interface SessionSetApi {
   toggle(id: string): void;
   add(id: string): void;
   remove(id: string): void;
+  /** All of these and no others, in one change. */
+  replace(ids: readonly string[]): void;
 }
 
 export function useSessionSet(libraryIds: readonly string[]): SessionSetApi {
@@ -87,5 +89,5 @@ export function useSessionSet(libraryIds: readonly string[]): SessionSetApi {
     const all = key ? key.split("\u0000") : [];
     saveSessionSet(resolveSessionSet(read(), all).filter((other) => other !== id));
   }, [key]);
-  return { ids, has: (id) => ids.includes(id), toggle, add, remove };
+  return { ids, has: (id) => ids.includes(id), toggle, add, remove, replace: saveSessionSet };
 }

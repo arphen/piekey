@@ -260,8 +260,9 @@ export function FreePlay({
 
   const driftInsights = useMemo(() => {
     if (!showAnalysis) return null;
-    return buildFreePlayInsights(today(), sessionChapters.length ? undefined : []);
-  }, [showAnalysis, sessionChapters.length]);
+    return buildFreePlayInsights(today());
+    // Reads the saved book, which grows whenever a chapter closes
+  }, [showAnalysis, episodes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const visitZones = useMemo(() => {
     const z: [number, number, number, number] = [0, 0, 0, 0];

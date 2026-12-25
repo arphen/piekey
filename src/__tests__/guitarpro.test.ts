@@ -498,4 +498,16 @@ describe("gpifToMusicXml", () => {
     expect(sheet.keySignature).toBe("Cm");
     expect(sheet.bars.flatMap((b) => b.notes.map((n) => n.vexKey))).toEqual(["c/5", "ab/4", "g/4", "eb/5", "ab/4", "g/4", "bb/4", "c/5"]);
   });
+
+  it("draws an ending of several bars as one bracket", () => {
+    const bar = (bars: string, extra = "") => `<MasterBar><Time>4/4</Time>${extra}<Bars>${bars}</Bars></MasterBar>`;
+    const first = "<AlternateEndings>1</AlternateEndings>", last = "<AlternateEndings>2</AlternateEndings>";
+    const back = '<Repeat start="false" end="true" count="2"/>';
+    const xml = gpifToMusicXml(SAMPLE_GPIF.replace(/<MasterBars>[\s\S]*<\/MasterBars>/, `<MasterBars>${bar("0 10 20", '<Repeat start="true" end="false" count="0"/>')}${bar("1 11 21", first)}${bar("0 10 20", first + back)}${bar("1 11 21", last)}${bar("0 10 20", last)}</MasterBars>`));
+    const sheet = parseMusicXml(xml, "Endings");
+    expect(sheet.bars.map((b) => b.volta && [b.volta.numbers, Boolean(b.volta.begin), Boolean(b.volta.end)])).toEqual([
+      undefined, [[1], true, false], [[1], false, true], [[2], true, false], [[2], false, true],
+    ]);
+    expect(buildTimeline(sheet).slots.map((s) => s.bar)).toEqual([0, 1, 2, 0, 3, 4]);
+  });
 });
