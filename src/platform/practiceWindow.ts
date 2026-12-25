@@ -38,6 +38,21 @@ function presence(change: 1 | -1): void {
   presenceListeners.forEach((listener) => listener());
 }
 
+/** Saves and closes a room nobody is looking at; resolves to the way to open it again, or null if it cannot close now. */
+type ParkedPractice = () => Promise<(() => void) | null>;
+let parkedPractice: ParkedPractice | null = null;
+/** The room kept behind another tab still holds the lock. What needs practice to be idle may ask it to let go for a moment. */
+export function offerParkedPractice(release: ParkedPractice): () => void {
+  parkedPractice = release;
+  presenceListeners.forEach((listener) => listener());
+  return () => {
+    if (parkedPractice === release) parkedPractice = null;
+    presenceListeners.forEach((listener) => listener());
+  };
+}
+/** Practice in this window that cannot be set aside: it is in front of the player. */
+export const getLocalPracticeInUse = (): boolean => localOwners > 0 && !parkedPractice;
+
 /** Track the entire stop-and-save promise; ownership waits for these writes before handoff. */
 export function keepPracticeWrite<T>(write: Promise<T>): Promise<T> {
   writes.add(write);
@@ -98,7 +113,10 @@ export function createPracticeWindow(options: PracticeWindowOptions) {
       desired = false;
       void release();
     }
-    if (message.type === "released" && desired) void attempt();
+    if (message.type === "released") {
+      if (message.from === owner) owner = "";
+      if (desired) void attempt();
+    }
   });
   async function release(): Promise<void> {
     if (!held || releasing) return;
@@ -134,6 +152,8 @@ export function createPracticeWindow(options: PracticeWindowOptions) {
           return;
         }
         busyChecks = 0;
+        owner = "";
+        handoff = false;
         held = true;
         presence(1);
         const hold = new Promise<void>((resolve) => { unlock = resolve; });
@@ -170,9 +190,10 @@ export function createPracticeWindow(options: PracticeWindowOptions) {
         return;
       }
       desired = true;
+      // The owner known here may be a window that was closed since: whoever answers now is asked
       handoff = true;
-      if (owner) { messenger.send({ type: "handoff", from: options.id, to: owner }); handoff = false; }
-      else messenger.send({ type: "query", from: options.id });
+      owner = "";
+      messenger.send({ type: "query", from: options.id });
       void attempt();
     },
     poll() { void attempt(); },
@@ -213,9 +234,16 @@ export function practiceMessenger(receive: (message: Message) => void): Messenge
 /** User-requested update checks share the lock, so another window cannot start practice midway. */
 export async function whilePracticeIdle(action: () => Promise<void>): Promise<boolean> {
   if (!navigator.locks) return false;
-  return navigator.locks.request(PRACTICE_LOCK, { ifAvailable: true }, async (lock) => {
-    if (!lock) return false;
-    await action();
-    return true;
-  });
+  const reopen = localOwners > 0 ? await parkedPractice?.() : null;
+  // The room lets go of the lock a moment after it has closed
+  for (let waited = 0; reopen && localOwners > 0 && waited < 5000; waited += 20) await new Promise((resolve) => setTimeout(resolve, 20));
+  try {
+    return await navigator.locks.request(PRACTICE_LOCK, { ifAvailable: true }, async (lock) => {
+      if (!lock) return false;
+      await action();
+      return true;
+    });
+  } finally {
+    reopen?.();
+  }
 }

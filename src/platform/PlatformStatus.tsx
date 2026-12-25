@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from "react";
 import { checkForOfflineUpdate, getOfflineSnapshot, subscribeOffline } from "../pwa";
-import { getLocalPracticeActive, subscribeLocalPractice } from "./practiceWindow";
+import { getLocalPracticeInUse, subscribeLocalPractice } from "./practiceWindow";
 import "./platform.css";
 
 export function PlatformStatus() {
   const status = useSyncExternalStore(subscribeOffline, getOfflineSnapshot);
-  const practice = useSyncExternalStore(subscribeLocalPractice, getLocalPracticeActive);
+  const practice = useSyncExternalStore(subscribeLocalPractice, getLocalPracticeInUse);
   // Nothing to say while everything is fine: the status only shows when it needs an action or is still working.
   if (status.state === "ready" || status.state === "development" || status.state === "unavailable") return null;
   return <aside className="platform-status" aria-label="app availability">

@@ -5,7 +5,7 @@ import { createSyncTransport, decodePairInvite, syncNetworkConfig, type PairInvi
 import { initializeSyncJournal } from "../sync/state";
 import { readSyncJournal } from "../sync/journal";
 import { createTransferFile, exchangeState, importTransferFile, type ExchangeProgress, type ExchangeResult } from "../sync/exchange";
-import { loadDevicePreferences, saveDevicePreferences, type DevicePreferences } from "../sync/devices";
+import { loadDevicePreferences, saveDevicePreferences, type DevicePreferences, setDeviceTransferring } from "../sync/devices";
 import { Glyph } from "./Glyph";
 import { keepPracticeWrite } from "../platform/practiceWindow";
 
@@ -35,6 +35,10 @@ export default function DeviceSyncPanel({ onClose, onUpdated }: { onClose: () =>
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
+  useEffect(() => {
+    setDeviceTransferring(busy);
+    return () => setDeviceTransferring(false);
+  }, [busy]);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [progress, setProgress] = useState<ExchangeProgress>();

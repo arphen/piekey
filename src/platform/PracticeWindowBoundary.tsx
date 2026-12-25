@@ -41,8 +41,10 @@ export function PracticeWindowBoundary({ children, onExit }: { children: ReactNo
     };
   }, []);
   useEffect(() => {
+    // On every snapshot, not only a new state: after a failed release that recovers at once, "yielding" can
+    // follow "yielding" with nothing committed between, and the lock would never be let go.
     if (snapshot.state !== "active") { unmounted.current?.(); unmounted.current = null; }
-  }, [snapshot.state]);
+  }, [snapshot]);
   if (snapshot.state === "active") return <>{children}</>;
   return <main className="platform-practice" data-state={snapshot.state} aria-label="practice window">
     <h1>{snapshot.state === "checking" ? "Opening practice" : snapshot.state === "yielding" ? "Moving practice" : "Practice window"}</h1>

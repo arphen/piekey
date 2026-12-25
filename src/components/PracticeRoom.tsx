@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import type { InputApi } from "../listen/useInput";
 import { CURRICULUM_STUDY_ID, curriculumCount, curriculumSheet, isCurriculumStudyId, loadCurriculum } from "../song/curriculum";
 import { getCustomExercise, isCustomExerciseId, loadCustomExercises } from "../song/customExercises";
@@ -78,7 +78,10 @@ export function PracticeRoom({ input, launch, parked, request, handle, onClose, 
     return () => { gone = true; };
   }, [parked, live]);
 
-  const tuneId = chosen ?? launch.tuneId ?? (library ? sessionLead(library) : null);
+  // Another song opened in Library becomes the current one; the session under way here keeps its own.
+  const lead = useRef<string | null>(null);
+  if (library && (!live || lead.current === null)) lead.current = sessionLead(library);
+  const tuneId = chosen ?? launch.tuneId ?? lead.current;
   const options: PracticeLaunchOptions = chosen ? {} : launch;
   const cardId = chosen ? undefined : launch.cardId;
 

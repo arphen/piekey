@@ -445,7 +445,8 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     if (!running) return;
     const snap = session.snapshot?.();
     if (snap) persistPartial(snap);
-    else if (finished) clearPartialSession(sheet.id, focus);
+    // Nothing left to carry on with: finished, or the last exercise has its result
+    else if (finished || (session.phase === "result" && session.pos >= session.queue.length - 1)) clearPartialSession(sheet.id, focus);
   }, [running, finished, session.pos, session.queue, session.log, session.phase, session.selfGuided, session.bpm, session.bankedBpm, session.passes?.length, session.passLog?.length, session.paused, session.memoryStage, session.spot, menu, calib, tools, free, parked, sheet.id, focus, persistPartial]); // eslint-disable-line react-hooks/exhaustive-deps
   // When reopening the app/room with an exercise that was left open, restore it directly (paused)
   // so the current exercise stays open across reloads and Devices/Ear/Triads visits.
@@ -470,11 +471,11 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     const onVisibility = () => {
       if (document.visibilityState === "hidden") onSave();
     };
-    window.addEventListener("pagehide", onSave);
+    window.addEventListener("pagehide", onSave, true); // before the practice window lets go of this room (PracticeWindowBoundary)
     window.addEventListener("beforeunload", onSave);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      window.removeEventListener("pagehide", onSave);
+      window.removeEventListener("pagehide", onSave, true);
       window.removeEventListener("beforeunload", onSave);
       document.removeEventListener("visibilitychange", onVisibility);
     };
@@ -652,8 +653,8 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     if (!live) setRound(`${today()}:${sessions}`);
   }, [live, sessions]);
   useEffect(() => {
-    if (!live) setMixKey(setKey);
-  }, [live, setKey]);
+    if (!live && !explicitMix) setMixKey(setKey); // a branch or a single song asked for stays what was asked for
+  }, [live, setKey, explicitMix]);
   // between sessions only: the exercise in front of the player may be one of the other tunes'
   const toggleMix = () => {
     if (live || !mixable.length) return;

@@ -144,7 +144,7 @@ export function useGuitarNav(
   );
 
   const [shown, setShown] = useState<LeadState>(() => idleState(silenceMs));
-  const listening = input.status === "listening";
+  const listening = input.status === "listening" && !input.paused;
   const { subscribe } = input;
   useEffect(() => {
     setShown(idleState(silenceRef.current));
@@ -166,18 +166,22 @@ export function useGuitarNav(
     };
     showRef.current = show;
     const unsub = subscribe((f) => {
-      // a session or a sounding screen owns the guitar: nothing armed there carries over
-      if (sessionOpen() || mutes.size > 0) {
+      const midi = midiOf(f);
+      // a session or a sounding screen owns the guitar: nothing armed there carries over. Looked up only when a
+      // note sounds or something is left to clear, not for every silent frame.
+      if (mutes.size > 0 || ((midi !== null || keys.state.armed || cursor.current) && sessionOpen())) {
+        if (cursor.current) place(null);
         keys.reset();
         show();
         return;
       }
-      const k = keys.feed(midiOf(f), f.now);
+      const k = keys.feed(midi, f.now);
       show();
       if (k !== null) fire(k);
     });
     return () => {
       unsub();
+      place(null);
       if (keysRef.current === keys) keysRef.current = null;
       if (showRef.current === show) showRef.current = null;
     };

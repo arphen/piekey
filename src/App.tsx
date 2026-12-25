@@ -18,6 +18,8 @@ import { loadAppState, saveAppState, type PersistedRoomLaunch } from "./song/res
 import { FreePlayView } from "./components/FreePlayView";
 import { SaveNotice } from "./components/SaveNotice";
 import { PlatformStatus } from "./platform/PlatformStatus";
+import { offerParkedPractice } from "./platform/practiceWindow";
+import { deviceTransferring } from "./sync/devices";
 import { Glyph, type UtilityGlyphName } from "./components/Glyph";
 import { AbyssalWater, type WaterScene } from "./components/AbyssalWater";
 import { DeviceSync } from "./components/DeviceSync";
@@ -256,6 +258,25 @@ function MainApp() {
     window.addEventListener("pointerdown", press, true);
     return () => window.removeEventListener("pointerdown", press, true);
   }, []);
+  /** Save the room and close it, keeping what it takes to open it again as it was. False if it could not save. */
+  const suspendRoom = useCallback(async (): Promise<boolean> => {
+    const wasLive = roomLiveRef.current;
+    if (!(await leaveRoom())) return false;
+    const current = roomRef.current; // the tune may have changed while the room was saving
+    if (current) suspendedRoomRef.current = { ...current, autoStart: false, autoResume: wasLive };
+    setRoom(null);
+    setRoomLive(false);
+    roomSurfaceRef.current = "practice";
+    setRoomSurface("practice");
+    return true;
+  }, [leaveRoom]);
+  const reopenRoom = useCallback(() => {
+    const suspended = suspendedRoomRef.current;
+    if (!suspended) return;
+    suspendedRoomRef.current = null;
+    roomSerial.current += 1;
+    setRoom({ ...suspended, serial: roomSerial.current });
+  }, []);
   const [stateRevision, setStateRevision] = useState(0);
   const [devicesOpen, setDevicesOpen] = useState(() => new URLSearchParams(location.hash.slice(1)).has("pair"));
   const [toolsTool, setToolsTool] = useState<ShellTool | null>(null);
@@ -283,6 +304,7 @@ function MainApp() {
 
   // ---------- routes and the browser history ----------
   const backRef = useRef<() => void>(() => undefined);
+  const leftSurface = useRef<RoomSurface>("practice"); // what was open in the room when the player went to another tab
   useEffect(() => {
     try { history.replaceState({ ...(history.state ?? {}), ffl: routeRef.current }, ""); } catch { /* history is a convenience */ }
     const onPop = (event: PopStateEvent) => {
@@ -293,8 +315,12 @@ function MainApp() {
       // Back with something open over the page closes that first, like the app's own Back.
       if (nextRoute.depth < prev.depth && (devicesRef.current || prevTool || (prev.tab === "play" && prevSurface !== "practice"))) {
         try { history.pushState({ ffl: prev }, ""); } catch { /* history is a convenience */ }
-        if (devicesRef.current) closeDevicesRef.current();
-        else backRef.current();
+        if (!devicesRef.current) backRef.current();
+        else if (!deviceTransferring()) closeDevicesRef.current(); // a transfer under way has its own Cancel
+        return;
+      }
+      if (devicesRef.current && deviceTransferring()) {
+        try { history.replaceState({ ffl: prev }, ""); } catch { /* history is a convenience */ }
         return;
       }
       if (devicesRef.current) closeDevicesRef.current();
@@ -302,17 +328,20 @@ function MainApp() {
       const dir: TransitionKind = diff > 0 ? "right" : diff < 0 ? "left" : "fade";
       routeRef.current = nextRoute;
       toolsRef.current = null;
-      roomSurfaceRef.current = "practice";
+      // Back to the room: with the instrument that was open in it, which closed while the room was out of sight
+      const surface: RoomSurface = nextRoute.tab === "play" && prev.tab !== "play" && roomRef.current ? leftSurface.current : "practice";
+      roomSurfaceRef.current = surface;
       transitionScreen(
         dir,
         () => {
           setToolsTool(null);
-          setRoomSurface("practice");
+          setRoomSurface(surface);
+          if (surface !== "practice") setRoomRequest((held) => ({ serial: (held?.serial ?? 0) + 1, kind: surface }));
           setLaunch(undefined);
           setNavDir(dir);
           setRoute(nextRoute);
         },
-        { waitSelector: stageReadySelector(nextRoute.tab, null, "practice") },
+        { waitSelector: stageReadySelector(nextRoute.tab, null, surface) },
       );
     };
     window.addEventListener("popstate", onPop);
@@ -331,6 +360,7 @@ function MainApp() {
     const diff = tabRank(next, null, targetSurface) - tabRank(now, prevTool, prevSurface);
     const dir: TransitionKind = diff > 0 ? "right" : diff < 0 ? "left" : "fade";
     const toPractice = tab === "play" && targetSurface === "practice";
+    if (now.tab === "play" && tab !== "play") leftSurface.current = prevSurface;
     routeRef.current = next;
     toolsRef.current = null;
     roomSurfaceRef.current = targetSurface;
@@ -477,27 +507,15 @@ function MainApp() {
       leaving.current++; // an opening still waiting for the room to save is called off
       setToolsTool(null);
       setDevicesOpen(false);
-      const suspended = suspendedRoomRef.current;
-      if (suspended) {
-        suspendedRoomRef.current = null;
-        roomSerial.current += 1;
-        setRoom({ ...suspended, serial: roomSerial.current });
-      }
+      reopenRoom();
       return;
     }
     void (async () => {
-      const wasLive = roomLiveRef.current;
-      if (!(await leaveRoom())) return;
-      const current = roomRef.current;
-      if (current) suspendedRoomRef.current = { ...current, autoStart: false, autoResume: wasLive };
-      setRoom(null);
-      setRoomLive(false);
-      roomSurfaceRef.current = "practice";
-      setRoomSurface("practice");
+      if (!(await suspendRoom())) return;
       setToolsTool(null);
       setDevicesOpen(true);
     })();
-  }, [leaveRoom]);
+  }, [suspendRoom, reopenRoom]);
   closeDevicesRef.current = () => changeDevices(false);
   const handleChosenTune = useCallback((tuneId: string) => {
     setRoom((prev) => (prev ? { ...prev, chosenTuneId: tuneId } : prev));
@@ -595,22 +613,15 @@ function MainApp() {
     }
     if ((target === "triads" || target === "ear") && room) {
       void (async () => {
-        const wasLive = roomLiveRef.current;
-        if (!(await leaveRoom())) return;
+        if (!(await suspendRoom())) return;
         setLaunch(undefined);
-        const current = roomRef.current; // the tune may have changed while the room was saving
-        if (current) suspendedRoomRef.current = { ...current, autoStart: false, autoResume: wasLive };
-        setRoom(null);
-        setRoomLive(false);
-        roomSurfaceRef.current = "practice";
-        setRoomSurface("practice");
         go(target);
       })();
       return;
     }
     setLaunch(undefined);
     go(target);
-  }, [input, go, room, askRoom, leaveRoom]);
+  }, [input, go, room, askRoom, suspendRoom]);
   const launched = useCallback(() => setLaunch(undefined), []);
   const closeFree = back;
 
@@ -620,6 +631,12 @@ function MainApp() {
 
   const canGoBack = route.depth > 0 || toolsOpen || (tab === "play" && roomSurface !== "practice");
   const roomParked = tab !== "play" || toolsOpen || devicesOpen;
+  // Rooms with a practice lock of their own, reached through the browser's history: the parked room makes way
+  const ownRoom = !devicesOpen && (tab === "ear" || tab === "triads" || tab === "free");
+  useEffect(() => { if (ownRoom && room) void suspendRoom(); }, [ownRoom, room, suspendRoom]);
+  // Restoring a backup or checking for an update needs practice to be idle; a room behind another tab is, once saved
+  const offering = Boolean(room) && roomParked;
+  useEffect(() => offering ? offerParkedPractice(async () => (await suspendRoom()) ? reopenRoom : null) : undefined, [offering, suspendRoom, reopenRoom]);
   const onPlay = tab === "play" && !toolsOpen && roomSurface === "practice";
   const onFree = !toolsOpen && (tab === "free" || (tab === "play" && roomSurface === "free"));
   const onSing = toolsTool === "sing" || (tab === "play" && !toolsOpen && roomSurface === "sing");
@@ -712,7 +729,7 @@ function MainApp() {
           ) : tab === "changes" ? (
             <FocusView key={stateRevision} focus="changes" input={input} onOpenTunes={openTunes} onStartPractice={startTune} />
           ) : tab === "scales" ? (
-            <ScalesView key={stateRevision} keyInfo={key} input={input} onKey={changeKey} onOpenTunes={openTunes} />
+            <ScalesView key={stateRevision} keyInfo={key} input={input} onKey={changeKey} onOpenTunes={openTunes} onStartPractice={startTune} />
           ) : tab === "reading" ? (
             <FocusView key={stateRevision} focus="reading" input={input} onOpenTunes={openTunes} onStartPractice={startTune} />
           ) : tab === "triads" ? (

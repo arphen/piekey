@@ -45,6 +45,8 @@ export interface VisitSnapshot {
   committed?: boolean;
   cardMs: number;
   visitState: VisitState;
+  spotFrom?: "pace" | "time"; // where the exercise was when the part was taken out
+  unit?: { bpm: number; visit: VisitState } | null; // the whole exercise's tempo while one bar works alone
 }
 
 export interface SessionSnapshot {

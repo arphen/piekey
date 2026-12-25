@@ -381,7 +381,8 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
         slowed,
         backed,
         spotted,
-        spot: spotState ? { from: spotState.from, to: spotState.to, first: spotState.first, last: spotState.last, asked: spotState.asked, band: spotState.band } : null,
+        spot: spot ? { from: spot.from, to: spot.to, first: spot.first, last: spot.last, asked: spot.asked, band: spot.band } : null,
+        spotFrom: spotFrom.current,
         memoryStage,
       }
     : null;
@@ -401,11 +402,10 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
 
   const updateSettings = useCallback(
     (patch: Partial<Settings>) => {
-      setStore((s) => {
-        const n = { ...s, settings: { ...s.settings, ...patch } };
-        saveStore(n);
-        return n;
-      });
+      const n = { ...storeRef.current, settings: { ...storeRef.current.settings, ...patch } };
+      storeRef.current = n;
+      saveStore(n);
+      setStore(n);
     },
     [saveStore],
   );
@@ -772,6 +772,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
             committed: visitCommittedRef.current,
             cardMs: Math.round(clock.current.card),
             visitState: { ...visit.current, shares: [...visit.current.shares], push: visit.current.push ? { ...visit.current.push } : null },
+            unit: unit.current ? { bpm: unit.current.bpm, visit: { ...unit.current.visit, shares: [...unit.current.visit.shares], push: null } } : null,
           }
         : null;
     if (nextPos === 0 && logRef.current.length === 0 && !visitSnap) return null;
@@ -894,6 +895,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   const evidence = useMemo<EvidenceLog>(() => createEvidence(), [cardKey, attemptKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const evidenceRef = useRef(evidence);
   evidenceRef.current = evidence;
+  const bandSpotConfig = (unitBpm: number): VisitConfig => ({ learning: false, climbs: true, ceiling: unitBpm, enough: null, floor: minTempo, top: unitBpm, canPace: true, drill: false, targetAccuracy: storeRef.current.settings.targetAccuracy });
   const feel = () => {
     setFlow(Math.round(estimator.value() * 20) / 20);
     setRun(estimator.run());
@@ -970,7 +972,10 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     setNudge(0);
     setFlow(0.5);
     setRun(0);
-    setSpot(restoredVisit?.spot ? { ...restoredVisit.spot, key: `${card.id}:restored` } : null);
+    // A bar that worked alone with the band needs the tempo of the whole to go back to; without it, back to the whole
+    const restoredSpot = restoredVisit?.spot && (!restoredVisit.spot.band || restoredVisit.unit) ? restoredVisit.spot : null;
+    setSpot(restoredSpot ? { ...restoredSpot, key: cardKey } : null);
+    if (restoredSpot && restoredVisit?.spotFrom) spotFrom.current = restoredVisit.spotFrom;
     setSpotted(restoredVisit?.spotted ?? 0);
     if (restoredPaused) setPaused(true);
     const cardState = effectivePrev;
@@ -1011,6 +1016,10 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       targetAccuracy: storeRef.current.settings.targetAccuracy,
     };
     visitCfg.current = cfg;
+    if (restoredSpot?.band && restoredVisit?.unit) {
+      unit.current = { bpm: restoredVisit.unit.bpm, visit: afterPause({ ...restoredVisit.unit.visit, push: null }), cfg };
+      visitCfg.current = bandSpotConfig(restoredVisit.unit.bpm);
+    }
     visit.current = restoredVisit?.visitState ? afterPause({ ...restoredVisit.visitState, shares: [...(restoredVisit.visitState.shares ?? [])], push: null }) : startVisit(cfg, performance.now());
     setLearning(isLearning);
     const liveBpm = restoredVisit ? Math.min(maxTempo, Math.max(minTempo, restoredVisit.bpm)) : tempo;
@@ -1070,6 +1079,9 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       // Ending, skipping or taking a spot must not defer its later hidden review.
       if (!selfGuided && memoryExercise && (phase !== "time" || memoryStage !== "hidden" || spot)) result = "skip";
       stop();
+      // The result is the whole exercise's: a part that was out goes back in
+      setSpot(null);
+      unit.current = null;
       const before = storeRef.current;
       const prev = cardPreVisitRef.current;
       const conditions = override?.conditions ?? (selfGuided ? conditionsFor(phase === "time" ? "fixed" : "own-pace") : assessment.current);
@@ -1207,7 +1219,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   const startBandSpot = useCallback((sp: Spot) => {
     const at = bpm;
     unit.current = { bpm: at, visit: visit.current, cfg: visitCfg.current };
-    const cfg: VisitConfig = { learning: false, climbs: true, ceiling: at, enough: null, floor: minTempo, top: at, canPace: true, drill: false, targetAccuracy: storeRef.current.settings.targetAccuracy };
+    const cfg = bandSpotConfig(at);
     visitCfg.current = cfg;
     visit.current = { ...startVisit(cfg, performance.now()), graceUntil: 1 };
     holds.current = 0;
@@ -1994,8 +2006,12 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     else if (card.once && phase === "listen") conclude("clean");
     else if (phase === "intro" || phase === "listen") nextPhase(phase);
     else if (phase === "pace") {
-      stop();
-      enterTime();
+      // An echo, or notes found on the neck: there is no band to go on to
+      if (card.family === "ear" || card.family === "fretboard") conclude("skip");
+      else {
+        stop();
+        enterTime();
+      }
     } else if (phase === "time") {
       if (bankedRef.current) {
         const b = bankedRef.current;
@@ -2271,7 +2287,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   const heardStrings = useRef<Map<number, StringEstimate>>(new Map());
   const heardString = useCallback((midi: number): StringEstimate | null => heardStrings.current.get(midi) ?? null, []);
   const { subscribe: subscribeInput } = input;
-  const trackStrings = running && listening && !paused && !selfGuided && (phase === "pace" || phase === "time") && card?.view !== "chords";
+  const trackStrings = running && listening && !inactive && !selfGuided && (phase === "pace" || phase === "time") && card?.view !== "chords";
 
   useEffect(() => {
     heardStrings.current.clear();

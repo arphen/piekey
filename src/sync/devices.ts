@@ -21,3 +21,8 @@ export function saveDevicePreferences(preferences: DevicePreferences): void {
   try { localStorage.setItem(KEY, JSON.stringify(preferences)); }
   catch { throw new Error("This browser could not remember the pairing. Free browser storage and pair again."); }
 }
+
+let transferring = false;
+/** While a file or another device is being merged, the browser's Back must not close Devices over it. */
+export const deviceTransferring = () => transferring;
+export function setDeviceTransferring(on: boolean): void { transferring = on; }
