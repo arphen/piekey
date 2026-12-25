@@ -112,15 +112,15 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== ROOT.origin || !url.pathname.startsWith(ROOT.pathname)) return;
   if (ASSETS.includes(url.href)) {
-    event.respondWith(caches.open(CACHE).then(cache => cache.match(request)).then(cached => cached || fetch(request)));
+    event.respondWith(caches.open(CACHE).then(cache => cache.match(request, { ignoreVary: true })).then(cached => cached || fetch(request)));
   } else if (url.href.startsWith(AUDIO_PREFIX)) {
     // Lazy-loaded CC0 instrument sprites: cache on first fetch so playback works offline afterwards.
-    event.respondWith(caches.open(AUDIO_CACHE).then(cache => cache.match(request).then(cached => cached || fetch(request).then(resp => {
+    event.respondWith(caches.open(AUDIO_CACHE).then(cache => cache.match(request, { ignoreVary: true }).then(cached => cached || fetch(request).then(resp => {
       if (resp && resp.status === 200) cache.put(request, resp.clone());
       return resp;
     }))));
   } else if (request.mode === "navigate") {
-    event.respondWith(caches.open(CACHE).then(cache => cache.match(SHELL)).then(cached => cached || fetch(request)));
+    event.respondWith(caches.open(CACHE).then(cache => cache.match(SHELL, { ignoreVary: true })).then(cached => cached || fetch(request)));
   }
 });
 `,

@@ -21,9 +21,9 @@ From two pasted code reviews; each finding was checked against the code first.
 - **Home and Progress**: a curriculum without songs can be started from the centre; a foundation's card counts free play as the map does; the zone meter shows the planner's real limits (55, 70, 85 %); days without a finished session count in the totals.
 - **Screens**: the screen lock is asked for again on returning to the page; dialogs hold keyboard focus and give it back (`nav/useDialogFocus.ts`); browser Back closes what is open first; Campfire's slow scroll moves in every browser; the tuner and the Still room rest when nothing happens.
 - **Living pool**: photographs, textures and shader passes that nothing drew are gone.
-- **Offline (`vite.config.ts`)**: caches are named by content, so an unchanged deployment downloads nothing, instruments keep their own cache, and a missing license text does not stop the installation.
+- **Offline (`vite.config.ts`)**: caches are named by content, so an unchanged deployment downloads nothing, instruments keep their own cache, and a missing license text does not stop the installation. Behind a server that sends `Vary: Origin` the app did not start offline at all; it does now.
 - **Checked and left**: `seen: 0` cards and the timing-trust check (tests require them), journal before write, the lock held until a failed save recovers, the arrangement fingerprint (changing it would orphan saved goals), oversampling the ceiling (its filter overshoots the ceiling).
-- **Verified:** VERIFIED_LINE
+- **Verified:** `make check` (72 files, 767 tests) and the production build; Chromium with a synthetic microphone: every room, a practice session, a one-bar looper take with effects, its WAV export and reopening, the living pool, and starting offline. **Not verified:** by ear, a real guitar, microphone, interface or phone, pairing two devices, Safari or Firefox.
 
 ## Voice effects, studio takes and levels (2026-12-25)
 
