@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setInputSetup } from "../audio/setup";
-import { SongCoach } from "../components/SongCoach";
+import { SongCoach, type RoomHandle, type RoomRequest } from "../components/SongCoach";
 import { TunePicker } from "../components/TunePicker";
 import { GoalChooser } from "../components/GoalChooser";
 import * as freeRoom from "../components/FreePlay";
@@ -24,11 +24,12 @@ import { STARTER_ENTRY } from "../tunes/starter";
 import { passageId } from "../tunes/passage";
 import type { ReactNode } from "react";
 
-const mocked = vi.hoisted(() => ({ session: undefined as unknown as SessionApi, calibrated: false, suspended: false, initialQueue: undefined as readonly string[] | undefined }));
+const mocked = vi.hoisted(() => ({ session: undefined as unknown as SessionApi, calibrated: false, suspended: false, free: 0, initialQueue: undefined as readonly string[] | undefined }));
 
 vi.mock("../song/useSession", () => ({
   useSession: (_deck: unknown, _ids: unknown, _input: unknown, options?: { suspended?: boolean; initialQueue?: readonly string[] }) => {
     mocked.suspended = Boolean(options?.suspended);
+    if (!mocked.suspended && !mocked.session.paused) mocked.free++; // renders in which it could play
     mocked.initialQueue = options?.initialQueue;
     return mocked.session;
   },
@@ -150,6 +151,42 @@ describe("coach entry", () => {
     await render(false);
     expect(togglePause).toHaveBeenCalledTimes(2); // its own pause, released on return
     expect(mocked.suspended).toBe(false);
+  });
+
+  it("neither leaves nor changes to another instrument by way of the session it holds", async () => {
+    mocked.calibrated = true;
+    const card = buildDeck(sheet, tl).cards[0];
+    const heard: boolean[] = []; // whether the session was let go of
+    const exit = vi.fn(() => { mocked.session.running = false; return null; });
+    Object.assign(mocked.session, {
+      running: true, card, whole: card, active: -1, queue: [card.id], pos: 0, box: 2, phase: "time",
+      passes: [], passLog: [], settling: false, loopMode: "adaptive", setLoopMode() {}, loopLocked: false, tempoLift: null, breathing: false, reentry: 0,
+      priorBest: null, bankedBpm: null, freeRide: false, suggestedSpot: null, acceptSpot() {}, dismissSpot() {}, decay: 0, missSerial: 0,
+      log: [], results: [], shadows: [], takes: { clean: 0, unclean: 0 }, flow: 0.5, run: 0, needClean: 0, pulse: null, beat: IDLE_BEAT, bpm: card.bpm, target: card.bpm, click: true,
+      playback: { playing: false, counting: 0, breathing: false, reentry: 0, beat: IDLE_BEAT, activeTarget: -1, activeSlot: -1, lastPass: null, drift: null, results: [], wrong: [], async play() {}, stop() {}, beatAt: () => null },
+      follow: { take: 1, done: false, results: [], wrongAt: [] } as unknown as SessionApi["follow"],
+      exit, togglePause: vi.fn(() => { mocked.session.paused = !mocked.session.paused; heard.push(!mocked.session.paused); }),
+    } satisfies Partial<SessionApi>);
+    vi.spyOn(freeRoom, "FreePlay").mockImplementation(() => <div className="mock-free-room" />);
+    const handle: { current: RoomHandle | null } = { current: null };
+    const render = (parked: boolean, request?: RoomRequest) => act(async () => root.render(<SongCoach sheet={sheet} tl={tl} input={inputAt("listening", "guitar")} handle={handle} parked={parked} request={request} onClose={() => undefined} />));
+    await render(false);
+    await render(true);
+    expect(heard).toEqual([false]);
+    // from another tab straight to the tuner
+    mocked.free = 0;
+    await render(false, { serial: 1, kind: "tuner" });
+    expect(host.querySelector('[aria-label="chromatic tuner"]')).not.toBeNull();
+    expect(mocked.suspended).toBe(true);
+    expect(mocked.session.paused).toBe(true);
+    expect(mocked.free).toBe(0);
+    // to free play, and from there to another tune: closing free play must not start the exercise
+    await render(false, { serial: 2, kind: "free" });
+    heard.length = 0;
+    await act(async () => { await handle.current!.leave(); });
+    expect(host.querySelector(".mock-free-room")).toBeNull();
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(heard).toEqual([]);
   });
 
   it("returns from rhythm isolation to its original phrase in the selected route", async () => {

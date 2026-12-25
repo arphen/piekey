@@ -8,11 +8,13 @@ import type { SessionApi } from "../song/useSession";
 describe("what lies over an exercise holds it still", () => {
   let root: Root;
   let panels: RoomPanels;
+  let seen: { suspended: boolean; paused: boolean }[];
   let session: { running: boolean; finished: boolean; paused: boolean; togglePause: () => void };
 
   function Room({ parked }: { parked: boolean }) {
     panels = useRoomPanels({ parked, calibrate: false });
-    useHeldSession(session as unknown as SessionApi, panels.covered);
+    useHeldSession(session as unknown as SessionApi, panels);
+    seen.push({ suspended: panels.suspended, paused: session.paused });
     return null;
   }
   const render = (parked = false) => act(async () => root.render(<Room parked={parked} />));
@@ -20,6 +22,7 @@ describe("what lies over an exercise holds it still", () => {
   beforeEach(async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     session = { running: true, finished: false, paused: false, togglePause: vi.fn(() => { session.paused = !session.paused; }) };
+    seen = [];
     root = createRoot(document.createElement("div"));
     await render();
   });
@@ -40,6 +43,22 @@ describe("what lies over an exercise holds it still", () => {
     await act(async () => panels.closeFree());
     expect(session.paused).toBe(false);
     expect(session.togglePause).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets the session hear again only once the pause is off as well: a guitar lost meanwhile is noticed at that moment", async () => {
+    await act(async () => panels.openTool("tuner"));
+    seen = [];
+    await act(async () => panels.closeTool());
+    expect(seen[seen.length - 1]).toEqual({ suspended: false, paused: false });
+    expect(seen.filter((state) => state.paused && !state.suspended)).toEqual([]);
+  });
+
+  it("asks for calibration over settings that are open, and gives them back", async () => {
+    await act(async () => panels.openMenu());
+    await act(async () => panels.askCalib());
+    await act(async () => panels.closeCalib());
+    expect(panels.menu).toBe(true);
+    expect(session.paused).toBe(true);
   });
 
   it("keeps a session the player paused paused", async () => {

@@ -29,6 +29,8 @@ export function useRoomPanels({ parked, calibrate }: { parked: boolean; calibrat
     turnPad: (page: number) => change({ pad: page }),
     closePad: () => change({ pad: null }),
     openCalib: () => change({ calib: true, menu: false, pad: null }),
+    /** The app asks by itself, for an input it has not heard: whatever is open is still there afterwards. */
+    askCalib: () => change({ calib: true }),
     closeCalib: () => change({ calib: false }),
     openFree: () => change({ free: true, menu: false, pad: null }),
     closeFree: () => change({ free: false }),
@@ -38,17 +40,22 @@ export function useRoomPanels({ parked, calibrate }: { parked: boolean; calibrat
     closeTool: () => change({ tool: null }),
   }), [change]);
   const { menu, pad, calib, free, choosingTune, tool } = panels;
+  const covered = menu || pad !== null || calib || free || choosingTune || tool !== null || parked;
+  const [holding, setHolding] = useState(false);
   return {
     ...panels,
     ...actions,
     /** Something has the whole screen or the keyboard, so the screens between exercises must not listen. */
     busy: menu || calib || choosingTune || tool !== null,
-    covered: menu || pad !== null || calib || free || choosingTune || tool !== null || parked,
+    covered,
+    /** The session must not hear or play. It outlasts `covered` until the pause is off as well, so the session never sees one without the other. */
+    suspended: covered || holding,
+    setHolding,
   };
 }
 
 /** Pauses a session that gets covered, and carries on with it afterwards; one the player paused stays paused. */
-export function useHeldSession(session: SessionApi, covered: boolean): void {
+export function useHeldSession(session: SessionApi, { covered, setHolding }: Pick<RoomPanels, "covered" | "setHolding">): void {
   const latest = useRef(session);
   latest.current = session;
   const held = useRef(false);
@@ -58,10 +65,12 @@ export function useHeldSession(session: SessionApi, covered: boolean): void {
     if (covered) {
       if (!live || paused) return;
       held.current = true;
+      setHolding(true);
       togglePause();
     } else if (held.current) {
       held.current = false;
+      setHolding(false);
       if (live && paused) togglePause();
     }
-  }, [covered]);
+  }, [covered, setHolding]);
 }

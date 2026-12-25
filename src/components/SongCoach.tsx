@@ -110,8 +110,8 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
 
   const [direct] = useState(() => (autoStart ? planDirect({ deck, tuneId: sheet.id, focus, techniqueOnly: false, goal, scaleIds: room.scaleIds, skipSongs }, initialCardId, room.tuneIds) : null));
   const [course, setCourse] = useState<RoomCourse>(() => ({ blocks: direct?.blocks ?? [], gapIds: new Set() }));
-  const session = useSession(deck, room.tuneIds, input, { gap: course.gapIds, arrangementFingerprint: room.fingerprints.get(sheet.id), arrangementFingerprints: room.fingerprints, tempoBounds: goal?.tempo, suspended: panels.covered, initialQueue: direct?.ids });
-  useHeldSession(session, panels.covered);
+  const session = useSession(deck, room.tuneIds, input, { gap: course.gapIds, arrangementFingerprint: room.fingerprints.get(sheet.id), arrangementFingerprints: room.fingerprints, tempoBounds: goal?.tempo, suspended: panels.suspended, initialQueue: direct?.ids });
+  useHeldSession(session, panels);
   const { running, finished } = session;
   const live = running && !finished;
   const inExercise = live && !free;
@@ -119,7 +119,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
 
   const [chosenCard, setChosenCard] = useState(() => (direct ? undefined : initialCardId));
   const { plan, next, unavailable, cycleLength, lengthLabel } = useRoomPlan({ session, room, tuneId: sheet.id, focus, scope, setScope, focusedLaunch: launchFocus !== "all", chosenCard, visible: !live || menu, skipSongs });
-  const saved = useSavedSession({ session, deck, tuneId: sheet.id, focus, course, chosen: Boolean(chosenCard), panels: [menu, calib, tool, free, parked].join() });
+  const saved = useSavedSession({ session, deck, tuneId: sheet.id, focus, course, chosen: Boolean(chosenCard), panels: [menu, calib, tool, free, parked, panels.suspended].join() });
 
   // ---------- starting ----------
 
@@ -176,8 +176,8 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
   // ---------- leaving, and changing the tune ----------
 
   const leaveSession = () => {
+    saved.leave(); // first, so that closing free play does not wake the session it held
     if (free) flushSync(panels.closeFree); // commit free-play's saved visit before draining practice writes
-    saved.leave();
   };
   const leave = async () => {
     leaveSession();
@@ -238,7 +238,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
   const labels = useRoomLabels();
   const zoom = useScoreZoom(session.box); // Z / X, the +/− buttons, a pinch on the flowing score, or Settings
   const hasScore = Boolean(card && card.family !== "ear" && (card.view === "score" || card.view === "fretboard"));
-  const endCheck = useCalibrationCheck(input, !running && !choosingTune && !tool, panels.openCalib);
+  const endCheck = useCalibrationCheck(input, !running && !choosingTune && !tool, panels.askCalib);
   const endCalib = () => {
     endCheck();
     panels.closeCalib();

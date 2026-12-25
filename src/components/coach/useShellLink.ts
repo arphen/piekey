@@ -1,6 +1,6 @@
 // The practice room and the app around it: what the room tells the shell, and what the shell may ask of it.
 
-import { useEffect, useRef, type MutableRefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type MutableRefObject } from "react";
 import type { RoomTool } from "./shared";
 import type { RoomPanels } from "./useRoomPanels";
 
@@ -55,10 +55,11 @@ export function useShellLink({ parked = false, handle, onLive, onSurface, reques
     closeFree();
   }, [parked, closeTool, closeFree]);
 
-  // carried out once the room is in view
+  // Carried out once the room is in view, and before anything else happens in it: back from another tab for the
+  // tuner, the session it held must not start up in between.
   const ownServed = useRef(0);
   const served = servedBefore ?? ownServed;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!request || parked || served.current === request.serial) return;
     served.current = request.serial;
     carryOut(request.kind, latest.current.panels);

@@ -28,8 +28,9 @@ import { loadAppState, saveAppState } from "../song/resume";
 import { clearStorageError, getStoredItem, reportStorageError, setStoredItem } from "../storage";
 import { deviceTransferring } from "../sync/devices";
 import {
-  CurriculumView, EarHub, FocusView, FreePlayView, GuitarTools, LooperView, Opening, PracticeRoom, preloadRooms, ProgressView, RoomBoundary, ScalesView, SingView, StudioView, TriadsView, TuneView,
+  CurriculumView, EarHub, FocusView, FreePlayView, GuitarTools, LooperView, Opening, PracticeRoom, preloadRooms, ProgressView, ScalesView, SingView, StudioView, TriadsView, TuneView,
 } from "./rooms";
+import { RoomBoundary } from "./RoomBoundary";
 import { HOME, KEY_STORAGE, primaryTab, routeOf, stageReadySelector, TAB_CYCLE, tabRank, toPersistedRoom, trySaveTune, VALID_TABS, type PracticeLaunch, type Route, type ShellTool, type Tab } from "./route";
 import { TopBar } from "./TopBar";
 import { transitionScreen, type PressOrigin, type TransitionKind } from "./transition";

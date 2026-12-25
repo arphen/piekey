@@ -153,7 +153,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 
 ## src
 
-- `src/App.tsx` — `App:16`
+- `src/App.tsx` — `App:17`
 - `src/__tests__/attacks.test.ts`
 - `src/__tests__/audio-lifecycle.test.tsx`
 - `src/__tests__/audio-scoring.test.ts`
@@ -331,7 +331,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/coach/useRoomDeck.ts` — `RoomTune:18`, `RoomDeckOptions:23`, `RoomDeck:38`, `useRoomDeck:40`, `useDeckRenewal:109`
 - `src/components/coach/useRoomKeys.ts` — `useRoomKeys:33`
 - `src/components/coach/useRoomLabels.ts` — `useRoomLabels:17`
-- `src/components/coach/useRoomPanels.ts` — `RoomPanels:20`, `useRoomPanels:22`, `useHeldSession:51`
+- `src/components/coach/useRoomPanels.ts` — `RoomPanels:20`, `useRoomPanels:22`, `useHeldSession:58`
 - `src/components/coach/useRoomPlan.ts` — `RoomScope:10`, `useRoomPlan:27`
 - `src/components/coach/useRoomStage.ts` — `useRoomStage:27`
 - `src/components/coach/useSavedSession.ts` — `RoomCourse:11`, `useSavedSession:28`
@@ -475,9 +475,10 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/reading/index.ts` — `generateReading:1`, `readingToPattern:1`, `keySpecFor:1`, `READING_LEVELS:2`, `readingTitle:2`, `readingLevelFromExercise:2`
 - `src/reading/levels.ts` — `READING_LEVELS:3`, `readingTitle:11`, `readingLevelFromExercise:13`
 - `src/shell.css`
-- `src/shell/MainApp.tsx` — `MainApp:40`
+- `src/shell/MainApp.tsx` — `MainApp:41`
+- `src/shell/RoomBoundary.tsx` — `RoomBoundary:4`
 - `src/shell/TopBar.tsx` — `TopBarProps:77`, `TopBar:92`
-- `src/shell/rooms.tsx` — `PracticeRoom:12`, `TuneView:13`, `CurriculumView:14`, `ProgressView:15`, `FreePlayView:16`, `FocusView:17`, `ScalesView:18`, `TriadsView:19`, `EarHub:20`, `GuitarTools:21`, `LooperView:22`, `StudioView:23`, `SingView:24`, `preloadRooms:27`, `Opening:43`, `RoomBoundary:46`
+- `src/shell/rooms.tsx` — `PracticeRoom:12`, `TuneView:13`, `CurriculumView:14`, `ProgressView:15`, `FreePlayView:16`, `FocusView:17`, `ScalesView:18`, `TriadsView:19`, `EarHub:20`, `GuitarTools:21`, `LooperView:22`, `StudioView:23`, `SingView:24`, `preloadRooms:27`, `Opening:43`
 - `src/shell/route.ts` — `Tab:10`, `PracticeLaunch:11`, `Route:13`, `KEY_STORAGE:15`, `HOME:16`, `TABS:17`, `TAB_CYCLE:24`, `primaryTab:25`, `ShellTool:26`, `tabRank:27`, `BOUNDARY_SETTLED:50`, `stageReadySelector:51`, `routeOf:61`, `trySaveTune:65`, `VALID_TABS:67`, `toPersistedRoom:68`
 - `src/shell/styles.ts`
 - `src/shell/transition.ts` — `TransitionKind:5`, `PressOrigin:12`, `transitionScreen:32`

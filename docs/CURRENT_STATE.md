@@ -16,7 +16,7 @@ broken. Update it when a feature's status changes; dated delivery notes go in
 
 | Check | Result | Detail |
 | --- | --- | --- |
-| `make check` | **PASS** (2026-12-25) | Typecheck, repository map freshness, AST-based import cycles, ESLint hooks errors (`make lint-check`), and 78 suites / 810 tests, on Linux with Node 22. |
+| `make check` | **PASS** (2026-12-25) | Typecheck, repository map freshness, AST-based import cycles, ESLint hooks errors (`make lint-check`), and 78 suites / 813 tests, on Linux with Node 22. |
 | `npm run build:quiet` | **PASS** (2026-12-25) | TypeScript + Vite production build. The shell with Home is 0.9 MB of script, the phone's microphone page 0.3 MB, each room its own file (Vite still warns about files over 500 kB); the bundle drops `virtualGuitar.ts` and preserves `sync/journal` recorder registration. |
 | Focused iteration checks | **PASS** | Typecheck plus storage, goal/planner, session trust, recording, platform, scheduler, archive and mounted score-browsing suites passed while integrating. Full gate below supersedes individual iteration counts. |
 | Current browser preview | **PASS, bounded** | Prior review covered 320×844, 390×844 and 1440×1000. This continuation reviewed the guitar room/instruments at 1280×720 and 390×844: GPU water initialized, meter/count-in/pulse/subdivision/stop and tuner switching worked; manual tune choice moved Free play into the selected tune without showing the shell, and Ready opened embedded instruments. A fresh final load reported no console warnings/errors. Earlier intermediate HMR errors were resolved before this check. Viewport emulation is not a physical phone or instrument test. |
@@ -90,6 +90,7 @@ delivery notes there, newest first, and change this file only where a feature's 
 
 | Date | Area |
 | --- | --- |
+| 2026-12-25 | [Own review of the split](CHANGELOG.md#own-review-of-the-split-2026-12-25) |
 | 2026-12-25 | [Large files split](CHANGELOG.md#large-files-split-2026-12-25) |
 | 2026-12-25 | [Rooms on demand and a shorter top bar](CHANGELOG.md#rooms-on-demand-and-a-shorter-top-bar-2026-12-25) |
 | 2026-12-25 | [Third review pass](CHANGELOG.md#third-review-pass-2026-12-25) |

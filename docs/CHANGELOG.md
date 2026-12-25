@@ -6,6 +6,15 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Own review of the split (2026-12-25)
+
+The three entries below, checked by running old and new code next to each other on the same random input, and comparing what is shown, played and saved.
+
+- **Practice room (`coach/useRoomPanels.ts`, `useShellLink.ts`, `SongCoach.tsx`)**: four slips of the split, none in the version before it. An exercise whose guitar was unplugged while something lay over it went on without listening when that closed; it waits for the guitar again. Changing the tune from Free play, or going from another tab straight to an instrument, started the held exercise for a moment. Calibration that the app asks for by itself closed the settings that were open.
+- **Loading (`App.tsx`, `shell/RoomBoundary.tsx`)**: if the app itself cannot be fetched, the page says so and offers to open it again. It stayed dark.
+- **What was compared**: the session, 360 random runs of 90 steps (356 identical; in the other 4 a tempo change during the introduction no longer restarts its countdown); the looper's functions, 140 runs of 80 steps, and its screen, 60 runs of 80 (identical); the practice room, 124 runs. What still differs there is meant: "Practise this bar" goes on playing, a lost guitar is waited for after another tab too, opening settings puts the guitar menu away, and after an exercise begun from Free play the lobby offers today's session instead of an exercise chosen earlier.
+- **Verified:** `make check` (78 files, 813 tests), the production build, Chromium as in the entry below. **Not verified:** as below. The comparison used stand-ins for sound and the microphone.
+
 ## Large files split (2026-12-25)
 
 Third part of the review pass below. The six files it named were 1,300 to 3,900 lines long, and most of the bugs found sat in them.

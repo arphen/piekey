@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import { RoomBoundary } from "./shell/RoomBoundary";
 
 // Two apps behind one address: the fretboard, and the page a phone opens to be its microphone (#mic=…).
 // The phone needs a few kilobytes of it, so neither is loaded before it is known which one this is.
@@ -25,10 +26,13 @@ export default function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  if (micInvite) return (
-    <Suspense fallback={<p className="boot" role="status">Opening wireless microphone…</p>}>
-      <RemoteMicSender rawInvite={micInvite} onExit={() => setMicInvite(null)} />
-    </Suspense>
+  return (
+    <RoomBoundary>
+      {micInvite ? (
+        <Suspense fallback={<p className="boot" role="status">Opening wireless microphone…</p>}>
+          <RemoteMicSender rawInvite={micInvite} onExit={() => setMicInvite(null)} />
+        </Suspense>
+      ) : <Suspense fallback={null}><MainApp /></Suspense>}
+    </RoomBoundary>
   );
-  return <Suspense fallback={null}><MainApp /></Suspense>;
 }
