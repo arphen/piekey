@@ -95,7 +95,11 @@ export interface Store {
   credit?: Record<string, number>; // progress carried over from related exercises, in boxes
   meta?: { title: string; key: string }; // the tune, for views across tunes
   bars?: BarBook; // the tune's bars: how reliably each one lands and the tempo it held up at (bars.ts)
-  /** The shared credit this copy started from, so saving adds what was earned here to what others earned meanwhile. Never stored. */
+  /**
+   * The shared credit this copy started from, so saving adds what was earned here to what others earned meanwhile.
+   * Every copy made from one load shares it and saving moves it on, so saving an older copy again takes back exactly
+   * what the newer one had added. Never stored.
+   */
   [LOADED]?: { credit: Record<string, number> };
 }
 

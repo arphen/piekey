@@ -155,7 +155,7 @@ function parseChordName(raw: string): { rootStep: string; rootAlter: number; kin
     rootStep,
     rootAlter: alterOf(rootAcc),
     kind,
-    ...(add && (kind === "major" || kind === "minor") ? { add: Number(add) } : {}),
+    ...(add ? { add: Number(add) } : {}),
     ...(bassStep ? { bassStep, bassAlter: alterOf(bassAcc) } : {}),
   };
 }

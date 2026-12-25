@@ -31,9 +31,14 @@ interface DecodedPitched {
   readonly buffer: AudioBuffer;
 }
 
+interface DecodedDrum {
+  readonly gain: number;
+  readonly buffer: AudioBuffer;
+}
+
 interface DecodedBank {
   readonly pitched?: readonly DecodedPitched[];
-  readonly drums?: ReadonlyMap<DrumClipKind, readonly AudioBuffer[]>;
+  readonly drums?: ReadonlyMap<DrumClipKind, readonly DecodedDrum[]>;
 }
 
 const statuses = new Map<SpriteBankId, BankStatus>();
@@ -163,12 +168,12 @@ export function sliceSpriteClip(
 
 function decodeBankClips(ctx: BaseAudioContext, bank: SpriteBankId, sprite: AudioBuffer): DecodedBank {
   if (bank === "drums") {
-    const map = new Map<DrumClipKind, AudioBuffer[]>();
+    const map = new Map<DrumClipKind, DecodedDrum[]>();
     for (const clip of DRUM_SPRITES) {
-      const buf = sliceSpriteClip(ctx, sprite, clip.start, clip.dur);
+      const hit = { gain: clip.gain, buffer: sliceSpriteClip(ctx, sprite, clip.start, clip.dur) };
       const list = map.get(clip.kind);
-      if (list) list.push(buf);
-      else map.set(clip.kind, [buf]);
+      if (list) list.push(hit);
+      else map.set(clip.kind, [hit]);
     }
     return { drums: map };
   }
@@ -313,8 +318,8 @@ export function resolveGuitarSample(
     string: opts?.string,
     fret: opts?.fret,
   });
-  // Compensate soft layer's slightly gentler normalization so perceived level tracks cleanly
-  const gainScale = tone === "jazz" ? 1.12 : wantLayer === "soft" ? 1.08 : 1.0;
+  // The jazz tone's dark filter takes some level with it
+  const gainScale = picked.clip.gain * (tone === "jazz" ? 1.12 : 1);
 
   return {
     buffer: picked.buffer,
@@ -349,7 +354,7 @@ export function resolvePianoSample(midi: number, velocity = 0.78): ResolvedSampl
     detune,
     filterHz,
     filterQ: 0.68,
-    gainScale: wantLayer === "soft" ? 1.06 : 1.0,
+    gainScale: picked.clip.gain,
   };
 }
 
@@ -375,7 +380,7 @@ export function resolveBassSample(midi: number, velocity = 0.75): ResolvedSample
     detune,
     filterHz,
     filterQ: 0.72,
-    gainScale: 1.04,
+    gainScale: picked.clip.gain,
   };
 }
 
@@ -392,14 +397,14 @@ export function resolveDrumSample(kind: DrumClipKind): ResolvedSample | null {
   }
   const seq = drumRr.get(kind) ?? 0;
   drumRr.set(kind, seq + 1);
-  const buffer = list[seq % list.length];
+  const { buffer, gain } = list[seq % list.length];
   // Tiny micro-pitch variation (±10 cents) across hits makes repeated hats/shakers breathe organically
   const detune = roundRobinDetune(seq, kind === "kick" ? 2.5 : 5.5);
   return {
     buffer,
     rate: 1,
     detune,
-    gainScale: 1,
+    gainScale: gain,
   };
 }
 

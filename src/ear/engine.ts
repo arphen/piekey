@@ -116,8 +116,10 @@ function benchPan(midi: number, spread = 0.22): number {
   return Math.max(-spread, Math.min(spread, ((midi - 60) / 28) * spread));
 }
 
+const BUS_DB = -1.5;
+
 class Voices {
-  bus = createBus("band", -1.5);
+  bus = createBus("band", BUS_DB);
   shots = new OneShots();
 
   get out() {
@@ -151,7 +153,7 @@ class Voices {
   }
 
   strum(notes: number[], time: number, spread: number, vel: number, dur: number, direction: "down" | "up" = "down") {
-    const room = 0.32 * categoryRoomScale("band");
+    const room = 0.32 * categoryRoomScale("band", BUS_DB);
     playGuitarStrum(this.shots, notes, this.out, time, vel, dur, 0.36, {
       ...(room > 1e-4 ? { room } : {}),
       direction,
@@ -260,7 +262,7 @@ export class EarEngine {
   }
 
   private soundNote(v: Voices, e: NoteEvent, time: number) {
-    const scale = categoryRoomScale("band");
+    const scale = categoryRoomScale("band", BUS_DB);
     const dyad = e.midis.length > 1;
     const baseVel = e.vel ?? 0.85;
     e.midis.forEach((m, k) => {
@@ -286,7 +288,7 @@ export class EarEngine {
 
   private sound(v: Voices, e: PlayEvent, time: number) {
     const hold = Math.max(0.28, e.dur - 0.02);
-    const scale = categoryRoomScale("band");
+    const scale = categoryRoomScale("band", BUS_DB);
     if (e.bassOnly) {
       const room = 0.2 * scale;
       if (this.instrument === "piano") {
@@ -301,7 +303,7 @@ export class EarEngine {
       const room = 0.34 * scale;
       playPiano(v.shots, e.voicing.bass, v.out, time, 0.58, hold + 0.08, 0.46, room > 1e-4 ? { pan: benchPan(e.voicing.bass, 0.24), room } : { pan: benchPan(e.voicing.bass, 0.24) });
       // Subtle upright warmth underneath for clear root tracking on small speakers
-      playBass(v.shots, e.voicing.bass, v.out, time + 0.004, 0.24, hold, 0.24, scale > 1e-4 ? { room: 0.08 * scale } : undefined);
+      playBass(v.shots, e.voicing.bass, v.out, time, 0.24, hold, 0.24, scale > 1e-4 ? { room: 0.08 * scale } : undefined);
       e.voicing.upper.forEach((m, k) => {
         const pan = benchPan(m, 0.24);
         playPiano(v.shots, m, v.out, time + 0.008 + k * 0.013, 0.4, hold + 0.06, 0.46, room > 1e-4 ? { pan, room } : { pan });

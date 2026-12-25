@@ -3,6 +3,16 @@ import { biquad, mulberry32 } from "../audio/dsp";
 // Deterministic impulse-response synthesis for the looper's speaker cabinets and reverbs.
 // Pure typed-array math: no Web Audio nodes, so it runs once per sample rate and is cached by the caller.
 
+let table: { n: number; cos: Float64Array; sin: Float64Array } | null = null; // the last size: analysis runs thousands alike
+
+function twiddles(n: number) {
+  if (table?.n === n) return table;
+  const angle = (_: number, k: number) => (2 * Math.PI * k) / n;
+  const at = Array.from({ length: n >> 1 }, angle);
+  table = { n, cos: Float64Array.from(at, Math.cos), sin: Float64Array.from(at, Math.sin) };
+  return table;
+}
+
 /** In-place radix-2 complex FFT (length must be a power of two). `inverse` includes the 1/N scale. */
 export function fft(re: Float64Array, im: Float64Array, inverse = false): void {
   const n = re.length;
@@ -16,21 +26,15 @@ export function fft(re: Float64Array, im: Float64Array, inverse = false): void {
     }
   }
   // One twiddle table keeps long transforms accurate (a running product drifts).
-  const half = n >> 1;
-  const cos = new Float64Array(half);
-  const sin = new Float64Array(half);
+  const { cos, sin } = twiddles(n);
   const dir = inverse ? 1 : -1;
-  for (let k = 0; k < half; k++) {
-    cos[k] = Math.cos((2 * Math.PI * k) / n);
-    sin[k] = dir * Math.sin((2 * Math.PI * k) / n);
-  }
   for (let len = 2; len <= n; len <<= 1) {
     const h = len >> 1;
     const step = n / len;
     for (let i = 0; i < n; i += len) {
       for (let k = 0; k < h; k++) {
         const c = cos[k * step];
-        const s = sin[k * step];
+        const s = dir * sin[k * step];
         const a = i + k;
         const b = a + h;
         const xr = re[b] * c - im[b] * s;

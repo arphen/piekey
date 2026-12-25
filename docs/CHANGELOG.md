@@ -6,6 +6,24 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Sound: instruments, room, master and looper timing (2026-12-25)
+
+From a pasted list of sound findings. Each was measured first (offline renders in Chromium, loudness K-weighted, old against new).
+
+- **Instruments (`scripts/build-samples.py`, `public/audio/`, `spriteManifest.ts`)**: rebuilt from the CC0 sources. Notes of one instrument differed by up to 10 dB in loudness, the soft layer was louder than the firm one, notes were up to 27 cents off, and the bass stopped at D#2. Now every note is tuned, within about 0.3 dB of its neighbours, encoded at a higher quality and rings longer; the bass reaches G3 and comes from Meta Open Sound. The drums sit where the synthesised ones do, which the grooves were balanced with (the kick was 8 dB too quiet, the hats 6 dB too loud). 2.2 to 4.2 MB in all, still loaded on demand.
+- **Room (`room.ts`, `volume.ts`)**: a small room instead of a two-second dark tail (RT60 1.97 to 0.64 s, early against late -4 to +7 dB). Room sends follow their bus's level; cues had 6 dB, Tunes 2 dB and Ear 1.5 dB too much.
+- **Master (`context.ts`)**: gentler compressor and 4 dB of make-up instead of 6. A full band at 100 % is about 1 dB quieter and swells less after each beat. Finished recordings keep their level (`MAKEUP_TRIM`).
+- **Cues, Ear, Tunes**: chords in an interlude make way for each other, count-in ticks use the measured clock, the bass under a piano chord no longer starts 4 ms late, the count-in without a band is as loud as the one with it.
+- **Looper, finding picks (`onsets.ts`, new)**: the old detector took the ringing of low strings for new notes and missed strums over a ringing chord. On 24 phrases built from real guitar recordings (192 picks and strums) it found 108 with 95 false ones; now 183 with none, most between 3 ms early and 7 ms late. The length of a free loop was 53 ms off in the middle case and 0.4 s at worst; now 2 and 17 ms. And everything else built on it (Tighten, tempo estimate, latency check) gets better hits. Loops are read as loops, so a note on Beat 1 counts.
+- **Looper, Tighten (`dsp.ts`)**: swung eighths stay swung (at fast tempos they were pulled straight). The stretch compares grains without aliasing and ends on a whole grain.
+- **Looper, autotune (`autotune.ts`)**: marks follow the whole waveform instead of its highest sample, which jittered and buzzed (noise between the harmonics 13 to 20 dB lower on most test vowels, 3 dB on a low one). It no longer mistakes a loud second harmonic for the note, stays on one note through vibrato, and cannot spike between grains.
+- **Looper, small**: with the effects folded away `Shift+1`-`8` does nothing; exports ring out as long as the reverb does and fade out.
+- **Imports**: strings keep their order in Nashville and other re-entrant tunings; C7add13 is read as such.
+- **Small**: a repaired history also recognises names written with spaces; closing a dialog twice cannot take another one's keys.
+- **Checked and left**: the ceiling is not oversampled (that filter overshoots the ceiling). Saving an older copy of a tune's progress takes back the credit the newer one added, which is what undoing should do. Dither on 16-bit exports would sit below the noise of any recording. Autotune after Tighten works on finished audio either way.
+- **Not done**: splitting the 3 MB main bundle, and the `pond-flow` edge cases.
+- **Verified:** `make check` (74 files, 781 tests) and the production build; Chromium with a synthetic microphone: a session, a looper take and its export, the living pool, starting offline, the new instrument files loading in Free play. **Not verified:** by ear, a real guitar, voice, microphone or interface, a phone, Safari or Firefox.
+
 ## Second review pass (2026-12-25)
 
 From a pasted review of the entry below; each finding was checked against the code first.

@@ -13,7 +13,6 @@ import {
   cleanRawLoopTake,
   computeWaveformPeaks,
   conditionLoopTake,
-  detectLoopTransients,
   encodeWavStereo,
   estimatePocketShift,
   fitLooperRoundTripMs,
@@ -21,6 +20,7 @@ import {
   tightenLoopGroove,
   wrapLoopBuffer,
 } from "../looper/dsp";
+import { detectLoopTransients } from "../looper/onsets";
 import { LooperAudioEngine } from "../looper/engine";
 import {
   decodeLoopPcm16,

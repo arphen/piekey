@@ -47,7 +47,8 @@ export function useDialogFocus(ref: RefObject<HTMLElement>, open = true, onEscap
     stack.push(panel);
     window.addEventListener("keydown", onKey, true);
     return () => {
-      stack.splice(stack.lastIndexOf(panel), 1);
+      const place = stack.lastIndexOf(panel);
+      if (place >= 0) stack.splice(place, 1);
       window.removeEventListener("keydown", onKey, true);
       const at = document.activeElement;
       if (from?.isConnected && (!at || at === document.body || panel.contains(at))) from.focus({ preventScroll: true });

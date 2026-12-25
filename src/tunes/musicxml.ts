@@ -159,8 +159,8 @@ function chordSymbol(h: Element): string {
   for (const d of kids(h, "degree")) {
     if (text(d, "degree-type") === "subtract") continue;
     const degree = accStr(Math.round(num(d, "degree-alter") ?? 0)) + text(d, "degree-value");
-    // An added 9 on a plain triad is Cadd9; "C9" would be another chord
-    sym += (kind === "major" || kind === "minor") && text(d, "degree-type") === "add" && !sym.includes("add") && /^\d/.test(degree) ? `add${degree}` : degree;
+    // An added natural note is Cadd9 or C7add13: "C9" would be another chord, "C713" none at all
+    sym += text(d, "degree-type") === "add" && /^\d/.test(degree) ? `add${degree}` : degree;
   }
   const bass = child(h, "bass");
   if (bass) sym += `/${text(bass, "bass-step")}${accStr(Math.round(num(bass, "bass-alter") ?? 0))}`;
@@ -708,6 +708,11 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
   };
 }
 
+/** In string order, not pitch order: in Nashville tuning the fourth string sounds above the second. Some files number the lines from the top. */
+function topStringFirst(byLine: readonly number[]): number[] {
+  return byLine[0] > byLine[byLine.length - 1] ? [...byLine] : [...byLine].reverse();
+}
+
 function extractTuningAndCapo(
   root: Element,
   firstBarAttrs: Element[],
@@ -770,7 +775,7 @@ function extractTuningAndCapo(
 
   if (tuningMidis.length > 0) {
     const described = describeGuitarTuning(tuningMidis, tuningSpelled);
-    if (described) return { tuning: described.tuning, capo, isStandardTuning: described.isStandardTuning, open: [...tuningMidis].sort((a, b) => b - a) };
+    if (described) return { tuning: described.tuning, capo, isStandardTuning: described.isStandardTuning, open: topStringFirst(tuningMidis) };
   }
   if (miscTuning !== undefined) {
     return {

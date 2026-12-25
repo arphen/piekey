@@ -1,14 +1,9 @@
 import { biquad, dcBlock } from "../audio/dsp";
+import { detectLoopTransients, type LoopTransient } from "./onsets";
 
 // Pure, deterministic audio DSP for Piekey's human-forgiving guitar looper.
 // Zero DOM, React or AudioContext dependencies so every alignment, tail-wrap,
 // WSOLA groove-tightening and WAV export algorithm is fast and unit-testable.
-
-export interface LoopTransient {
-  sample: number;
-  timeS: number;
-  strength: number;
-}
 
 export interface CleanTakeOptions {
   highpassHz?: number;
@@ -301,118 +296,6 @@ export function normalizeStereoMix(
   return gain;
 }
 
-/**
- * Offline transient / pick-attack detector tuned for acoustic and electric guitar.
- * Uses high-frequency energy jumps + full-band energy rises over 128-sample blocks (~2.7 ms at 48 kHz),
- * refined backwards to the start of the rising edge.
- */
-export function detectLoopTransients(
-  samples: Float32Array,
-  sampleRate: number,
-  opts: { minGapMs?: number; sensitivity?: number } = {},
-): LoopTransient[] {
-  const block = 128;
-  const nBlocks = Math.floor(samples.length / block);
-  if (nBlocks < 6) return [];
-
-  const hf = new Float32Array(nBlocks);
-  const full = new Float32Array(nBlocks);
-  let maxFull = 0;
-  let maxHf = 0;
-
-  for (let b = 0; b < nBlocks; b++) {
-    const start = b * block;
-    let h = 0;
-    let f = 0;
-    for (let i = start; i < start + block; i++) {
-      const x = samples[i];
-      const d = i > 0 ? x - samples[i - 1] : 0;
-      h += d * d;
-      f += x * x;
-    }
-    hf[b] = h / block;
-    full[b] = f / block;
-    if (full[b] > maxFull) maxFull = full[b];
-    if (hf[b] > maxHf) maxHf = hf[b];
-  }
-
-  if (maxFull < 1e-6 || maxHf < 1e-8) return [];
-
-  // Build onset strength curve combining positive log-energy flux in both HF and full-band.
-  const flux = new Float32Array(nBlocks);
-  const eps = maxFull * 1e-4 + 1e-9;
-  const hfEps = maxHf * 1e-4 + 1e-10;
-  for (let b = 1; b < nBlocks; b++) {
-    const prevFull = b >= 2 ? (full[b - 1] + full[b - 2]) * 0.5 : full[b - 1];
-    const prevHf = b >= 2 ? (hf[b - 1] + hf[b - 2]) * 0.5 : hf[b - 1];
-    const dFull = Math.max(0, Math.log((full[b] + eps) / (prevFull + eps)));
-    const dHf = Math.max(0, Math.log((hf[b] + hfEps) / (prevHf + hfEps)));
-    // Weight by audibility so tiny noise-floor blips never register as strums.
-    const audibility = full[b] >= maxFull * 0.008 ? 1 : 0;
-    flux[b] = (dHf * 0.65 + dFull * 0.35) * audibility;
-  }
-
-  // Adaptive local threshold over a ±14-block (~±37 ms) neighborhood.
-  const minGapBlocks = Math.max(2, Math.round(((opts.minGapMs ?? 85) / 1000) * sampleRate / block));
-  const sens = opts.sensitivity ?? 1;
-  const baseThresh = 1.05 / Math.max(0.4, sens);
-  const transients: LoopTransient[] = [];
-  let lastBlock = -minGapBlocks;
-
-  for (let b = 1; b < nBlocks - 1; b++) {
-    const v = flux[b];
-    if (v < baseThresh) continue;
-    // Local peak within ±1 block.
-    if (v < flux[b - 1] || v < flux[b + 1]) continue;
-
-    // Local mean excluding the immediate peak.
-    const lo = Math.max(0, b - 14);
-    const hi = Math.min(nBlocks - 1, b + 14);
-    let sum = 0;
-    let count = 0;
-    for (let k = lo; k <= hi; k++) {
-      if (Math.abs(k - b) <= 1) continue;
-      sum += flux[k];
-      count++;
-    }
-    const localMean = count > 0 ? sum / count : 0;
-    if (v < localMean * 2.1 + baseThresh * 0.65) continue;
-
-    if (b - lastBlock < minGapBlocks) {
-      // Keep the stronger transient if two land within the refractory gap.
-      const prev = transients[transients.length - 1];
-      if (prev && v > prev.strength) {
-        const refined = refineAttackStart(samples, b * block, block);
-        transients[transients.length - 1] = { sample: refined, timeS: refined / sampleRate, strength: v };
-        lastBlock = b;
-      }
-      continue;
-    }
-
-    const refined = refineAttackStart(samples, b * block, block);
-    transients.push({ sample: refined, timeS: refined / sampleRate, strength: v });
-    lastBlock = b;
-  }
-
-  return transients;
-}
-
-/** Step back slightly inside a detected transient block to the true rising onset edge. */
-function refineAttackStart(samples: Float32Array, peakBlockStart: number, block: number): number {
-  const searchStart = Math.max(0, peakBlockStart - block * 2);
-  const searchEnd = Math.min(samples.length, peakBlockStart + block);
-  let peak = 0;
-  for (let i = searchStart; i < searchEnd; i++) {
-    const a = Math.abs(samples[i]);
-    if (a > peak) peak = a;
-  }
-  const thresh = peak * 0.14;
-  for (let i = searchStart; i < searchEnd; i++) {
-    if (Math.abs(samples[i]) >= thresh) return i;
-  }
-  return peakBlockStart;
-}
-
 /** Find the first clear guitar attack in a buffer (used to trim human hesitation in Free mode). */
 export function findFirstAttack(samples: Float32Array, sampleRate: number): number {
   const transients = detectLoopTransients(samples, sampleRate, { minGapMs: 70 });
@@ -681,7 +564,7 @@ export function alignFreeLoop(
   const cleaned = opts.unityGain
     ? cleanRawLoopTake(wrapped, sampleRate, opts.inputGainDb ?? 0)
     : conditionLoopTake(wrapped, sampleRate);
-  const loopTransients = detectLoopTransients(cleaned, sampleRate);
+  const loopTransients = detectLoopTransients(cleaned, sampleRate, { loops: true });
   const { bpm, bars } = estimateLoopBpm(loopSamples / sampleRate, beatsPerBar, loopTransients, opts.preferredBpm);
 
   return {
@@ -754,7 +637,7 @@ export function estimatePocketShift(
     return { shiftSamples: 0, shiftMs: 0, matchedCount: 0, medianScatterMs: 0 };
   }
 
-  const transients = detectLoopTransients(samples, sampleRate);
+  const transients = detectLoopTransients(samples, sampleRate, { loops: true });
   if (transients.length < 2) {
     return { shiftSamples: 0, shiftMs: 0, matchedCount: transients.length, medianScatterMs: 0 };
   }
@@ -810,10 +693,10 @@ function findBestPhaseMatch(
   const len = buf.length;
   let bestDelta = 0;
   let bestScore = -Infinity;
-  const stride = Math.max(1, Math.floor(winLen / 64));
-  const step = searchRadius > 160 ? 3 : 2;
-
-  for (let delta = -searchRadius; delta <= searchRadius; delta += step) {
+  // Coarse first, then sample by sample around the best. Every 3rd sample hears up to 8 kHz; thinner than that,
+  // pick noise folds down and decides the match.
+  const stride = 3;
+  const score = (delta: number) => {
     let dot = 0;
     let e1 = 0;
     let e2 = 0;
@@ -824,12 +707,17 @@ function findBestPhaseMatch(
       e1 += a * a;
       e2 += b * b;
     }
-    const score = dot / (Math.sqrt(e1 * e2) + 1e-9);
-    if (score > bestScore) {
-      bestScore = score;
+    return dot / (Math.sqrt(e1 * e2) + 1e-9);
+  };
+  const tryAt = (delta: number) => {
+    const found = score(delta);
+    if (found > bestScore) {
+      bestScore = found;
       bestDelta = delta;
     }
-  }
+  };
+  for (let delta = -searchRadius; delta <= searchRadius; delta += 4) tryAt(delta);
+  for (let delta = Math.max(-searchRadius, bestDelta - 3), to = Math.min(searchRadius, bestDelta + 3); delta <= to; delta++) tryAt(delta);
   return bestDelta;
 }
 
@@ -893,9 +781,12 @@ function wsolaStretchRegion(
 
   let outPos = hopOut;
   while (outPos < dstLen) {
+    // The last grain is a whole one and ends exactly where the source ends, so the next attack follows on
+    // without a step. It may overlap the one before by more than half: the weights even that out.
     const isLast = outPos + winLen >= dstLen;
+    if (isLast) outPos = dstLen - winLen;
     const nominalSrc = isLast
-      ? srcLen - Math.min(winLen, dstLen - outPos)
+      ? srcLen - winLen
       : Math.max(0, Math.min(srcLen - winLen, Math.round(outPos * scale)));
 
     let chosenSrc = nominalSrc;
@@ -956,7 +847,7 @@ export function tightenLoopGroove(
     return { buffer: shifted, alignedCount: 0, medianErrorBeforeMs: null, medianErrorAfterMs: null, markers: [] };
   }
 
-  const transients = detectLoopTransients(shifted, sampleRate);
+  const transients = detectLoopTransients(shifted, sampleRate, { loops: true });
   if (transients.length === 0) {
     return { buffer: shifted, alignedCount: 0, medianErrorBeforeMs: null, medianErrorAfterMs: null, markers: [] };
   }
@@ -983,7 +874,11 @@ export function tightenLoopGroove(
     const target = nearestMusicalTarget(tr.sample, len, stepSamples, opts.referenceTransients, refRadius);
     const delta = circularDelta(target, tr.sample, len);
     const absErrMs = (Math.abs(delta) / sampleRate) * 1000;
-    const withinCapture = Math.abs(delta) <= captureRadius && Math.abs(delta) > deadZoneSamples;
+    // Closer to a triplet than to the straight grid: that is swing, not a late eighth
+    const inBeat = ((tr.sample / (len / totalBeats)) % 1 + 1) % 1;
+    const toTriplet = Math.min(Math.abs(inBeat - 1 / 3), Math.abs(inBeat - 2 / 3)) * (len / totalBeats);
+    const swung = toTriplet < Math.abs(delta) && !(opts.referenceTransients?.length);
+    const withinCapture = !swung && Math.abs(delta) <= captureRadius && Math.abs(delta) > deadZoneSamples;
     const appliedDelta = withinCapture && strength > 0.01 ? Math.round(delta * strength) : 0;
     const dst = tr.sample + appliedDelta;
     const afterErrMs = (Math.abs(delta - appliedDelta) / sampleRate) * 1000;

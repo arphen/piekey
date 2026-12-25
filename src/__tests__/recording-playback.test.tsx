@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { MAKEUP_TRIM } from "../audio/volume";
 import type { SongSummary } from "../overview/summary";
 import { ProgressView } from "../components/ProgressView";
 
@@ -100,7 +101,7 @@ it("plays and compares through one shared output with reachable pause, restart a
   expect(media).toHaveLength(1);
   expect(sound.source.connect).toHaveBeenCalledWith(sound.gain);
   expect(sound.connect).toHaveBeenCalledWith(sound.gain, sound.destination);
-  expect(sound.gain.gain.value).toBeCloseTo(0.501, 3); // a finished recording does without the make-up gain
+  expect(sound.gain.gain.value).toBeCloseTo(MAKEUP_TRIM, 3); // a finished recording does without the make-up gain
   const audio = media[0];
   await act(async () => { audio.currentTime = 24; audio.dispatchEvent(new Event("timeupdate")); });
   await press("Pause reference recording");

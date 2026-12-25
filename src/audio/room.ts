@@ -1,30 +1,29 @@
 import * as Tone from "tone";
 import { biquad, mulberry32 } from "./dsp";
 
-// Warm, intimate wooden practice-room convolution bus.
-// Deterministic, synchronous stereo impulse response (~1.3 s): subtle early studio reflections
-// followed by a darkly damped stereo diffuse tail with lows high-passed out so bass stays tight.
-// One shared ConvolverNode per AudioContext; zero AudioWorklets.
+// A small wooden practice room as one convolution, shared by everything that sends to it.
+// Deterministic stereo impulse response: distinct first reflections off the near walls, the same sign in
+// both ears so nothing cancels in mono, then a short diffuse tail that is gone after about 0.7 s. Highs die
+// first, and lows are kept out so the bass stays tight. No AudioWorklets.
 
-const IR_SECONDS = 1.32;
+const IR_SECONDS = 0.95;
+const TAIL_S = 0.105; // time constant of the tail: 60 dB in 0.72 s
 const irCache = new Map<number, AudioBuffer>();
 const sends = new WeakMap<AudioContext, GainNode>();
 
-// Early reflection taps: [timeMs, leftGain, rightGain]
+// First reflections: [left ms, right ms, gain]. Each wall is heard by both ears, a little apart.
 const EARLY_TAPS: readonly [number, number, number][] = [
-  [11.4, 0.42, 0.24],
-  [15.8, -0.22, 0.39],
-  [21.2, 0.31, -0.27],
-  [27.5, -0.25, -0.33],
-  [33.9, 0.26, 0.19],
-  [41.3, -0.18, 0.24],
-  [48.7, 0.21, -0.17],
-  [56.4, -0.15, -0.19],
-  [65.1, 0.14, 0.12],
-  [74.2, -0.11, 0.13],
+  [6.1, 7.3, 0.6],
+  [9.8, 8.6, 0.52],
+  [12.9, 14.4, 0.43],
+  [18.7, 17.2, 0.36],
+  [23.3, 24.9, 0.3],
+  [30.8, 28.7, 0.24],
+  [37.1, 39.4, 0.19],
+  [46.6, 44.2, 0.15],
 ];
 
-/** Deterministic stereo impulse response for a warm wooden music studio. */
+/** Deterministic stereo impulse response of the practice room. */
 export function roomIrBuffer(ctx: BaseAudioContext): AudioBuffer {
   const sr = ctx.sampleRate;
   const cached = irCache.get(sr);
@@ -35,43 +34,37 @@ export function roomIrBuffer(ctx: BaseAudioContext): AudioBuffer {
   const left = buf.getChannelData(0);
   const right = buf.getChannelData(1);
 
-  // Early reflections: 3-sample smoothed warm wooden taps (never raw 1-sample metallic clicks)
-  for (const [ms, gl, gr] of EARLY_TAPS) {
-    const idx = Math.floor((ms / 1000) * sr);
-    if (idx <= 1 || idx >= len - 2) continue;
-    left[idx - 1] += gl * 0.25;
-    left[idx] += gl * 0.5;
-    left[idx + 1] += gl * 0.25;
-    right[idx - 1] += gr * 0.25;
-    right[idx] += gr * 0.5;
-    right[idx + 1] += gr * 0.25;
+  // Smoothed over about 0.1 ms: wood, not a click
+  const spread = Math.max(1, Math.round(sr * 0.00006));
+  const tap = (ch: Float32Array, ms: number, gain: number) => {
+    const at = Math.round((ms / 1000) * sr);
+    for (let k = -spread; k <= spread; k++) if (at + k >= 0 && at + k < len) ch[at + k] += (gain * (spread + 1 - Math.abs(k))) / (spread + 1) ** 2;
+  };
+  for (const [l, r, gain] of EARLY_TAPS) {
+    tap(left, l, gain);
+    tap(right, r, gain);
   }
 
-  // Late stereo-decorrelated diffuse tail with progressive air absorption
   const renderTail = (ch: Float32Array, seed: number) => {
     const rng = mulberry32(seed);
     let lp = 0;
     for (let i = 0; i < len; i++) {
-      const t = i / sr;
-      if (t < 0.018) continue;
-      const bloom = Math.min(1, (t - 0.018) / 0.04);
-      const decay = 0.68 * Math.exp(-(t - 0.018) / 0.21) + 0.32 * Math.exp(-(t - 0.018) / 0.42);
-      // Warm progressive damping: highs absorb faster as the tail decays
-      const damp = 0.16 + 0.32 * Math.exp(-t / 0.35);
-      const w = rng() * 2 - 1;
-      lp += damp * (w - lp);
-      ch[i] += lp * bloom * decay * 0.36;
+      const t = i / sr - 0.01;
+      if (t < 0) continue;
+      const damp = 0.14 + 0.4 * Math.exp(-t / 0.12);
+      lp += damp * (rng() * 2 - 1 - lp);
+      ch[i] += lp * Math.min(1, t / 0.02) * Math.exp(-t / TAIL_S) * 0.055;
     }
     biquad(ch, "highpass", 155, 0.707, sr);
-    biquad(ch, "lowpass", 3100, 0.68, sr);
-    const fade = Math.min(len, Math.floor(sr * 0.09));
+    biquad(ch, "lowpass", 4200, 0.68, sr);
+    const fade = Math.floor(sr * 0.09);
     for (let i = len - fade; i < len; i++) ch[i] *= (len - i) / fade;
   };
 
   renderTail(left, 0x51a7c0de);
   renderTail(right, 0x9b3e7f11);
 
-  // Normalize energy (L2 norm per channel ~0.52) so wet sends sit consistently in the mix
+  // The same energy per channel as ever (L2 norm 0.52), so the amounts sent to it keep their meaning
   let energy = 0;
   for (let i = 0; i < len; i++) energy += left[i] * left[i] + right[i] * right[i];
   const rmsEnergy = Math.sqrt(energy / 2);

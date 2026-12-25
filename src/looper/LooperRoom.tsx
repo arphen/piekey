@@ -730,7 +730,8 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
         }
       } else if (event.shiftKey && /^Digit[1-8]$/.test(event.code)) {
         // Shift+number: straight to that preset of the rig on show, whatever the keyboard layout types there
-        const { looper: l, rigTab: rig } = keyState.current;
+        const { looper: l, rigTab: rig, pedalsOpen: shown } = keyState.current;
+        if (!shown) return; // with the rack folded away nothing would show that the sound just changed
         const preset = (rig === "guitar" ? PEDALBOARD_PRESETS : VOCAL_BOARD_PRESETS)[Number(event.code.slice(5)) - 1];
         if (preset) {
           event.preventDefault();

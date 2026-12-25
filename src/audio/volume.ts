@@ -6,8 +6,8 @@ import * as Tone from "tone";
 //
 // Gain staging:
 // - The master bus sits between the gentle bus compressor and the limiter (-1.5 dBFS).
-// - At 100%, BASE_MAKEUP_DB (+6 dB) restores the headroom lost to per-voice attenuation and
-//   compression so Piekey sits at a comfortable level alongside other desktop apps.
+// - At 100%, BASE_MAKEUP_DB (+4 dB) restores the headroom lost to per-voice attenuation, so Piekey sits at
+//   a comfortable level alongside other desktop apps. With more, a full band leans on the limiter all the time.
 // - Below 100%, a perceptual curve (x^1.8) gives even loudness steps down to silence.
 // - Above 100% (101–200%, "Boost"), up to +10 dB of clean drive pushes into the safety limiter
 //   without digital clipping.
@@ -32,7 +32,7 @@ export const MIN_MASTER = 0;
 export const MAX_MASTER = 200;
 export const MIN_CATEGORY = 0;
 export const MAX_CATEGORY = 150;
-export const BASE_MAKEUP_DB = 6;
+export const BASE_MAKEUP_DB = 4;
 /** For finished recordings: takes the make-up gain, which is there for quiet synthesised voices, back out. */
 export const MAKEUP_TRIM = 10 ** (-BASE_MAKEUP_DB / 20);
 export const MASTER_PRESETS = [50, 100, 150, 200] as const;
@@ -84,11 +84,14 @@ export function categoryOffsetDb(level: number): number {
   return ((l - 100) / 50) * 6;
 }
 
-/** Scale factor for pre-fader room sends so wet reverb tracks the category slider cleanly. */
-export function categoryRoomScale(category: AudioCategory): number {
+/**
+ * Scale for a room send. Voices send before their bus, so the send has to follow what the bus does to the dry
+ * sound: the balance slider and the bus's own offset (`createBus`). Without the offset the room is that much louder.
+ */
+export function categoryRoomScale(category: AudioCategory, busOffsetDb = 0): number {
   const l = readAudioVolume()[category];
   if (l <= 0) return 0;
-  return 10 ** (categoryOffsetDb(l) / 20);
+  return 10 ** ((busOffsetDb + categoryOffsetDb(l)) / 20);
 }
 
 /** SpeechSynthesis utterance volume (0..1), honoring master volume, mute and cues balance. */

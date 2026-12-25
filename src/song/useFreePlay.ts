@@ -1,4 +1,4 @@
-import { heardPerf, inputLag, PAINT_LEAD_S } from "../audio/latency";
+import { ctxToPerf, heardPerf, inputLag, PAINT_LEAD_S } from "../audio/latency";
 import { createAttacks } from "../listen/attacks";
 import { getStoredItem, setStoredItem } from "../storage";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -533,12 +533,7 @@ export function useFreePlay(input: InputApi, active: boolean) {
     const shots = new OneShots();
     stopClick.current = () => shots.stopAll();
     const ctx = Tone.getContext().rawContext as AudioContext;
-    const perfOf = (time: number) => {
-      const stamp = ctx.getOutputTimestamp?.();
-      return stamp && stamp.contextTime && stamp.performanceTime
-        ? stamp.performanceTime + (time - stamp.contextTime) * 1000
-        : performance.now() + (time - ctx.currentTime + (ctx.outputLatency ?? 0.05)) * 1000;
-    };
+    const perfOf = (time: number) => ctxToPerf(ctx, time);
     const s0 = st.current;
     quietClock(s0);
     s0.readAt = s0.n + 2 * READ_BEATS;
@@ -616,10 +611,10 @@ export function useFreePlay(input: InputApi, active: boolean) {
           const t = s.nextTime;
           if (inBar === 0 && !s.band && s.bandOn && s.vamp.length && s.lock.streak >= BAND_AFTER && s.lock.mood === "locked") s.band = true;
           const accent = inBar === 0;
-          const clickRoom = 0.05 * categoryRoomScale("click");
+          const clickRoom = 0.05 * categoryRoomScale("click", -3);
           shots.play(clickBuffer(accent), clickBus.node, t, s.band ? (accent ? 0.4 : 0.22) : accent ? 0.9 : 0.55, undefined, 0.04, clickRoom > 1e-4 ? { room: clickRoom } : undefined);
           if (s.band) {
-            const bandScale = categoryRoomScale("band");
+            const bandScale = categoryRoomScale("band", -3);
             const chord = s.vamp[Math.floor(s.n / 4) % s.vamp.length];
             if (inBar === 0) {
               const mid = (chord.pad.length - 1) / 2;

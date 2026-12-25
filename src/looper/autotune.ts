@@ -97,7 +97,7 @@ export function detectVocalPitchFrame(
   // Downsample inner sum stride slightly for 48 kHz speed while preserving full lag accuracy.
   const stride = sampleRate >= 44100 ? 2 : 1;
 
-  for (let tau = minLag; tau <= maxLag; tau++) {
+  for (let tau = 1; tau <= maxLag; tau++) {
     let sum = 0;
     for (let j = 0; j < half; j += stride) {
       const d = samples[start + j] - samples[start + j + tau];
@@ -111,10 +111,8 @@ export function detectVocalPitchFrame(
   cmndf[0] = 1;
   let running = 0;
   for (let tau = 1; tau <= maxLag; tau++) {
-    // Approximate low-tau energy cleanly using first computed tau when tau < minLag
-    const val = tau < minLag ? diff[minLag] : diff[tau];
-    running += val;
-    cmndf[tau] = running > 1e-12 ? (val * tau) / running : 1;
+    running += diff[tau];
+    cmndf[tau] = running > 1e-12 ? (diff[tau] * tau) / running : 1;
   }
 
   // Find first local minimum below the YIN voicing threshold (0.18).
@@ -139,6 +137,16 @@ export function detectVocalPitchFrame(
   }
   if (bestTau < 0) return null;
 
+  // A vowel whose second harmonic is the loud one nearly repeats at half its period too. If the full period
+  // fits far better, that is the note; a truly shorter period fits equally well at both.
+  if (cmndf[bestTau] > 0.03) {
+    let twice = -1;
+    for (let tau = 2 * bestTau - 3; tau <= Math.min(maxLag - 1, 2 * bestTau + 3); tau++) {
+      if (twice < 0 || cmndf[tau] < cmndf[twice]) twice = tau;
+    }
+    if (twice > 0 && cmndf[twice] < cmndf[bestTau] * 0.3) bestTau = twice;
+  }
+
   // Parabolic interpolation around bestTau for sub-sample period accuracy.
   const y0 = cmndf[bestTau - 1];
   const y1 = cmndf[bestTau];
@@ -150,6 +158,42 @@ export function detectVocalPitchFrame(
   if (hz < 75 || hz > 950) return null;
 
   return { hz, period, confidence: Math.max(0, Math.min(1, 1 - y1)) };
+}
+
+/** The signal between two samples (cubic). */
+function readBetween(x: Float32Array, at: number): number {
+  const i = Math.floor(at);
+  const f = at - i;
+  const s = (k: number) => (k >= 0 && k < x.length ? x[k] : 0);
+  const a = s(i - 1), b = s(i), c = s(i + 1), d = s(i + 2);
+  return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
+}
+
+/** How far after `at` the waveform repeats, near `period`. */
+function matchPeriod(x: Float32Array, at: number, period: number): number {
+  const from = Math.round(at);
+  const half = Math.round(period * 0.6);
+  const reach = Math.max(2, Math.round(period * 0.08));
+  const nominal = Math.round(period);
+  const alike = (lag: number) => {
+    let dot = 0, a2 = 0, b2 = 0;
+    for (let k = -half; k <= half; k++) {
+      const a = x[from + k] ?? 0, b = x[from + k + lag] ?? 0;
+      dot += a * b;
+      a2 += a * a;
+      b2 += b * b;
+    }
+    return dot / (Math.sqrt(a2 * b2) + 1e-12);
+  };
+  const scores: number[] = [];
+  let best = 0;
+  for (let d = -reach - 1; d <= reach + 1; d++) scores.push(alike(nominal + d));
+  for (let i = 1; i < scores.length - 1; i++) if (scores[i] > scores[best || 1]) best = i;
+  best ||= 1;
+  const [l, m, r] = [scores[best - 1], scores[best], scores[best + 1]];
+  const bend = l - 2 * m + r;
+  const shift = bend < -1e-12 ? Math.max(-0.5, Math.min(0.5, (0.5 * (l - r)) / bend)) : 0;
+  return nominal - reach - 1 + best + shift;
 }
 
 /**
@@ -213,6 +257,7 @@ export function applyVocalAutotune(
   // Retune smoothing: 100% strength = near-instant pop snap (alpha=0.85), 50% = natural smooth vocal glide (alpha=0.42).
   const ratioAlpha = 0.25 + strength * 0.62;
   let curRatio = 1;
+  let target = 0;
   let anyShifted = false;
 
   for (let f = 0; f < nFrames; f++) {
@@ -221,7 +266,10 @@ export function applyVocalAutotune(
       continue;
     }
     const midi = smoothMidi[f];
-    const target = snapMidiToScale(midi, settings.key, settings.scale);
+    const nearest = snapMidiToScale(midi, settings.key, settings.scale);
+    // Vibrato that brushes the halfway point between two notes stays on the note it was on
+    const sameBreath = f > 0 && cleanVoiced[f - 1];
+    if (!sameBreath || Math.abs(target - midi) - Math.abs(nearest - midi) > 0.2) target = nearest;
     const delta = target - midi;
     // Clamp correction to ±3.5 semitones so tracking glitches never cause wild pitch jumps.
     const clampedDelta = Math.max(-3.5, Math.min(3.5, delta));
@@ -264,42 +312,25 @@ export function applyVocalAutotune(
         return Math.max(0.75, Math.min(1.35, frameRatio[fi] || 1));
       };
 
-      // 1. Place analysis pitch marks locked to local waveform maxima across the voiced island.
+      // 1. Analysis marks, one per glottal period, at fractional positions. Each is found by matching the
+      // waveform around the one before it: picking the highest sample instead lands on a different ripple
+      // every few periods, and that jitter is heard as a buzz.
       const marks: number[] = [];
       const markPeriods: number[] = [];
+      const p0 = periodAt(segStart);
       let t = segStart;
-      const p0 = periodAt(t);
-      // Anchor first mark to local positive peak inside first period.
-      let firstPeak = t;
-      let firstVal = -Infinity;
-      const firstLim = Math.min(segEnd - 1, Math.round(t + p0));
-      for (let i = t; i <= firstLim; i++) {
-        if (input[i] > firstVal) {
-          firstVal = input[i];
-          firstPeak = i;
+      for (let i = segStart, top = -Infinity; i <= Math.min(segEnd - 1, Math.round(segStart + p0)); i++) {
+        if (input[i] > top) {
+          top = input[i];
+          t = i;
         }
       }
-      t = firstPeak;
-
       while (t < segEnd) {
         const per = periodAt(t);
         marks.push(t);
         markPeriods.push(per);
-        const nominalNext = t + per;
-        if (nominalNext >= segEnd) break;
-        // Refine next mark to local waveform peak within ±22% of period for phase coherence.
-        const searchR = Math.max(2, Math.round(per * 0.22));
-        const lo = Math.max(Math.round(t + per * 0.65), Math.round(nominalNext - searchR));
-        const hi = Math.min(segEnd - 1, Math.round(nominalNext + searchR));
-        let bestIdx = Math.round(nominalNext);
-        let bestVal = -Infinity;
-        for (let i = lo; i <= hi; i++) {
-          if (input[i] > bestVal) {
-            bestVal = input[i];
-            bestIdx = i;
-          }
-        }
-        t = bestIdx;
+        if (t + per >= segEnd) break;
+        t += matchPeriod(input, t, per);
       }
 
       // 2. Synthesize pitch-shifted island via Hann-windowed overlap-add!
@@ -318,30 +349,27 @@ export function applyVocalAutotune(
           const srcMark = marks[markIdx];
           const srcPer = markPeriods[markIdx];
           const ratio = ratioAt(synPos);
-          const halfWin = Math.max(12, Math.round(srcPer));
-          const fullWin = halfWin * 2;
+          const halfWin = Math.max(12, srcPer);
 
-          for (let k = -halfWin; k <= halfWin; k++) {
-            const dstGlobal = Math.round(synPos) + k;
-            const dstLocal = dstGlobal - segStart;
-            const srcGlobal = srcMark + k;
-            if (dstLocal < 0 || dstLocal >= segLen || srcGlobal < 0 || srcGlobal >= len) continue;
+          const from = Math.max(segStart, Math.ceil(synPos - halfWin));
+          const to = Math.min(segEnd - 1, Math.floor(synPos + halfWin));
+          for (let i = from; i <= to; i++) {
+            const k = i - synPos;
             const w = 0.5 * (1 + Math.cos((Math.PI * k) / halfWin));
-            syn[dstLocal] += input[srcGlobal] * w;
-            wSum[dstLocal] += w;
+            syn[i - segStart] += readBetween(input, srcMark + k) * w;
+            wSum[i - segStart] += w;
           }
 
           // Advance synthesis pitch mark by T_out = T_in / ratio (preserving exact time alignment!).
-          const stepOut = Math.max(10, srcPer / ratio);
-          if (fullWin <= 0) break;
-          synPos += stepOut;
+          synPos += Math.max(10, srcPer / ratio);
         }
 
         // Normalize overlap-add weights and blend seamlessly at voiced/unvoiced edges.
         const edge = Math.min(xfadeSamples, Math.floor(segLen * 0.25));
         for (let i = 0; i < segLen; i++) {
           if (wSum[i] < 1e-4) continue;
-          const val = syn[i] / wSum[i];
+          // Between two grains set further apart the weights dip: dividing by a small one would make a spike
+          const val = syn[i] / Math.max(wSum[i], 0.7);
           let blend = 1;
           if (edge > 2) {
             if (i < edge) blend = 0.5 - 0.5 * Math.cos((Math.PI * i) / edge);

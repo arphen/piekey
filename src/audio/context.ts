@@ -17,6 +17,19 @@ import { attachMasterVolume } from "./volume";
 let ready = false;
 let context: Tone.Context | null = null;
 
+/** The master bus on `dest`. Returns the volume the player's setting works on; `keep` sees every node, for disposal. */
+export function buildMaster(dest: ReturnType<typeof Tone.getDestination>, keep: <T extends Tone.ToneAudioNode>(node: T) => T = (node) => node): Tone.Volume {
+  const hpf = keep(new Tone.Filter({ frequency: 28, type: "highpass", rolloff: -12 }));
+  // Barely there: it used to work from -22 dBFS on, so the whole band swelled up again after every beat
+  const comp = keep(new Tone.Compressor({ threshold: -10, ratio: 1.6, knee: 10, attack: 0.03, release: 0.35 }));
+  const master = keep(new Tone.Volume(0));
+  const limiter = keep(new Tone.Compressor(LIMITER));
+  const trim = keep(new Tone.Gain(10 ** (-LIMITER_MAKEUP_DB / 20) / CEILING_RANGE));
+  const ceiling = keep(new Tone.WaveShaper(ceilingShape, 8193));
+  dest.chain(hpf, comp, master, limiter, trim, ceiling);
+  return master;
+}
+
 export function ensureAudio(): void {
   if (ready) return;
   const made: Tone.ToneAudioNode[] = [];
@@ -31,14 +44,7 @@ export function ensureAudio(): void {
     }
     const dest = Tone.getDestination();
     dest.volume.value = 0;
-    const hpf = keep(new Tone.Filter({ frequency: 28, type: "highpass", rolloff: -12 }));
-    const comp = keep(new Tone.Compressor({ threshold: -15, ratio: 2.0, knee: 14, attack: 0.018, release: 0.22 }));
-    const master = keep(new Tone.Volume(0));
-    const limiter = keep(new Tone.Compressor(LIMITER));
-    const trim = keep(new Tone.Gain(10 ** (-LIMITER_MAKEUP_DB / 20) / CEILING_RANGE));
-    const ceiling = keep(new Tone.WaveShaper(ceilingShape, 8193));
-    dest.chain(hpf, comp, master, limiter, trim, ceiling);
-    attachMasterVolume(master);
+    attachMasterVolume(buildMaster(dest, keep));
     ready = true;
   } catch {
     // no Web Audio (tests), or the browser had none to give just now: the next call tries again

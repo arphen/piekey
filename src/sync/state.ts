@@ -55,7 +55,8 @@ function displayValue(key: string, raw: string | null): string | null {
 async function repairDamagedHistory(): Promise<void> {
   const damaged = damagedHistory();
   if (!damaged.length) return;
-  const named = (key: string) => damaged.some(({ raw }) => raw.includes(`"key":${JSON.stringify(key)}`));
+  const mentioned = new Set(damaged.flatMap(({ raw }) => [...raw.matchAll(/"key"\s*:\s*("(?:[^"\\]|\\.)*")/g)].map((found) => found[1])));
+  const named = (key: string) => mentioned.has(JSON.stringify(key));
   const tunes = await loadCompleteLibraryAsync();
   const { transactions } = await readSyncJournal();
   const projection = projectTransactions(transactions);

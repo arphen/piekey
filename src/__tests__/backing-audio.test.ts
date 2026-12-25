@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MAKEUP_TRIM } from "../audio/volume";
 
 const audio = vi.hoisted(() => ({
   now: 0,
@@ -119,7 +120,7 @@ describe("a recording that plays along", () => {
   it("starts nothing once the recording is over, and takes the master's make-up gain back out", () => {
     const p = player(song(2));
     p.follow(pass(0));
-    expect(last().gain?.value).toBeCloseTo(0.85 / 2, 2);
+    expect(last().gain?.value).toBeCloseTo(0.85 * MAKEUP_TRIM, 3);
     audio.sources = [];
     p.follow({ beat: 30, time: 40, spb: 1, pass: 1 });
     p.follow({ beat: 31, time: 41, spb: 1, pass: 1 });

@@ -77,6 +77,7 @@ const CHORD_FRAMES = 2; // frames of the whole chord ringing that count as playe
 const CHORD_GATE_RMS = 0.002;
 const STRIKE_RATIO = 1.7; // louder than the quietest of the last few frames by this much: a new attack
 const HOLD_MS = 650; // a finished pass keeps its colours this long into the next one
+const BUS_DB = -2; // each of the three buses
 const ROOM_PLUCK = { room: 0.22 };
 const ROOM_KEYS = { room: 0.26 };
 const ROOM_BASS = { room: 0.06 };
@@ -87,7 +88,7 @@ const ROOM_SHAKER = { pan: -0.22, room: 0.13 };
 const ROOM_CLICK = { room: 0.05 };
 const withRoom = (opts: PlayOptions, cat: AudioCategory): PlayOptions => {
   if (!opts.room) return opts;
-  const scaled = opts.room * categoryRoomScale(cat);
+  const scaled = opts.room * categoryRoomScale(cat, BUS_DB);
   return scaled > 1e-4 ? { ...opts, room: scaled } : { pan: opts.pan };
 };
 
@@ -337,9 +338,9 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
       for (const g of t.guide ?? []) if (g.t >= from && g.t < from + length) pluckBuffer(g.midi);
 
       const buses = {
-        melody: createBus("melody", -2),
-        band: createBus("band", -2),
-        click: createBus("click", -2),
+        melody: createBus("melody", BUS_DB),
+        band: createBus("band", BUS_DB),
+        click: createBus("click", BUS_DB),
       };
       const melodyOut = buses.melody.node;
       const bandOut = buses.band.node;
@@ -363,7 +364,7 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
         for (let part = 0; part < beatDiv; part++) {
           const when = t0 - (countBeats - k - part / beatDiv) * spb0;
           if (part === 0) {
-            shots.play(clickBuffer(k === 0), clickOut, when, mixRef.current.pulse ? 0.44 : 0.6, undefined, 0.04, withRoom(ROOM_CLICK, "click"));
+            shots.play(clickBuffer(k === 0), clickOut, when, mixRef.current.pulse ? 0.44 : k === 0 ? 0.6 : 0.48, undefined, 0.04, withRoom(ROOM_CLICK, "click"));
           } else {
             if (mixRef.current.pulse) playDrum(shots, "shaker", bandOut, when, beatDiv === 4 && part % 2 === 1 ? 0.24 : 0.34, 0.05, withRoom(ROOM_SHAKER, "band"));
             shots.play(clickBuffer(false), clickOut, when, beatDiv === 4 && part % 2 === 1 ? 0.16 : 0.22, undefined, 0.04, withRoom(ROOM_CLICK, "click"));
@@ -591,7 +592,7 @@ export function usePlayback(tl: Timeline, mix: PlaybackMix, input: InputApi, sco
               const when = c.t + part / division;
               if (!inRange(when, lo, hi)) continue;
               const isPickup = part === 0 && when >= tailPickupFrom - 1e-9;
-              if (!quiet(when)) shots.play(clickBuffer(part === 0 && (c.accent || isPickup)), clickOut, at(when), part ? 0.18 : c.accent ? 0.56 : isPickup ? 0.48 : 0.36, undefined, 0.04, withRoom(ROOM_CLICK, "click"));
+              if (!quiet(when)) shots.play(clickBuffer(part === 0 && (c.accent || isPickup)), clickOut, at(when), part ? 0.18 : c.accent ? 0.56 : isPickup ? 0.48 : 0.42, undefined, 0.04, withRoom(ROOM_CLICK, "click"));
               else if (m.pulse && part === 0) pulse(c);
             }
           }

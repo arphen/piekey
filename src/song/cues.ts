@@ -1,5 +1,6 @@
 import * as Tone from "tone";
 import { ensureAudio } from "../audio/context";
+import { ctxToPerf } from "../audio/latency";
 import { awaitGuitarToneReady } from "../audio/sampleBank";
 import { clickBuffer, harmonicBuffer, OneShots, padBuffer, type PlayOptions } from "../audio/samples";
 import type { GuitarTone } from "../audio/tone";
@@ -17,9 +18,11 @@ let pads: OneShots | null = null; // the harmony pad, on its own so one chord ca
 let out: ManagedBus | null = null;
 let previewBus: ManagedBus | null = null;
 
+const CUE_DB = -6;
+
 const cueOpts = (opts: PlayOptions): PlayOptions => {
   if (!opts.room) return opts;
-  const scaled = opts.room * categoryRoomScale("click");
+  const scaled = opts.room * categoryRoomScale("click", CUE_DB);
   return scaled > 1e-4 ? { ...opts, room: scaled } : { pan: opts.pan };
 };
 
@@ -29,7 +32,7 @@ function ready(): { shots: OneShots; pads: OneShots; out: Tone.Volume; now: numb
     if (Tone.getContext().state !== "running") return null; // only after a click has unlocked audio
     shots ??= new OneShots();
     pads ??= new OneShots();
-    out ??= createBus("click", -6);
+    out ??= createBus("click", CUE_DB);
     return { shots, pads, out: out.node, now: Tone.now() + 0.03 };
   } catch {
     return null;
@@ -45,7 +48,7 @@ export async function previewSound(tone?: GuitarTone): Promise<void> {
     shots ??= new OneShots();
     previewBus ??= createBus("melody", -2);
     const now = Tone.now() + 0.03;
-    const scale = categoryRoomScale("melody");
+    const scale = categoryRoomScale("melody", -2);
     // Lush open Aadd9 guitar voicing: A2–E3–B3–C#4–E4
     const notes = [45, 52, 59, 61, 64];
     playGuitarStrum(shots, notes, previewBus.node, now, 0.62, 1.9, 0.48, {
@@ -89,7 +92,7 @@ export function tickIn(ms: number): boolean {
   const a = ready();
   if (!a) return false;
   const ctx = Tone.getContext().rawContext as AudioContext;
-  const lead = ms / 1000 - (ctx.outputLatency ?? 0.02);
+  const lead = ms / 1000 - (ctxToPerf(ctx, ctx.currentTime) - performance.now()) / 1000;
   if (lead < 0.01) return false;
   a.shots.play(clickBuffer(false), a.out, ctx.currentTime + lead, 0.52, undefined, 0.04, cueOpts({ room: 0.05 }));
   return true;
@@ -154,18 +157,19 @@ export function interlude(tonic: number, minor: boolean): number {
   const away = minor ? [-4, 3, 12, 15 + 4] : [5, 12, 17 + 4, 24];
   const step = 0.16;
   let t = a.now + 0.2;
-  const strum = (ivs: number[], gain: number) => {
+  const strum = (ivs: number[], gain: number, last = false) => {
     const mid = (ivs.length - 1) / 2;
+    const lasts = ivs.length * step + 0.35;
     ivs.forEach((iv, i) => {
       const pan = ((i - mid) / Math.max(1, mid)) * 0.18;
-      playGuitar(a.shots, root + iv, a.out, t + i * step, gain, 3.0, 0.9, cueOpts({ pan, room: 0.34 }));
+      playGuitar(a.shots, root + iv, a.out, t + i * step, gain, last ? 3.0 : lasts - i * step, last ? 0.9 : 0.5, cueOpts({ pan, room: 0.34 }));
     });
-    a.shots.play(padBuffer(root + ivs[0]), a.out, t, 0.16, 2.8, 0.85, cueOpts({ room: 0.36 }));
-    t += ivs.length * step + 0.35;
+    a.shots.play(padBuffer(root + ivs[0]), a.out, t, 0.16, last ? 2.8 : lasts, last ? 0.85 : 0.5, cueOpts({ room: 0.36 }));
+    t += lasts; // one chord makes way for the next: all fourteen strings together would clash
   };
   strum(home, 0.36);
   strum(away, 0.28);
-  strum([0, 7, 12 + third, 19, 24], 0.32);
+  strum([0, 7, 12 + third, 19, 24], 0.32, true);
   return Math.round((t - a.now) * 1000 + 900);
 }
 

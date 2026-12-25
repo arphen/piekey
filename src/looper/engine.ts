@@ -294,6 +294,7 @@ export interface TransportPhase {
 
 /** Crossfade between two versions of a playing track, and the fade when a track stops. */
 const SWAP_FADE_S = 0.012;
+const GROOVE_DB = -2;
 /** Changes to playing audio are booked this far ahead: the audio thread works in bursts of up to ~25 ms. */
 const SWAP_LEAD_S = 0.04;
 
@@ -407,7 +408,7 @@ export class LooperAudioEngine {
       this.masterGain = g;
     }
     if (!this.grooveBus) {
-      this.grooveBus = createBus("band", -2);
+      this.grooveBus = createBus("band", GROOVE_DB);
     }
     return raw.sampleRate;
   }
@@ -980,7 +981,7 @@ export class LooperAudioEngine {
 
   private playCountClick(accent: boolean, t: number): void {
     if (!this.grooveBus) return;
-    const room = 0.06 * categoryRoomScale("band");
+    const room = 0.06 * categoryRoomScale("band", GROOVE_DB);
     this.countShots.play(clickBuffer(accent), this.grooveBus.node, t, accent ? 0.72 : 0.48, undefined, 0.03, room > 1e-4 ? { room } : undefined);
   }
 
@@ -1615,10 +1616,16 @@ export class LooperAudioEngine {
   private exportTailS(layers: readonly { fx: LayerFx; tone: LayerTone }[]): number {
     let tail = 0;
     for (const { fx, tone } of layers) {
-      if (fx.delay > 1) tail = Math.max(tail, 2);
-      if (layerReverbSend(fx) > 0) tail = Math.max(tail, layerReverbType(fx, tone) === "hall" ? 2.6 : 1.6);
+      if (fx.delay > 1) tail = Math.max(tail, 3);
+      if (layerReverbSend(fx) > 0) tail = Math.max(tail, layerReverbType(fx, tone) === "hall" ? 3.7 : 2.4); // as long as they ring (fxDsp.ts)
     }
     return tail;
+  }
+
+  /** Whatever still rings when the file ends goes out over the last stretch of the tail instead of being cut off. */
+  private fadeOut(channels: readonly Float32Array[], tailS: number): void {
+    const n = Math.round(this.sampleRate * Math.min(0.6, tailS / 3));
+    for (const ch of channels) for (let i = 0; i < n; i++) ch[ch.length - n + i] *= 0.5 * (1 + Math.cos((Math.PI * (i + 1)) / n));
   }
 
   /** WAV export with every per-track effect, reverb and Song Blocks. */
@@ -1671,6 +1678,7 @@ export class LooperAudioEngine {
       const rendered = await off.startRendering();
       const outL = rendered.getChannelData(0).slice(pre);
       const outR = rendered.getChannelData(1).slice(pre);
+      this.fadeOut([outL, outR], this.exportTailS(audible));
       normalizeStereoMix(outL, outR);
       return encodeWavStereo(outL, outR, sr);
     } catch {
@@ -1764,6 +1772,7 @@ export class LooperAudioEngine {
       const rendered = await off.startRendering();
       const outL = rendered.getChannelData(0).slice(pre);
       const outR = rendered.getChannelData(1).slice(pre);
+      this.fadeOut([outL, outR], this.exportTailS(tracks.flat()));
       normalizeStereoMix(outL, outR);
       return encodeWavStereo(outL, outR, sr);
     } catch {
@@ -2019,7 +2028,7 @@ export class LooperAudioEngine {
     const schedule = () => {
       if (!this.transportPlaying || !this.rawCtx || !this.grooveBus) return;
       const grooveOut = this.grooveBus.node;
-      const roomScale = categoryRoomScale("band");
+      const roomScale = categoryRoomScale("band", GROOVE_DB);
       const grooveRoom = (room: number, pan?: number) => {
         const scaled = room * roomScale;
         return scaled > 1e-4 ? (pan !== undefined ? { pan, room: scaled } : { room: scaled }) : pan !== undefined ? { pan } : undefined;

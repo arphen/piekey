@@ -395,7 +395,7 @@ describe("durable journal and projection", () => {
     await state.captureSnapshot();
     const journal = await import("../sync/journal");
     await journal.withSyncSuppressed(() => library.saveLibrary([entry("kept")], undefined, false));
-    localStorage.setItem("fretboard-sync-outbox-v1:cut", '{"token":"cut","at":1,"changes":[{"kind":"tune","key":"gone","before":"{');
+    localStorage.setItem("fretboard-sync-outbox-v1:cut", '{"token":"cut","at":1,"changes":[{"kind":"tune", "key" : "gone", "before":"{');
     localStorage.setItem("fretboard-sync-outbox-v1:empty", "");
     const write = localStorage.setItem.bind(localStorage);
     vi.spyOn(localStorage, "setItem").mockImplementation((name, value) => { if (name.startsWith("fretboard-sync")) throw new Error("QuotaExceededError"); write(name, value); });

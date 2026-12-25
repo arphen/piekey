@@ -27,7 +27,6 @@ import {
   blendDryWet,
   cleanRawLoopTake,
   computeWaveformPeaks,
-  detectLoopTransients,
   earlyPickSamples,
   estimatePocketShift,
   fitLooperRoundTripMs,
@@ -36,6 +35,7 @@ import {
   type TightenMarker,
   type WaveformBucket,
 } from "./dsp";
+import { detectLoopTransients } from "./onsets";
 import { Tuner } from "./tuner";
 import { LooperAudioEngine, type ExportPartSection, type LayerPlaybackConfig, type TransportPhase } from "./engine";
 import {
@@ -958,7 +958,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
             alignedCount = res.alignedCount;
             medianErrorBeforeMs = res.medianErrorBeforeMs;
             medianErrorAfterMs = res.medianErrorAfterMs;
-            transientSamples = detectLoopTransients(processedBuffer, targetSr).map((t) => t.sample);
+            transientSamples = detectLoopTransients(processedBuffer, targetSr, { loops: true }).map((t) => t.sample);
           }
 
           restoredLayers.push({
@@ -1301,7 +1301,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         layer.alignedCount = res.alignedCount;
         layer.medianErrorBeforeMs = res.medianErrorBeforeMs;
         layer.medianErrorAfterMs = res.medianErrorAfterMs;
-        layer.transientSamples = detectLoopTransients(buf, sr).map((t) => t.sample);
+        layer.transientSamples = detectLoopTransients(buf, sr, { loops: true }).map((t) => t.sample);
       }
       if (layer.autotune.amount > 0) tuneLayer(layer, buf, sr);
       else putLayerAudio(layer, buf);

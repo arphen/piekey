@@ -184,6 +184,16 @@ describe("MusicXML interpreted for practice", () => {
     expect(sheet.bars[0].chordSymbols).toEqual(["Cadd9"]);
   });
 
+  it("keeps the strings of a re-entrant tuning in their own order, and an added note on a seventh chord apart from its number", () => {
+    // Nashville: the lower four strings an octave up, so the third string is the highest but one
+    const tuning = [["E", 3], ["A", 3], ["D", 4], ["G", 4], ["B", 3], ["E", 4]].map(([step, octave], i) => `<staff-tuning line="${i + 1}"><tuning-step>${step}</tuning-step><tuning-octave>${octave}</tuning-octave></staff-tuning>`).join("");
+    const third = '<note><pitch><step>A</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type><notations><technical><string>3</string><fret>0</fret></technical></notations></note>';
+    const chord = '<harmony><root><root-step>C</root-step></root><kind>dominant</kind><degree><degree-value>13</degree-value><degree-alter>0</degree-alter><degree-type>add</degree-type></degree></harmony>';
+    const sheet = parseMusicXml(score(`<measure number="1">${attributes.replace("</attributes>", `<staff-details>${tuning}<capo>2</capo></staff-details></attributes>`)}${chord}${third}</measure>`));
+    expect(sheet.bars[0].notes[0]).toMatchObject({ string: 2, fret: 2 });
+    expect(sheet.bars[0].chordSymbols).toEqual(["C7add13"]);
+  });
+
   it("rejects invalid numeric movements before generating notes or exercises", () => {
     expect(() => parseMusicXml(score(`<measure>${attributes}<forward><duration>oops</duration></forward>${note("C")}</measure>`))).toThrow("not a number");
     expect(() => parseMusicXml(score(`<measure>${attributes}<backup><duration>2</duration></backup>${note("C")}</measure>`))).toThrow("outside its measure");

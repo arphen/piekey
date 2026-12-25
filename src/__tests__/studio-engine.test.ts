@@ -62,7 +62,7 @@ vi.mock("tone", () => ({
 }));
 vi.mock("../audio/context", () => ({ ensureAudio: vi.fn() }));
 
-import { resetAudioVolumeForTests, setAudioVolume } from "../audio/volume";
+import { BASE_MAKEUP_DB, resetAudioVolumeForTests, setAudioVolume } from "../audio/volume";
 import { LooperAudioEngine } from "../looper/engine";
 import { defaultLayerFx } from "../looper/presets";
 import { renderProjectMix } from "../studio/encode";
@@ -111,9 +111,9 @@ describe("studio playback", () => {
     expect(audio.buses[0].value).toBe(-Infinity);
 
     await e.startPlayback([track("a"), track("b", { muted: true })], 0, 1, null, () => undefined);
-    expect(inside(e).masterGain.gain.value * 10 ** (6 / 20)).toBeCloseTo(1, 5);
+    expect(inside(e).masterGain.gain.value * 10 ** (BASE_MAKEUP_DB / 20)).toBeCloseTo(1, 5);
     e.updateLiveTrack("b", { muted: false });
-    expect(inside(e).masterGain.gain.value * 10 ** (6 / 20)).toBeCloseTo(1 / Math.sqrt(1.35), 5);
+    expect(inside(e).masterGain.gain.value * 10 ** (BASE_MAKEUP_DB / 20)).toBeCloseTo(1 / Math.sqrt(1.35), 5);
     e.dispose();
   });
 
