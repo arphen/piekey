@@ -342,11 +342,14 @@ function voiceShare(s: VocalBoardState): number {
   return clamp(1 - revDip - delayDip, 0.3, 1);
 }
 
-/** Reverb amount on the track's scale. It also hears the doubles and repeats, so it takes back what they add. */
+/**
+ * Reverb amount on the track's scale, which ends at 100: more in the headphones than a track can have would
+ * not be in the recording. It also hears the doubles and repeats, so it takes back what they add.
+ */
 function reverbAmount(s: VocalBoardState): number {
   const doubles = s.doubler.on ? (s.doubler.mix / 100) * DOUBLER_LEVEL : 0;
   const repeats = s.delay.on ? s.delay.mix / 100 : 0;
-  return (s.reverb.mix * VOCAL_REVERB_LIFT) / Math.sqrt(voiceShare(s) ** 2 + doubles ** 2 + repeats ** 2);
+  return Math.min(100, (s.reverb.mix * VOCAL_REVERB_LIFT) / Math.sqrt(voiceShare(s) ** 2 + doubles ** 2 + repeats ** 2));
 }
 
 /** `inMono`: each ping-pong repeat sounds in one ear only; folded to the middle it needs 3 dB to stay as loud. */

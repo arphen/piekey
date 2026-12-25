@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { listTakes, takeAudio, type TakeMeta } from "../audio/recorder";
 import { latencyMeasured } from "../audio/latency";
 import { useTakePlayback } from "../audio/useTakePlayback";
-import { allStores, BOXES, loadStore, today } from "../song/leitner";
+import { allStores, BOXES, loadStore, sharedProgress, today } from "../song/leitner";
 import type { AttemptConditions } from "../song/leitner";
 import { AXES, type Axis, type SkillProfile } from "../song/profile";
 import { buildPracticeDashboard, explainScheduling, type DailyPracticeCell, type PracticeDashboard, type SchedulerExplanation } from "../overview/dashboard";
@@ -707,7 +707,7 @@ export function ProgressView({ onOpenSong, onStartPractice }: { onOpenSong(tuneI
 
   const dashboard = useMemo(() => {
     const stores = allStores();
-    return buildPracticeDashboard(stores, day, latencyMeasured(), freeInsights);
+    return buildPracticeDashboard(stores, day, latencyMeasured(), freeInsights, sharedProgress(stores).cards);
   }, [day, songs, freeInsights]);
 
   const schedulerInsight = useMemo(() => {

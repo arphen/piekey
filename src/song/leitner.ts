@@ -84,6 +84,8 @@ export interface SessionEntry {
   share?: number; // notes landed over the session, 0..1
 }
 
+const LOADED = Symbol("loaded");
+
 export interface Store {
   v: 1;
   cards: Record<string, CardState>;
@@ -93,6 +95,8 @@ export interface Store {
   credit?: Record<string, number>; // progress carried over from related exercises, in boxes
   meta?: { title: string; key: string }; // the tune, for views across tunes
   bars?: BarBook; // the tune's bars: how reliably each one lands and the tempo it held up at (bars.ts)
+  /** The shared credit this copy started from, so saving adds what was earned here to what others earned meanwhile. Never stored. */
+  [LOADED]?: { credit: Record<string, number> };
 }
 
 export const BOX_DAYS = [0, 0, 1, 3, 7, 21]; // by box
@@ -162,7 +166,8 @@ export function loadStore(tuneId: string): Store {
     const best = Math.max(own?.bestCleanBpm ?? 0, st.bestCleanBpm ?? 0);
     cards[id] = best ? { ...next, bestCleanBpm: best } : next;
   }
-  return { ...store, cards, credit: { ...store.credit, ...shared.credit } };
+  const credit = { ...store.credit, ...shared.credit };
+  return { ...store, cards, credit, [LOADED]: { credit } };
 }
 
 export function saveStore(tuneId: string, s: Store) {
@@ -179,12 +184,24 @@ export function saveStore(tuneId: string, s: Store) {
       const was = before?.cards[id];
       // Only what this save changed, and never over plays another tune or window has added since
       const mine = !known || (!same(st, was) && (st.seen >= known.seen || same(known, was)));
-      const next = mine ? st : known;
+      let next = mine ? st : known;
+      // Accepted or restored elsewhere while this copy was open: that choice stands
+      if (mine && known && was && Boolean(st.excluded) === Boolean(was.excluded) && Boolean(known.excluded) !== Boolean(st.excluded)) {
+        const { excluded: _own, ...rest } = st;
+        next = { ...rest, due: known.due, ...(known.excluded ? { excluded: true } : {}) };
+      }
       const best = Math.max(st.bestCleanBpm ?? 0, known?.bestCleanBpm ?? 0);
       shared.cards[id] = best ? { ...next, bestCleanBpm: best } : next;
     }
-    for (const [id, c] of Object.entries(s.credit ?? {})) if (isShared(id) && (shared.credit[id] === undefined || c !== before?.credit?.[id])) shared.credit[id] = c;
+    const start = s[LOADED];
+    for (const [id, c] of Object.entries(s.credit ?? {})) if (isShared(id)) {
+      const known = shared.credit[id];
+      if (known === undefined) shared.credit[id] = c;
+      else if (start) shared.credit[id] = Math.round(Math.max(0, Math.min(MAX_CREDIT, known + c - (start.credit[id] ?? 0))) * 100) / 100;
+      else if (c !== before?.credit?.[id]) shared.credit[id] = c;
+    }
     setStoredItem(SHARED, JSON.stringify(shared));
+    if (start) start.credit = { ...s.credit };
   } catch (error) {
     reportStorageError(key(tuneId), error);
   }
@@ -275,7 +292,12 @@ export function sharedProgress(stores = allStores()): { cards: Record<string, Ca
   const { cards, credit } = loadSharedSkills();
   const known = new Set(Object.keys(credit)); // the shared box owns the credit; a tune's copy may be old
   for (const { store } of stores) {
-    for (const [id, state] of Object.entries(store.cards)) if (isShared(id) && (!cards[id] || state.seen > cards[id].seen)) cards[id] = state;
+    for (const [id, state] of Object.entries(store.cards)) if (isShared(id)) {
+      const known = cards[id];
+      const next = !known || state.seen > known.seen ? state : known;
+      const best = Math.max(state.bestCleanBpm ?? 0, known?.bestCleanBpm ?? 0);
+      cards[id] = best ? { ...next, bestCleanBpm: best } : next;
+    }
     for (const [id, c] of Object.entries(store.credit ?? {})) if (isShared(id) && !known.has(id)) credit[id] = Math.max(credit[id] ?? 0, c);
   }
   return { cards, credit };

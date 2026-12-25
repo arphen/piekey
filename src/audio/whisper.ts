@@ -116,7 +116,7 @@ export function hushWhisper(): void {
   if (!voice) return;
   const now = voice.level.context.currentTime;
   voice.level.gain.setTargetAtTime(0, now, 0.015);
-  for (const clip of voice.clips) clip.stop(now + 0.1);
+  for (const clip of voice.clips) try { clip.stop(now + 0.1); } catch { /* it had ended already */ }
 }
 
 export interface WhisperOptions {
@@ -134,6 +134,7 @@ export async function playWhisper(key: WhisperKey, opts: WhisperOptions = {}): P
   const ctx = rawContext();
   if (!ctx) return false;
   hushWhisper();
+  if (speechVolume() <= 0) return false; // muted: nothing to load either
   const mine = turn;
   const bank = await ensureWhisperBank();
   if (!bank || mine !== turn || speechVolume() <= 0) return false;

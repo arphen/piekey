@@ -152,6 +152,7 @@ export function buildPracticeDashboard(
   day: string,
   latencyOk = true,
   freeInsights?: FreePlayInsights | null,
+  shared: Record<string, CardState> = {}, // the player's own exercises, also those no tune here has
 ): PracticeDashboard {
   const attempts = allAttempts(stores);
   const profile = buildProfile(attempts, day, latencyOk);
@@ -258,7 +259,7 @@ export function buildPracticeDashboard(
   let dueCards = 0;
 
   // the player's own exercises are in every tune's box: the copy with most plays behind it counts, once
-  const cards = new Map<string, { id: string; state: CardState }>();
+  const cards = new Map<string, { id: string; state: CardState }>(Object.entries(shared).map(([id, state]) => [id, { id, state }]));
   for (const { tuneId, store } of stores) {
     for (const [id, state] of Object.entries(store.cards ?? {})) {
       const key = isShared(id) ? id : `${tuneId}::${id}`;

@@ -277,6 +277,29 @@ describe("session assessment trust", () => {
     expect(session.store.history).toHaveLength(2);
   });
 
+  it("counts a visit once when the session is ended on it and carried on, and the next exercise on its own", async () => {
+    input.status = "listening";
+    const cards = deck.cards.filter((c) => c.family === "melody" && c.view === "score" && !c.once && !c.run && !c.memory).slice(0, 2);
+    const seen = (at: number) => loadStore(sheet.id).cards[cards[at].id]?.seen ?? 0;
+    const bank = async (at: number) => {
+      await act(async () => session.go("time"));
+      await act(async () => vi.advanceTimersByTime(950));
+      await pass(cards[at]);
+      expect(session.bankedBpm).not.toBeNull();
+    };
+    await act(async () => session.begin(cards.map((c) => c.id)));
+    await bank(0);
+    await act(async () => session.finish());
+    await act(async () => { expect(session.resume()).toBe(true); });
+    await act(async () => session.next());
+    expect(session.outcome).toMatchObject({ id: cards[0].id, result: "clean" });
+    await act(async () => session.next());
+    expect(session.card?.id).toBe(cards[1].id);
+    await bank(1);
+    await act(async () => { session.exit(); });
+    expect([seen(0), seen(1)]).toEqual([1, 1]);
+  });
+
   it("uses the learner's tempo range when restoring and adjusting an exercise", async () => {
     options = { tempoBounds: { minBpm: 30, targetBpm: 35 } };
     input.status = "listening";

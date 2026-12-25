@@ -31,6 +31,7 @@ const network = vi.hoisted(() => {
   }
 
   const peers = new Map<string, FakePeer>();
+  const lost = { type: null as string | null }; // messages of this type never arrive
 
   class FakeDataChannel extends Events {
     open = false;
@@ -40,6 +41,7 @@ const network = vi.hoisted(() => {
     }
     send(payload: unknown) {
       const cloned = structuredClone(payload);
+      if (lost.type && (payload as { type?: string }).type === lost.type) return;
       queueMicrotask(() => {
         if (this.other?.open) this.other.emit("data", cloned);
       });
@@ -174,7 +176,7 @@ const network = vi.hoisted(() => {
     }
   }
 
-  return { FakePeer, peers };
+  return { FakePeer, peers, lost };
 });
 
 vi.mock("peerjs", () => ({ default: network.FakePeer }));
@@ -471,5 +473,36 @@ describe("useInput wireless phone mic integration", () => {
     expect(input.status).toBe("listening");
     expect(input.remoteMic!.status).toBe("connected");
     expect(input.stream?.()).toBe(secondAudio.stream);
+  });
+
+  it("lets the paired phone back in after the code expired even when an acceptance got lost on the way", async () => {
+    await act(async () => {
+      input.remoteMic!.setAppUrl("https://arphen.github.io/piekey/");
+      await input.remoteMic!.startHosting();
+    });
+    const invite = decodeRemoteMicInvite(input.remoteMic!.inviteUrl!);
+    const join = async (options?: { allowExpiredReconnect: boolean }) => {
+      const sender = createRemoteMicSender({ deviceName: "iPhone", connectionTimeoutMs: 200 });
+      senders.push(sender);
+      let result: unknown = "connected";
+      await act(async () => {
+        await sender.connect(invite, makeFakeStream("phone").stream, options).catch((error: Error) => { result = error.message; });
+        await new Promise((r) => setTimeout(r, 40));
+      });
+      return result;
+    };
+    const drop = () => act(async () => {
+      for (const peer of network.peers.values()) if (peer.id.startsWith("piekey-phone-")) peer.destroy();
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    expect(await join()).toBe("connected");
+    await drop();
+    const later = vi.spyOn(Date, "now").mockReturnValue(invite.expiresAt + 1000);
+    network.lost.type = "accept";
+    expect(await join({ allowExpiredReconnect: true })).not.toBe("connected");
+    network.lost.type = null;
+    await drop();
+    expect(await join({ allowExpiredReconnect: true })).toBe("connected");
+    later.mockRestore();
   });
 });

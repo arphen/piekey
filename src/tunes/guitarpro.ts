@@ -75,7 +75,7 @@ function propOf(el: Element, name: string): Element | null {
   return kids(props, "Property").find((p) => p.getAttribute("name") === name) ?? null;
 }
 
-function parseChordName(raw: string): { rootStep: string; rootAlter: number; kind: string; bassStep?: string; bassAlter?: number } | null {
+function parseChordName(raw: string): { rootStep: string; rootAlter: number; kind: string; add?: number; bassStep?: string; bassAlter?: number } | null {
   const s = clean(raw).replace(/♯/g, "#").replace(/♭/g, "b");
   const m = s.match(/^([A-G])([#b]?)(.*?)(?:\/([A-G])([#b]?))?$/);
   if (!m) return null;
@@ -136,7 +136,8 @@ function parseChordName(raw: string): { rootStep: string; rootAlter: number; kin
     "-7b5": "half-diminished",
     "m7-5": "half-diminished",
   };
-  let kind = kindMap[q];
+  const add = /add(2|4|9|11|13)$/.exec(q)?.[1];
+  let kind = kindMap[add ? q.replace(/add\d+$/, "") : q];
   if (!kind) {
     const rest = q.replace(/^(?:maj|min|m|-)/, "");
     if (/^(?:m(?!aj)|-)/.test(q)) kind = /^7.*[b♭-]5/.test(rest) ? "half-diminished" : rest.startsWith("13") ? "minor-13th" : rest.startsWith("11") ? "minor-11th" : rest.startsWith("9") ? "minor-ninth" : rest.startsWith("7") ? "minor-seventh" : rest.startsWith("6") ? "minor-sixth" : "minor";
@@ -154,6 +155,7 @@ function parseChordName(raw: string): { rootStep: string; rootAlter: number; kin
     rootStep,
     rootAlter: alterOf(rootAcc),
     kind,
+    ...(add && (kind === "major" || kind === "minor") ? { add: Number(add) } : {}),
     ...(bassStep ? { bassStep, bassAlter: alterOf(bassAcc) } : {}),
   };
 }
@@ -165,8 +167,9 @@ function harmonyXml(name: string, offsetDivs = 0): string {
   const bass = parsed.bassStep
     ? `<bass><bass-step>${parsed.bassStep}</bass-step>${parsed.bassAlter ? `<bass-alter>${parsed.bassAlter}</bass-alter>` : ""}</bass>`
     : "";
+  const added = parsed.add ? `<degree><degree-value>${parsed.add}</degree-value><degree-alter>0</degree-alter><degree-type>add</degree-type></degree>` : "";
   const offset = offsetDivs > 0 ? `<offset>${Math.round(offsetDivs)}</offset>` : "";
-  return `<harmony><root><root-step>${parsed.rootStep}</root-step>${rootAlter}</root><kind>${parsed.kind}</kind>${bass}${offset}</harmony>`;
+  return `<harmony><root><root-step>${parsed.rootStep}</root-step>${rootAlter}</root><kind>${parsed.kind}</kind>${bass}${added}${offset}</harmony>`;
 }
 
 interface RhythmInfo {

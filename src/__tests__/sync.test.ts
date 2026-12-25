@@ -387,6 +387,23 @@ describe("durable journal and projection", () => {
     expect((await state.mergeSnapshot(snapshot)).changes).toBe(0);
   });
 
+  it("repairs an unreadable outbox entry without needing room for it, and keeps the deletion it names", async () => {
+    const entry = (id: string) => ({ id, name: id, xml });
+    const library = await import("../tunes/library");
+    await library.saveLibrary([entry("kept"), entry("gone"), entry("lost")]);
+    const state = await import("../sync/state");
+    await state.captureSnapshot();
+    const journal = await import("../sync/journal");
+    await journal.withSyncSuppressed(() => library.saveLibrary([entry("kept")], undefined, false));
+    localStorage.setItem("fretboard-sync-outbox-v1:cut", '{"token":"cut","at":1,"changes":[{"kind":"tune","key":"gone","before":"{');
+    localStorage.setItem("fretboard-sync-outbox-v1:empty", "");
+    const write = localStorage.setItem.bind(localStorage);
+    vi.spyOn(localStorage, "setItem").mockImplementation((name, value) => { if (name.startsWith("fretboard-sync")) throw new Error("QuotaExceededError"); write(name, value); });
+    const { transactions } = await state.captureSnapshot();
+    expect(projectTransactions(transactions).tunes.map((tune) => tune.id)).toEqual(["kept", "lost"]); // nothing says "lost" was deleted
+    expect(outboxes()).toHaveLength(0);
+  });
+
   it("durably retains an incoming union through quota failure and repairs it on an exchange with no new IDs", async () => {
     const initial = store(), after = store(card(3, 2, 2), [...initial.history, attempt("remote")]);
     localStorage.setItem(key, JSON.stringify(initial));

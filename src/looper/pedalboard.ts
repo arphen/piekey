@@ -821,6 +821,12 @@ export class LiveGuitarRig {
       const wetMonitorGain = ctx.createGain();
       const levelGain = ctx.createGain();
       const panNode = typeof ctx.createStereoPanner === "function" ? ctx.createStereoPanner() : null;
+      if (panNode) {
+        // As the looper's panners (Tone's context sets this itself): otherwise a sound that is still mono comes
+        // out 3 dB quieter, and jumps up when a stereo effect is switched on
+        panNode.channelCount = 2;
+        panNode.channelCountMode = "explicit";
+      }
       const postAnalyser = ctx.createAnalyser();
       postAnalyser.fftSize = 256;
       const muteGain = ctx.createGain();

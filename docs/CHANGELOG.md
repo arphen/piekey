@@ -6,6 +6,24 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Second review pass (2026-12-25)
+
+From a pasted review of the entry below; each finding was checked against the code first.
+
+- **Checks**: `make check` failed with copies of the source in `Claude outputs/` (now ignored by git and the map; `vitest.config.ts` only runs tests under `src/`) and on Node 26, whose own empty `localStorage` hid the test page's (`kit/browserStorage.ts`).
+- **Output device (`src/audio/output.ts`)**: with two choices in quick succession, the slower first one was remembered. The last one is now.
+- **Devices and practice (`App.tsx`)**: closing Devices calls off an opening still waiting for the room to save; the open tool and the chosen tune change only once the room has let go.
+- **Exchange history (`src/sync/`)**: an unreadable outbox entry is repaired without needing free storage, also an empty one, and a deletion it names stays deleted. A score that is missing without being named there is kept. Preserved copies always get a valid id.
+- **Headphones (`pedalboard.ts`, `vocalboard.ts`)**: a mono signal came out 3 dB quieter than a stereo one, so switching on the doubler jumped. Recorded tracks were level already (Tone's panner works in stereo). Voice reverb in the headphones ends where a track's does; above about 58 % it used to be more than the recording could have.
+- **Shared exercises (`leitner.ts`)**: credit earned in two windows adds up, an exercise accepted in another window stays accepted, and Progress also counts exercises no tune has.
+- **Phone microphone**: a lost acceptance no longer locks the phone out after the code has expired. Reloading the page on the phone still needs a new code: the secret is kept in memory only, on purpose.
+- **Sessions**: more playing on an exercise already counted keeps its result when skipped, and a miss no longer chimes as clean.
+- **Dialogs**: with one over another only the top one takes Tab and Escape; hidden controls are skipped.
+- **Imports**: a capo with another tuning counts frets from the nut; an added ninth is read as Cadd9, not C9 (goals keep their arrangement).
+- **Small**: sample banks retry per audio context, the screen may sleep while practice is parked, muted whispers load nothing, the stop timer of a recording is cleared, a changed chart tempo moves the recording under Sing, unused pool shaders are gone.
+- **Checked and not bugs**: `resumeCounted` cannot reach the next exercise (ending a session clears the open card, so carrying on always runs the reset); it is now tied to its exercise all the same. A faster pass after a counted visit is not added to the history, because another device may have the attempt already; the tempo itself is kept.
+- **Verified:** `make check` and the production build on Node 22, all tests on Node 26; panner and voice reverb levels measured in Chromium; Chromium with a synthetic microphone: a session, Devices opened over a parked session and closed with Back, a looper take and its export, the living pool, starting offline. **Not verified:** by ear, a real guitar, microphone, interface or phone, Safari or Firefox.
+
 ## Whole-app review fixes (2026-12-25)
 
 From two pasted code reviews; each finding was checked against the code first.

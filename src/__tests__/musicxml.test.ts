@@ -175,6 +175,15 @@ describe("MusicXML interpreted for practice", () => {
     expect(buildTimeline(sheet).targets[0]).toMatchObject({ string: 1, fret: 3 });
   });
 
+  it("counts a capo's frets from the nut in the tuning the file names, and reads an added ninth as one", () => {
+    const tuning = [["D", 2], ["A", 2], ["D", 3], ["G", 3], ["B", 3], ["E", 4]].map(([step, octave], i) => `<staff-tuning line="${i + 1}"><tuning-step>${step}</tuning-step><tuning-octave>${octave}</tuning-octave></staff-tuning>`).join("");
+    const low = '<note><pitch><step>E</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type><notations><technical><string>6</string><fret>0</fret></technical></notations></note>';
+    const chord = '<harmony><root><root-step>C</root-step></root><kind>major</kind><degree><degree-value>9</degree-value><degree-alter>0</degree-alter><degree-type>add</degree-type></degree></harmony>';
+    const sheet = parseMusicXml(score(`<measure number="1">${attributes.replace("</attributes>", `<staff-details>${tuning}<capo>2</capo></staff-details></attributes>`)}${chord}${low}</measure>`));
+    expect(sheet.bars[0].notes[0]).toMatchObject({ string: 5, fret: 2 });
+    expect(sheet.bars[0].chordSymbols).toEqual(["Cadd9"]);
+  });
+
   it("rejects invalid numeric movements before generating notes or exercises", () => {
     expect(() => parseMusicXml(score(`<measure>${attributes}<forward><duration>oops</duration></forward>${note("C")}</measure>`))).toThrow("not a number");
     expect(() => parseMusicXml(score(`<measure>${attributes}<backup><duration>2</duration></backup>${note("C")}</measure>`))).toThrow("outside its measure");

@@ -38,7 +38,7 @@ interface DecodedBank {
 
 const statuses = new Map<SpriteBankId, BankStatus>();
 let inflight = new WeakMap<BaseAudioContext, Map<SpriteBankId, Promise<boolean>>>(); // a bank belongs to one context
-const failedAt = new Map<SpriteBankId, number>();
+let failedAt = new WeakMap<BaseAudioContext, Map<SpriteBankId, number>>(); // like the banks, per context
 const RETRY_MS = 10_000; // every note asks for its bank, so a failed download must not start again on each
 const banks = new WeakMap<BaseAudioContext, Map<SpriteBankId, DecodedBank>>();
 const bankListeners = new Set<() => void>();
@@ -76,6 +76,12 @@ function ctxBanks(ctx: BaseAudioContext): Map<SpriteBankId, DecodedBank> {
     m = new Map();
     banks.set(ctx, m);
   }
+  return m;
+}
+
+function failures(ctx: BaseAudioContext): Map<SpriteBankId, number> {
+  let m = failedAt.get(ctx);
+  if (!m) failedAt.set(ctx, (m = new Map()));
   return m;
 }
 
@@ -188,7 +194,7 @@ export function ensureSampleBank(bank: SpriteBankId): Promise<boolean> {
   if (!loads) inflight.set(ctx, (loads = new Map()));
   const existing = loads.get(bank);
   if (existing) return existing;
-  const failed = failedAt.get(bank);
+  const failed = failures(ctx).get(bank);
   if (failed !== undefined && Date.now() - failed < RETRY_MS) return Promise.resolve(false);
 
   const current = () => rawContext() === ctx; // a context replaced meanwhile no longer speaks for the bank
@@ -200,11 +206,11 @@ export function ensureSampleBank(bank: SpriteBankId): Promise<boolean> {
       const arr = await resp.arrayBuffer();
       const sprite = await ctx.decodeAudioData(arr);
       ctxBanks(ctx).set(bank, decodeBankClips(ctx, bank, sprite));
-      failedAt.delete(bank);
+      failures(ctx).delete(bank);
       if (current()) setStatus(bank, "ready");
       return true;
     } catch {
-      failedAt.set(bank, Date.now());
+      failures(ctx).set(bank, Date.now());
       if (current()) setStatus(bank, "error");
       return false;
     } finally {
@@ -411,7 +417,7 @@ export function useToneBankStatus(tone: GuitarTone): BankStatus {
 export function resetSampleBankForTests(): void {
   statuses.clear();
   inflight = new WeakMap();
-  failedAt.clear();
+  failedAt = new WeakMap();
   guitarHitSeq = 0;
   pianoHitSeq = 0;
   bassHitSeq = 0;

@@ -51,6 +51,7 @@ export async function listOutputs(): Promise<OutputDevice[]> {
 
 const routed = new WeakMap<Sinkable, string>(); // where each context is pointed: ensureAudio() replaces Tone's first one
 let turn = 0; // the newest choice or device change wins over one still under way
+let choice = 0; // and only the newest choice is remembered
 
 async function route(id: string): Promise<boolean> {
   const s = sink();
@@ -65,11 +66,13 @@ async function route(id: string): Promise<boolean> {
   }
 }
 
-/** Send the app's sound to a device and remember it. False when this browser (or the device) won't have it. */
+/** Send the app's sound to a device and remember it. False when this browser (or the device) won't have it, or another was chosen meanwhile. */
 export async function setOutput(id: string): Promise<boolean> {
   const mine = ++turn;
+  const chosen = ++choice;
   const ok = await route(id);
-  if (ok)
+  const newest = chosen === choice;
+  if (ok && newest)
     try {
       localStorage.setItem(STORAGE, id);
     } catch {
@@ -77,7 +80,7 @@ export async function setOutput(id: string): Promise<boolean> {
     }
   // Refused, or devices came and went meanwhile: settle on what is remembered now.
   if (!ok || mine !== turn) void restoreOutput();
-  return ok;
+  return ok && newest;
 }
 
 /**

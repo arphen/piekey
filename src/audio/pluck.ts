@@ -179,7 +179,7 @@ export class BufferPluck {
     const ctx = Tone.getContext().rawContext as AudioContext;
     if (this.mono && this.last) {
       this.last.g.gain.setTargetAtTime(0, time, 0.014);
-      this.last.src.stop(time + 0.12);
+      try { this.last.src.stop(time + 0.12); } catch { /* it had ended already */ }
     }
     const sample = resolveGuitarSample(midi, velocity);
     const src = ctx.createBufferSource();
@@ -246,7 +246,7 @@ export class BufferPluck {
     for (const { src, g, start } of this.active) {
       g.gain.cancelScheduledValues(now);
       if (start <= now) g.gain.setTargetAtTime(0, now, 0.015);
-      src.stop(start > now ? now : now + 0.1);
+      try { src.stop(start > now ? now : now + 0.1); } catch { /* it had ended already */ }
     }
     this.active.clear();
     this.last = null;

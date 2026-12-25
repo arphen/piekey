@@ -76,7 +76,7 @@ function offlineShell(): Plugin {
       for (const name of stable) shellHash.update(name).update(publicFile(name));
       const revision = shellHash.digest("hex").slice(0, 16);
       const audioHash = createHash("sha256");
-      for (const name of readdirSync(join(projectRoot, "public", "audio")).sort()) audioHash.update(name).update(publicFile(`audio/${name}`));
+      for (const { name } of readdirSync(join(projectRoot, "public", "audio"), { withFileTypes: true }).filter((entry) => entry.isFile()).sort((a, b) => a.name.localeCompare(b.name))) audioHash.update(name).update(publicFile(`audio/${name}`));
       const audioRevision = audioHash.digest("hex").slice(0, 16);
       const notices = assets.filter((name) => name.startsWith("licenses/"));
       const shell = [...assets.filter((name) => !name.startsWith("licenses/")), ...stable];

@@ -328,7 +328,9 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
   const timeoutMs = callbacks.connectionTimeoutMs ?? 20_000;
   let peer: Peer | undefined;
   let invite: RemoteMicInvite | undefined;
-  let resumeKey: string | undefined; // proves a reconnecting phone is the one that paired, once the QR code has expired
+  // A key proves that a reconnecting phone is the one that paired, once the QR code has expired. Each acceptance
+  // makes a new one; the one before stays good until the phone's call shows that the acceptance arrived.
+  let resumeKeys: string[] = [];
   let abortStart: (() => void) | undefined;
   let disposed = false;
   let activeControl: DataConnection | undefined;
@@ -442,8 +444,9 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
         }
         if (checking) return; // one proof per connection; its answer is on the way
         const expired = Date.now() >= invite.expiresAt;
-        const resuming = resumeKey;
-        if (expired && (!resuming || typeof msg.resume !== "string")) {
+        const resuming = resumeKeys;
+        const resume = typeof msg.resume === "string" ? msg.resume : null;
+        if (expired && (!resuming.length || resume === null)) {
           sendJson(conn, { type: "reject", reason: "expired" });
           conn.close();
           return;
@@ -456,9 +459,10 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
         void (async () => {
           try {
             const expected = await hmacProof(currentInvite.secret, `${REMOTE_MIC_PROTOCOL}:phone:${hostNonce}:${phoneNonce}`);
-            const expectedResume = expired && resuming ? await hmacProof(resuming, `${REMOTE_MIC_PROTOCOL}:resume:${hostNonce}:${phoneNonce}`) : null;
+            let known: string | undefined;
+            if (resume !== null) for (const key of resuming) if (equalStrings(await hmacProof(key, `${REMOTE_MIC_PROTOCOL}:resume:${hostNonce}:${phoneNonce}`), resume)) known = key;
             if (gone()) { conn.close(); return; }
-            if (expectedResume !== null && !equalStrings(expectedResume, msg.resume as string)) {
+            if (expired && known === undefined) {
               sendJson(conn, { type: "reject", reason: "expired" });
               conn.close();
               return;
@@ -474,7 +478,7 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
             if (gone()) { conn.close(); return; }
             clearTimeout(authTimer);
             authed = true;
-            resumeKey = nextResume;
+            resumeKeys = [...(known === undefined ? resumeKeys : [known]), nextResume].slice(-2);
             intentionalDisconnect = false;
             // Replace any stale phone connection cleanly (supports seamless reconnect from the same phone).
             if (activeControl && activeControl !== conn) {
@@ -540,6 +544,7 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
     }
     const phoneName = pendingCall.phoneName;
     pendingCall = undefined;
+    resumeKeys = resumeKeys.slice(-1);
     activeCall = call;
 
     call.on("stream", (stream) => {
@@ -597,7 +602,7 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
       peer = undefined;
       try { previous?.destroy(); } catch { /* already gone */ }
       invite = nextInvite;
-      resumeKey = undefined;
+      resumeKeys = [];
 
       await new Promise<void>((resolve, reject) => {
         let settled = false;

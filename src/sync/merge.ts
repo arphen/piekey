@@ -247,6 +247,9 @@ function answers(before: Obj, after: Obj): boolean[] | null {
   return search(count, num(after.score, initial));
 }
 
+/** After a reset only the counts that changed are named; the other cannot be more than what was asked since. */
+const clearedNames = (names: Record<string, unknown>) => ({ ...names, right: Math.min(num(names.right), num(names.total)) });
+
 function ear(current: unknown, before: unknown, after: unknown, tx: SyncTransaction, resets: readonly Reset[]): unknown {
   const c = obj(current), b = obj(before), a = obj(after);
   const next = obj(patch(c, b, a, tx, resets));
@@ -292,7 +295,7 @@ function ear(current: unknown, before: unknown, after: unknown, tx: SyncTransact
     const names = { ...obj(have.names) };
     for (const key of ["right", "total"]) if (owns(obj(update.names), key)) names[key] = num(names[key]) + Math.max(0, num(obj(update.names)[key]) - num(obj(old.names)[key]));
     const cleared = resets.some((reset) => reset.tx.id === tx.id && equal(reset.path, ["stats", "names"]));
-    if (!blocked(tx, ["stats", "names"], resets)) stats.names = cleared ? { ...names, ...obj(update.names) } : names;
+    if (!blocked(tx, ["stats", "names"], resets)) stats.names = cleared ? clearedNames({ ...names, ...obj(update.names) }) : names;
     else stats.names = obj(have.names);
     if (owns(update, "streak")) stats.streak = num(update.streak) === 0 ? 0 : num(have.streak) + Math.max(0, num(update.streak) - num(old.streak));
     stats.best = Math.max(num(have.best), num(update.best), num(stats.streak));
@@ -329,12 +332,15 @@ function changedFields(tx: SyncTransaction): string[] {
 const MAX_TUNE_ID = 512; // validTune
 /** A preserved copy's identity. A long tune id keeps its start and a digest of the whole, so copies stay valid and distinct. */
 function variantId(key: string, tx: SyncTransaction): string {
+  const digest = (text: string) => {
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+    return (hash >>> 0).toString(16);
+  };
   const tail = `~${tx.device}-${tx.seq}`;
   if (key.length + tail.length <= MAX_TUNE_ID) return key + tail;
-  let hash = 2166136261;
-  for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 16777619);
-  const digest = `~${(hash >>> 0).toString(16)}`;
-  return key.slice(0, Math.max(0, MAX_TUNE_ID - tail.length - digest.length)) + digest + tail;
+  const end = `~${digest(key)}${tail.length <= MAX_TUNE_ID / 2 ? tail : `~${digest(tx.device)}-${tx.seq}`}`;
+  return key.slice(0, MAX_TUNE_ID - end.length) + end;
 }
 
 function tuneAt(all: readonly SyncTransaction[], end: SyncTransaction): TuneEntry | null {

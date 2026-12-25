@@ -58,7 +58,7 @@ export class BackingAudioPlayer {
 
   /** The recording and how it sits against the chart. Another recording or offset is heard at once. */
   setTrack(track: { buffer: AudioBuffer; baseBpm: number; offsetMs: number } | null): void {
-    const moved = Boolean(track && (!this.track || track.buffer !== this.track.buffer || track.offsetMs !== this.track.offsetMs));
+    const moved = Boolean(track && (!this.track || track.buffer !== this.track.buffer || track.offsetMs !== this.track.offsetMs || track.baseBpm !== this.track.baseBpm));
     this.track = track;
     // The place in the chart is kept, so a recording chosen halfway through the song comes in where the song is
     if (!track) this.release();

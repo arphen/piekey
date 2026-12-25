@@ -40,6 +40,9 @@ tunes/*.mxl
 tunes/staging/*
 !tunes/staging/README.md
 
+# files Claude leaves for the owner: not part of the app
+Claude outputs/
+
 # local scratch harness (not part of the app)
 .harness/
 harness.html

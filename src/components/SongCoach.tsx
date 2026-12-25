@@ -405,7 +405,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
     document.addEventListener("fullscreenchange", on);
     return () => document.removeEventListener("fullscreenchange", on);
   }, []);
-  useWakeLock();
+  useWakeLock(!parked);
 
   // the tune's name and key travel with its box, for the map across tunes
   const { setMeta } = session;

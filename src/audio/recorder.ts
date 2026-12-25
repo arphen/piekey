@@ -231,11 +231,12 @@ export function record(stream: MediaStream): Recording {
       stop: () => {
         if (stopped) return stopped;
         stopped = new Promise((resolve) => {
-          finish = resolve;
+          let late: ReturnType<typeof setTimeout> | undefined;
+          finish = (blob) => { clearTimeout(late); resolve(blob); };
           if (failed || rec.state === "inactive") { resolve(audio()); return; }
           try { rec.stop(); } catch { resolve(null); return; }
           // A browser that never reports the stop must not leave the take "saving": keep what arrived.
-          setTimeout(() => resolve(audio()), STOP_WAIT_MS);
+          late = setTimeout(() => resolve(audio()), STOP_WAIT_MS);
         });
         return stopped;
       },

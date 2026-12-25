@@ -1,6 +1,6 @@
 import { getStoredItem, removeStoredItem, retryStorageWrites, setStoredItem, storedKeys } from "../storage";
 import { loadCompleteLibraryAsync, parseTuneEntry, saveLibrary } from "../tunes/library";
-import { bootstrapLibrary, bootstrapStorage, clearDamagedHistory, flushSyncJournal, getSyncState, hasDamagedHistory, importSyncTransactions, readSyncJournal, recordLibraryChange, recordStorageChange, syncableStorageKey, withSyncSuppressed } from "./journal";
+import { bootstrapLibrary, bootstrapStorage, clearDamagedHistory, damagedHistory, flushSyncJournal, getSyncState, importSyncTransactions, readSyncJournal, recordLibraryChange, recordStorageChange, syncableStorageKey, withSyncSuppressed } from "./journal";
 import { canonical, isRecord, parseSyncSnapshot, parseValue, unionTransactions, type MergeResult, type SyncSnapshot } from "./model";
 import { projectTransactions, type Projection } from "./merge";
 
@@ -48,11 +48,14 @@ function displayValue(key: string, raw: string | null): string | null {
 }
 
 /**
- * An outbox entry that could not be read was set aside, so the history may lack a change the saved
- * state has. Record the difference between the two, or the next exchange would undo that change.
+ * An outbox entry that cannot be read means the history may lack a change the saved state has.
+ * Record the difference between the two, or the next exchange would undo that change. Something
+ * missing from the saved state only counts as deleted when the unreadable text names it.
  */
 async function repairDamagedHistory(): Promise<void> {
-  if (!hasDamagedHistory()) return;
+  const damaged = damagedHistory();
+  if (!damaged.length) return;
+  const named = (key: string) => damaged.some(({ raw }) => raw.includes(`"key":${JSON.stringify(key)}`));
   const tunes = await loadCompleteLibraryAsync();
   const { transactions } = await readSyncJournal();
   const projection = projectTransactions(transactions);
@@ -61,10 +64,12 @@ async function repairDamagedHistory(): Promise<void> {
     const before = displayValue(key, projection.storage.get(key) ?? null), after = getStoredItem(key);
     if (after !== null && canonical(parseValue(before)) !== canonical(parseValue(after))) recordStorageChange(key, before, after, "Repaired history");
   }
+  for (const [key, raw] of projection.storage)
+    if (raw !== null && syncableStorageKey(key) && getStoredItem(key) === null && named(key)) recordStorageChange(key, displayValue(key, raw), null, "Repaired history");
   const saved = new Set(tunes.map((entry) => entry.id));
-  recordLibraryChange(projection.tunes.filter((entry) => saved.has(entry.id)), tunes, "Repaired history");
+  recordLibraryChange(projection.tunes.filter((entry) => saved.has(entry.id) || named(entry.id)), tunes, "Repaired history");
   await flushSyncJournal();
-  clearDamagedHistory();
+  clearDamagedHistory(damaged);
 }
 
 /** Journal commit precedes projection; retries repair a failed projection without new events. */

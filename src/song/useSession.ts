@@ -299,7 +299,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
   const bankedRef = useRef<{ bpm: number; share: number; conditions: AttemptConditions } | null>(null);
   const cardPreVisitRef = useRef<CardState | undefined>(undefined);
   const visitCommittedRef = useRef(false);
-  const resumeCounted = useRef(false); // reopening an exercise whose clean pass was counted when the session ended
+  const resumeCounted = useRef(""); // the exercise (its cardKey) reopened after its clean pass was counted when the session ended
   const bestPass = useRef<{ share: number; bpm: number; conditions?: AttemptConditions } | null>(null); // the best scored pass, with the tempo it was played at
   const memoryHeard = useRef(false); // the music was played to the player during this memory visit
   const [attemptKey, setAttemptKey] = useState(0); // a finished exercise played again is a new attempt
@@ -826,7 +826,8 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     const now = performance.now();
     clock.current = { ...clock.current, heard: now, event: now };
     // Stopping mid-exercise already counted its clean pass: carrying on must not count it twice.
-    resumeCounted.current = !currentConcluded && logRef.current.some((o) => o.at === resumePos && o.id === queue[resumePos] && o.result !== "skip");
+    const counted = !currentConcluded && logRef.current.some((o) => o.at === resumePos && o.id === queue[resumePos] && o.result !== "skip");
+    resumeCounted.current = counted ? `${resumePos}:${queue[resumePos]}` : "";
     setPos(resumePos);
     setFinished(false);
     setEnding(false);
@@ -909,8 +910,8 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
     const effectivePrev = rawState && rawState.seen > 0 ? rawState : undefined;
     cardPreVisitRef.current = effectivePrev;
     // Already counted when the player left it: more playing can raise its tempo, not count it again.
-    visitCommittedRef.current = Boolean(restoredVisit?.committed) || resumeCounted.current;
-    resumeCounted.current = false;
+    visitCommittedRef.current = Boolean(restoredVisit?.committed) || resumeCounted.current === cardKey;
+    resumeCounted.current = "";
     bestPass.current = null;
     memoryHeard.current = Boolean(restoredVisit?.heard);
 
@@ -1075,12 +1076,13 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
       const self = conditions?.source === "self";
       const playedBpm = override?.bpm ?? (self ? bpm : assessedBpm.current ?? bpm);
       const day = today();
-      const counted = !self && result !== "skip" && visitCommittedRef.current
+      const counted = !self && visitCommittedRef.current
         ? [...logRef.current].reverse().find((entry) => entry.id === card.id && entry.at === pos && entry.result !== "skip")
         : undefined;
       if (counted) {
         // The visit was counted when the player left it (commitBanked). Its result stands; a faster
-        // clean pass since then is already kept by checkpointCleanBpm and shown here.
+        // clean pass since then is already kept by checkpointCleanBpm and shown here. The attempt in the
+        // history stays as it is: another device may have it already.
         const faster = result === "clean" && playedBpm > counted.bpm;
         const kept: Outcome = {
           ...counted, secs: Math.round(clock.current.card / 1000), spots: spotted,
@@ -1096,7 +1098,7 @@ export function useSession(deck: Deck, tuneIds: string[], input: InputApi, optio
         setLog((l) => l.map((entry) => (entry === counted ? kept : entry)));
         setOutcome(kept);
         setPhase("result");
-        chime(true);
+        if (result !== "skip") chime(result !== "fail");
         return;
       }
       let nextState = applyResult(prev, card, result, playedBpm, day);

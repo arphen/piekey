@@ -396,10 +396,10 @@ function MainApp() {
   // ---------- the Play tab's room ----------
   /** Replace what the room plays, after a session under way there has finished and saved. */
   const startPractice = useCallback(async (tuneId: string | null, cardId?: string, prepared = false, options?: PracticeLaunchOptions) => {
-    if (tuneId && !isKeyStudyId(tuneId) && !isCurriculumStudyId(tuneId)) trySaveTune(tuneId);
-    if (!prepared) openPractice(input);
-    setLaunch(undefined);
+    if (!prepared) openPractice(input); // before anything is awaited: browsers open sound only inside the tap
     if (!(await leaveRoom())) return;
+    if (tuneId && !isKeyStudyId(tuneId) && !isCurriculumStudyId(tuneId)) trySaveTune(tuneId);
+    setLaunch(undefined);
     suspendedRoomRef.current = null;
     roomSerial.current += 1;
     const nextRoom: RoomLaunch = { serial: roomSerial.current, tuneId, cardId, ...options };
@@ -473,8 +473,9 @@ function MainApp() {
   }, [tab, room, devicesOpen]);
   /** Devices pairs only outside practice: save and park the room snapshot, then reopen it on close. */
   const changeDevices = useCallback((open: boolean) => {
-    setToolsTool(null);
     if (!open) {
+      leaving.current++; // an opening still waiting for the room to save is called off
+      setToolsTool(null);
       setDevicesOpen(false);
       const suspended = suspendedRoomRef.current;
       if (suspended) {
@@ -493,6 +494,7 @@ function MainApp() {
       setRoomLive(false);
       roomSurfaceRef.current = "practice";
       setRoomSurface("practice");
+      setToolsTool(null);
       setDevicesOpen(true);
     })();
   }, [leaveRoom]);
@@ -587,15 +589,15 @@ function MainApp() {
     else openPlay();
   }, [room, askRoom, openPlay]);
   const openMode = useCallback((target: TutorTargetTab) => {
-    setLaunch(undefined);
     if (target === "free") {
       openPractice(input);
-      if (room && roomHandle.current) { askRoom("free"); return; }
+      if (room && roomHandle.current) { askRoom("free"); return; } // clears the launch itself
     }
     if ((target === "triads" || target === "ear") && room) {
       void (async () => {
         const wasLive = roomLiveRef.current;
         if (!(await leaveRoom())) return;
+        setLaunch(undefined);
         const current = roomRef.current; // the tune may have changed while the room was saving
         if (current) suspendedRoomRef.current = { ...current, autoStart: false, autoResume: wasLive };
         setRoom(null);
@@ -606,6 +608,7 @@ function MainApp() {
       })();
       return;
     }
+    setLaunch(undefined);
     go(target);
   }, [input, go, room, askRoom, leaveRoom]);
   const launched = useCallback(() => setLaunch(undefined), []);

@@ -12,7 +12,7 @@ const BY_TARGET = "by-target";
 const PRACTICE_READ_LIMIT = 5000;
 const PRACTICE_READ_CHARS = 8 * 1024 * 1024;
 const OUTBOX = "fretboard-sync-outbox-v1";
-const DAMAGED = "fretboard-sync-damaged-v1"; // unreadable outbox entries, set aside rather than dropped
+const DAMAGED = "fretboard-sync-damaged-v1"; // where an earlier version moved unreadable outbox entries
 interface Identity { device: string; seq: number; clock: number; vector: Record<string, number>; known: Record<string, boolean> }
 interface Change { kind: "storage" | "tune"; key: string; before: string | null; after: string | null; initial?: string | null; baseline?: true; delta?: true; reset?: true; label?: string }
 interface Batch { token: string; at: number; changes: Change[]; /** Rebuilt from the saved state on the next start, so it needs no outbox copy. */ volatile?: true }
@@ -26,7 +26,6 @@ const pending: Batch[] = [];
 const capturedTargets = new Set<string>();
 let outboxError: string | null = null;
 let lastAt = 0;
-let damaged = false;
 /** Batches made in the same millisecond still restore in the order they were made. */
 const stamp = () => (lastAt = Math.max(Date.now(), lastAt + 1));
 
@@ -43,18 +42,22 @@ function readBatch(raw: string): Batch | null {
       && (change.after === null || typeof change.after === "string")) ? batch : null;
 }
 
-/** Whether an outbox entry had to be set aside (now, or before a reload that came before the repair). */
-export function hasDamagedHistory(): boolean {
-  if (damaged) return true;
-  try { return Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).some((key) => key?.startsWith(`${DAMAGED}:`) && localStorage.getItem(key) !== ""); }
-  catch { return false; }
-}
-/** The saved state has been compared with the history: the set-aside text is no longer needed. */
-export function clearDamagedHistory(): void {
-  damaged = false;
+/**
+ * Outbox entries that cannot be read. They stay where they are (moving them needs room that full
+ * storage does not have) and hold nothing else back, until sync/state.ts has compared the saved
+ * state with the history.
+ */
+export function damagedHistory(): { key: string; raw: string }[] {
   try {
-    for (const key of Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))) if (key?.startsWith(`${DAMAGED}:`)) localStorage.removeItem(key);
-  } catch { /* Compared again next time. */ }
+    return Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).flatMap((key) => {
+      const raw = key?.startsWith(`${OUTBOX}:`) || key?.startsWith(`${DAMAGED}:`) ? localStorage.getItem(key) : null;
+      return key && raw !== null && (key.startsWith(DAMAGED) || !readBatch(raw)) ? [{ key, raw }] : [];
+    });
+  } catch { return []; }
+}
+/** Compared: the unreadable text is no longer needed. */
+export function clearDamagedHistory(entries: readonly { key: string }[]): void {
+  for (const { key } of entries) try { localStorage.removeItem(key); } catch { /* Compared again next time. */ }
 }
 
 function restoreOutbox() {
@@ -65,14 +68,7 @@ function restoreOutbox() {
       const raw = localStorage.getItem(key);
       if (raw === null) continue; // another tab has just finished it
       const batch = readBatch(raw);
-      if (!batch) {
-        // One unreadable entry must not hold back every later change. Its text is kept, and the
-        // state it described is compared with the history again (sync/state.ts repairDamagedHistory).
-        localStorage.setItem(`${DAMAGED}:${key.slice(OUTBOX.length + 1)}`, raw);
-        localStorage.removeItem(key);
-        damaged = true;
-        continue;
-      }
+      if (!batch) continue; // one unreadable entry must not hold back every later change (damagedHistory)
       if (!pending.some((entry) => entry.token === batch.token)) saved.push(batch);
       for (const change of batch.changes) capturedTargets.add(`${change.kind}:${change.key}`);
     }

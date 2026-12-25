@@ -27,6 +27,18 @@ describe("exercises shared by every tune", () => {
     expect(loadSharedSkills().cards[ID]).toMatchObject({ box: 4, seen: 5 });
   });
 
+  it("adds up credit earned in two windows, and keeps an exercise accepted in the other one", () => {
+    const start = loadStore("a");
+    saveStore("a", { ...start, cards: { [ID]: state(1, 1) }, credit: { [ID]: 0 } });
+    const one = loadStore("a"), two = loadStore("b");
+    const later = { ...one, credit: { ...one.credit, [ID]: 0.5 } };
+    saveStore("a", later);
+    saveStore("b", { ...two, credit: { ...two.credit, [ID]: 0.5 }, cards: { ...two.cards, [ID]: { ...two.cards[ID], excluded: true, due: "9999-12-31" } } });
+    expect(loadSharedSkills().credit[ID]).toBe(1);
+    saveStore("a", { ...later, cards: { [ID]: state(2, 2) } }); // the same credit again adds nothing
+    expect(loadSharedSkills()).toMatchObject({ credit: { [ID]: 1 }, cards: { [ID]: { seen: 2, excluded: true, due: "9999-12-31" } } });
+  });
+
   it("counts a shared exercise once, by its furthest copy, and adds up days without a finished session", () => {
     const empty = loadStore("none");
     const attempt = (secs: number) => ({ id: "mel:new:0-1", day: "2026-12-20", result: "clean" as const, bpm: 80, share: 1, secs, from: 0, to: 1 });

@@ -142,6 +142,21 @@ it("points a replaced context at the chosen device, and lets a choice beat an ol
   expect(second.mock.calls.map(([id]) => id)).toEqual([""]);
 });
 
+it("remembers the output chosen last when an earlier choice takes longer", async () => {
+  const devices = ["amp", "phones"].map((deviceId) => ({ kind: "audiooutput", deviceId, label: deviceId }));
+  vi.stubGlobal("navigator", { mediaDevices: { enumerateDevices: async () => devices, addEventListener() {} } });
+  let slow: () => void;
+  let at = "";
+  h.raw = makeRaw({ setSinkId: vi.fn((id: string) => id === "amp" && !at ? new Promise<void>((done) => { slow = () => { at = id; done(); }; }) : Promise.resolve().then(() => { at = id; })) });
+  const { savedOutput, setOutput } = await import("../audio/output");
+  const first = setOutput("amp");
+  expect(await setOutput("phones")).toBe(true);
+  slow!();
+  expect(await first).toBe(false);
+  await vi.waitFor(() => expect(at).toBe("phones"));
+  expect(savedOutput()).toBe("phones");
+});
+
 it("whispers through the master at the cues balance, and is hushed with its follow-up and while loading", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) })));
   h.raw = makeRaw({ decodeAudioData: async () => ({ numberOfChannels: 1, length: 8000 * 33, sampleRate: 8000, getChannelData: () => new Float32Array(8000 * 33) }) });

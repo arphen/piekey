@@ -59,7 +59,7 @@ export interface MusicXmlSource {
   octaveShift?: number;
 }
 
-const OPEN_STRINGS = [64, 59, 55, 50, 45, 40]; // high e to low E, sounding
+const OPEN_STRINGS = [64, 59, 55, 50, 45, 40]; // high e to low E, sounding, in standard tuning
 const STEP_PC: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const TYPE_DUR: Record<string, ReadingNote["duration"]> = {
   whole: "w",
@@ -158,7 +158,9 @@ function chordSymbol(h: Element): string {
   sym += KIND[kind] ?? kindEl?.getAttribute("text") ?? "";
   for (const d of kids(h, "degree")) {
     if (text(d, "degree-type") === "subtract") continue;
-    sym += accStr(Math.round(num(d, "degree-alter") ?? 0)) + text(d, "degree-value");
+    const degree = accStr(Math.round(num(d, "degree-alter") ?? 0)) + text(d, "degree-value");
+    // An added 9 on a plain triad is Cadd9; "C9" would be another chord
+    sym += (kind === "major" || kind === "minor") && text(d, "degree-type") === "add" && !sym.includes("add") && /^\d/.test(degree) ? `add${degree}` : degree;
   }
   const bass = child(h, "bass");
   if (bass) sym += `/${text(bass, "bass-step")}${accStr(Math.round(num(bass, "bass-alter") ?? 0))}`;
@@ -347,7 +349,8 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
   if (melodyPart.getElementsByTagName("transpose").length)
     warnings.push("This part contains instrument transposition. Check the sounding range before importing; the reader uses guitar octave notation.");
 
-  const capoFret = extractTuningAndCapo(root, raw[0]?.attributes ?? []).capo;
+  const { capo: capoFret, open } = extractTuningAndCapo(root, raw[0]?.attributes ?? []);
+  const openStrings = open?.length === 6 ? open : OPEN_STRINGS;
   let fifths = 0;
   let minor = false;
   let firstKey: string | null = null;
@@ -533,7 +536,7 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
         if (userOctaveShift === 0 && s !== null && f !== null && s >= 1 && s <= 6) {
           note.string = s - 1;
           // With a capo the tab counts frets from it; the neck on screen counts them from the nut.
-          note.fret = capoFret > 0 && note.midi === OPEN_STRINGS[s - 1] + f + capoFret ? f + capoFret : f;
+          note.fret = capoFret > 0 && note.midi === openStrings[s - 1] + f + capoFret ? f + capoFret : f;
         } else note.fret = -1; // fingered below
 
         const noteLyric = lyricToken(el) || lyricToken(own);
@@ -708,7 +711,7 @@ export function parseMusicXml(xml: string, fallbackTitle = "Untitled", options: 
 function extractTuningAndCapo(
   root: Element,
   firstBarAttrs: Element[],
-): { tuning?: string; capo: number; isStandardTuning: boolean } {
+): { tuning?: string; capo: number; isStandardTuning: boolean; open?: number[] } {
   const tuningMidis: number[] = [];
   const tuningSpelled: string[] = [];
   let capo = 0;
@@ -767,7 +770,7 @@ function extractTuningAndCapo(
 
   if (tuningMidis.length > 0) {
     const described = describeGuitarTuning(tuningMidis, tuningSpelled);
-    if (described) return { tuning: described.tuning, capo, isStandardTuning: described.isStandardTuning };
+    if (described) return { tuning: described.tuning, capo, isStandardTuning: described.isStandardTuning, open: [...tuningMidis].sort((a, b) => b - a) };
   }
   if (miscTuning !== undefined) {
     return {

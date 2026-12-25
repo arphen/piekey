@@ -35,3 +35,26 @@ it("holds keyboard focus inside a dialog, closes on Escape and gives focus back"
   await act(async () => root.unmount());
   host.remove();
 });
+
+it("gives the keys to the dialog opened last, and skips what cannot be seen", async () => {
+  const closed: string[] = [];
+  function Dialog({ name, children }: { name: string; children?: React.ReactNode }) {
+    const ref = useRef<HTMLDivElement>(null);
+    useDialogFocus(ref, true, () => closed.push(name));
+    return <div ref={ref} tabIndex={-1}><button id={`${name}-a`} /><div style={{ display: "none" }}><button /></div><button style={{ visibility: "hidden" }} />{children}</div>;
+  }
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const key = (name: string) => act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })); });
+  await act(async () => root.render(<><Dialog name="under" /></>));
+  await act(async () => root.render(<><Dialog name="under" /><Dialog name="over" /></>));
+  await key("Tab");
+  await key("Tab");
+  expect(document.activeElement?.id).toBe("over-a");
+  await key("Escape");
+  await act(async () => root.render(<><Dialog name="under" /></>));
+  await key("Escape");
+  expect(closed).toEqual(["over", "under"]);
+  await act(async () => root.unmount());
+  host.remove();
+});
