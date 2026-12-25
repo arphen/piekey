@@ -41,6 +41,19 @@ function sheet(): LeadSheet {
   return { id: "test", title: "Test", composer: "", keySignature: "Am", timeSignature: "4/4", tempo: 100, bars, barNumbers: chords.map((_, i) => String(i + 1)), comp: [], chordsFromVoicings: false };
 }
 
+describe("the deck", () => {
+  it("gives every stretch of an unmarked tune with a repeat its own exercises", () => {
+    const s = sheet();
+    s.bars = s.bars.map((bar) => ({ ...bar, section: undefined }));
+    s.bars[0].repeatStart = true;
+    s.bars[2].repeatEnd = 2;
+    const { cards } = buildDeck(s, buildTimeline(s));
+    const arps = cards.filter((card) => card.kind === "arps" && card.id.startsWith("sec:"));
+    expect(arps.map((card) => card.where)).toEqual(["bars 1–3", "bars 1–8"]);
+    expect(new Set(cards.map((card) => card.id)).size).toBe(cards.length);
+  });
+});
+
 describe("selected passages", () => {
   it("keeps exact repeated-bar occurrences outside the daily deck, with arrangement-qualified identity", () => {
     const s = sheet();
