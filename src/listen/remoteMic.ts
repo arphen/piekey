@@ -60,13 +60,15 @@ export interface RemoteMicSenderCallbacks {
 export interface RemoteMicSenderSession {
   connect(invite: RemoteMicInvite | string, stream: MediaStream, opts?: { allowExpiredReconnect?: boolean }): Promise<{ hostName: string }>;
   setMuted(muted: boolean): void;
-  close(): void;
+  /** `interrupted`: gone for now, as when the phone locks. The computer keeps the pairing for a reconnect. */
+  close(interrupted?: boolean): void;
 }
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const PING_INTERVAL_MS = 3000;
 const HEARTBEAT_TIMEOUT_MS = 12_000;
+const REJOIN_MS = 4000;
 
 function errorFrom(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
@@ -307,6 +309,20 @@ async function readIceMetrics(pc: RTCPeerConnection | undefined): Promise<Remote
   }
 }
 
+/** Resolves to true once media can flow, to false when `gone`; rejects when the two cannot reach each other. */
+function whenReached(pc: RTCPeerConnection | undefined, gone: () => boolean): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const check = () => {
+      const state = pc?.iceConnectionState;
+      if (gone()) resolve(false);
+      else if (state === "failed") reject(new Error("Your phone and computer could not reach each other. Put both on the same Wi-Fi and try again."));
+      else if (state === undefined || state === "connected" || state === "completed") resolve(true);
+      else setTimeout(check, 100);
+    };
+    check();
+  });
+}
+
 function sendJson(conn: DataConnection | undefined, payload: Record<string, unknown>): void {
   if (!conn?.open) return;
   try {
@@ -377,9 +393,20 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
         /* ignore */
       }
     });
+    rejoin(); // the phone can only come back through the broker
     if (notify && hadSession && !disposed) {
       callbacks.onDisconnect?.({ intentional, message });
     }
+  };
+
+  /** Back to the pairing broker when it has dropped us, again and again until it answers. The sound itself does not go through it. */
+  let rejoinTimer: ReturnType<typeof setTimeout> | undefined;
+  const rejoin = () => {
+    const current = peer;
+    if (disposed || !current?.disconnected || current.destroyed) return;
+    try { current.reconnect(); } catch { /* tried again below */ }
+    clearTimeout(rejoinTimer);
+    rejoinTimer = setTimeout(rejoin, REJOIN_MS);
   };
 
   const startHeartbeat = (control: DataConnection, call: MediaConnection) => {
@@ -652,14 +679,7 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
             else if (!activeStream) callbacks.onError?.(errorFrom(err));
           });
           current.on("disconnected", () => {
-            // Active WebRTC media continues directly P2P even if signaling drops; only reconnect if still waiting.
-            if (peer === current && !disposed && !activeStream && !current.destroyed) {
-              try {
-                current.reconnect();
-              } catch {
-                /* ignore */
-              }
-            }
+            if (peer === current) rejoin();
           });
         } catch (err) {
           finish(errorFrom(err));
@@ -670,6 +690,7 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
     },
     close() {
       disposed = true;
+      clearTimeout(rejoinTimer);
       abortStart?.();
       const hadOpenControl = Boolean(activeControl?.open);
       const currentPeer = peer;
@@ -865,7 +886,9 @@ export function createRemoteMicSender(callbacks: RemoteMicSenderCallbacks): Remo
                       return;
                     }
                     call = mediaCall;
+                    let ended = false;
                     mediaCall.on("close", () => {
+                      ended = true;
                       if (call === mediaCall && !disposed) {
                         const wasIntentional = intentionalDisconnect;
                         cleanup(true, wasIntentional, wasIntentional ? "Disconnected." : "Audio stream closed by your computer.");
@@ -881,8 +904,12 @@ export function createRemoteMicSender(callbacks: RemoteMicSenderCallbacks): Remo
                         if (!disposed && call === mediaCall) callbacks.onMetrics?.(metrics);
                       });
                     }, PING_INTERVAL_MS);
-                    callbacks.onConnected?.({ hostName: invite.hostName });
-                    finish(undefined, invite.hostName);
+                    // Calling is not being heard: only once the two have found a way to each other
+                    whenReached(mediaCall.peerConnection, () => ended || disposed || call !== mediaCall).then((reached) => {
+                      if (!reached || ended || disposed || call !== mediaCall) return;
+                      callbacks.onConnected?.({ hostName: invite.hostName });
+                      finish(undefined, invite.hostName);
+                    }, (err: unknown) => { if (call === mediaCall) fail(errorFrom(err)); });
                   })
                   .catch((err: unknown) => fail(errorFrom(err)));
                 return;
@@ -931,10 +958,10 @@ export function createRemoteMicSender(callbacks: RemoteMicSenderCallbacks): Remo
       sendJson(control, { type: "mute", muted });
     },
 
-    close() {
+    close(interrupted = false) {
       disposed = true;
-      intentionalDisconnect = true;
-      cleanup(false, true, "");
+      intentionalDisconnect = !interrupted;
+      cleanup(false, !interrupted, "");
     },
   };
 }

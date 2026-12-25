@@ -163,12 +163,13 @@ export default function RemoteMicSender({
     if (glowRef.current) glowRef.current.style.transform = "scale(0.65)";
   }, []);
 
-  const stopResources = useCallback(() => {
+  /** `interrupted`: the computer keeps the pairing, so Reconnect works; otherwise it is told goodbye. */
+  const stopResources = useCallback((interrupted = false) => {
     stopMeter();
     releaseWakeLock();
     const session = sessionRef.current;
     sessionRef.current = null;
-    session?.close();
+    session?.close(interrupted);
     const s = streamRef.current;
     streamRef.current = null;
     s?.getTracks().forEach((track) => {
@@ -209,7 +210,7 @@ export default function RemoteMicSender({
         analyser.smoothingTimeConstant = 0.2;
         src.connect(analyser);
         const buf = new Float32Array(analyser.fftSize);
-        if (ctx.state === "suspended") void ctx.resume().catch(() => undefined);
+        if (ctx.state !== "running") void ctx.resume().catch(() => undefined);
         meterTimerRef.current = window.setInterval(() => {
           if (!glowRef.current) return;
           if (mutedRef.current || ctx.state !== "running") {
@@ -264,7 +265,7 @@ export default function RemoteMicSender({
       if (track) {
         track.onended = () => {
           if (!mountedRef.current || streamRef.current !== micStream) return;
-          stopResources();
+          stopResources(true);
           setPhase("interrupted");
           setError("Your phone paused the microphone (for example after locking the screen or a call).");
         };

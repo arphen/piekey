@@ -302,7 +302,9 @@ export function applyVocalAutotune(
     while (fEnd + 1 < nFrames && cleanVoiced[fEnd + 1]) fEnd++;
 
     const segStart = Math.max(0, fStart * hop);
-    const segEnd = Math.min(len, fEnd * hop + Math.round(winLen * 0.5));
+    // The last frame's note holds to the end of the take. The very ends fade to what was sung, so a loop's end
+    // still runs into its start.
+    const segEnd = fEnd === nFrames - 1 ? len : Math.min(len, fEnd * hop + Math.round(winLen * 0.5));
     const segLen = segEnd - segStart;
 
     if (segLen >= Math.round(sampleRate * 0.024)) {

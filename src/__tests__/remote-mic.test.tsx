@@ -220,6 +220,8 @@ class FakeAudioContext {
   createBiquadFilter() {
     return { type: "highpass", frequency: { value: 0 }, connect() {}, disconnect() {} };
   }
+  destination = {};
+  createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
   createChannelSplitter() {
     return { connect() {}, disconnect() {} };
   }

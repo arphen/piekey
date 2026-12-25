@@ -650,6 +650,9 @@ interface SinkableAudioContext extends AudioContext {
  *    and automatically follows the louder channel in Auto mode without bleeding an open mic into fuzz!
  * 4. Automatic user-gesture wake recovery + live input/output meters and runtime state reporting.
  */
+/** Not running but able to: "suspended", or "interrupted" as iOS leaves it after a call. */
+const asleep = (ctx: AudioContext) => ctx.state !== "running" && ctx.state !== "closed";
+
 export class LiveGuitarRig {
   private ctx: SinkableAudioContext | null = null;
   private stream: MediaStream | null = null;
@@ -718,7 +721,7 @@ export class LiveGuitarRig {
 
   /** Synchronously resume a suspended AudioContext inside a user click/pointer gesture. */
   wake(): void {
-    if (this.ctx && this.ctx.state === "suspended") {
+    if (this.ctx && asleep(this.ctx)) {
       void this.ctx.resume().then(() => this.emitRuntimeState()).catch(() => undefined);
     }
   }
@@ -735,7 +738,7 @@ export class LiveGuitarRig {
 
   private computeRuntimeState(): MonitorRuntimeState {
     if (!this.active || !this.ctx) return "off";
-    if (this.ctx.state === "suspended") return "suspended";
+    if (asleep(this.ctx)) return "suspended";
     if (this.muted) return "standby";
     return "active";
   }
@@ -894,7 +897,7 @@ export class LiveGuitarRig {
       if (this.outputId && typeof ctx.setSinkId === "function") {
         void ctx.setSinkId(this.outputId).catch(() => undefined);
       }
-      if (ctx.state === "suspended") {
+      if (asleep(ctx)) {
         void ctx.resume().then(() => {
           if (this.gen === token && this.ctx === ctx) this.emitRuntimeState();
         }).catch(() => undefined);
@@ -908,7 +911,7 @@ export class LiveGuitarRig {
     }
 
     // Existing healthy AudioContext: update seamlessly with ZERO teardown!
-    if (this.ctx && this.ctx.state === "suspended") {
+    if (this.ctx && asleep(this.ctx)) {
       void this.ctx.resume().then(() => this.emitRuntimeState()).catch(() => undefined);
     }
     if (prevOutputId !== this.outputId && this.ctx && typeof this.ctx.setSinkId === "function") {
@@ -926,7 +929,7 @@ export class LiveGuitarRig {
         this.clearWakeRecovery();
         return;
       }
-      if (ctx.state === "suspended") {
+      if (asleep(ctx)) {
         void ctx.resume().then(() => {
           if (this.gen === token && this.ctx === ctx) this.emitRuntimeState();
         }).catch(() => undefined);

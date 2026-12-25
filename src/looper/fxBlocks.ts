@@ -202,11 +202,38 @@ const AMP_VOICES: Record<DriveType | "clean", AmpVoice> = {
   fuzz: { tightHz: 60, push: [500, 2], topHz: 3000, clip: "fuzz", gain: [25, 190], clean: 0, betweenHz: [75, 5200], power: [1.2, 1.5], mid: [900, -2.5], trebleDb: 0, gateDb: -62, levelDb: [-26.3, -28.4, -29.3] },
 };
 
-/** Samples the oversampled drive stage takes, at any sample rate (the clean amp takes none); printing shifts takes back by this. */
-const DRIVE_LATENCY_SAMPLES = 192;
+/**
+ * Samples the oversampled drive stage takes, at any sample rate (the clean amp takes none); printing shifts takes
+ * back by this. Chrome's and Safari's figure, until `measureDriveLatency` has asked this browser: a wrong one
+ * combs the dry sound blended in beside the drive.
+ */
+let driveLatencySamples = 192;
+let measuring: Promise<void> | null = null;
+
+export function measureDriveLatency(): Promise<void> {
+  measuring ??= (async () => {
+    if (typeof OfflineAudioContext === "undefined") return;
+    const off = new OfflineAudioContext(1, 4096, 48000);
+    const click = off.createBuffer(1, 64, 48000);
+    click.getChannelData(0)[0] = 1;
+    const src = off.createBufferSource();
+    src.buffer = click;
+    const shaper = off.createWaveShaper();
+    shaper.curve = new Float32Array([-1, 0, 1]);
+    shaper.oversample = "4x";
+    src.connect(shaper);
+    shaper.connect(off.destination);
+    src.start();
+    const heard = (await off.startRendering()).getChannelData(0);
+    let at = 0;
+    for (let i = 1; i < heard.length; i++) if (Math.abs(heard[i]) > Math.abs(heard[at])) at = i;
+    if (heard[at] !== 0 && at < 2048) driveLatencySamples = at;
+  })().catch(() => undefined);
+  return measuring;
+}
 
 export function ampLatencySamples(s: AmpSettings): number {
-  return s.drive ? DRIVE_LATENCY_SAMPLES : 0;
+  return s.drive ? driveLatencySamples : 0;
 }
 
 const between = (range: readonly [number, number], t: number) => range[0] * Math.pow(range[1] / range[0], t);
@@ -244,7 +271,7 @@ export function buildAmp(ctx: BaseAudioContext, initial: AmpSettings): FxStage<A
   const mixed = rack.gain();
   clip.connect(mixed);
   if (voice.clean > 0) {
-    const inStep = rack.delay(DRIVE_LATENCY_SAMPLES / ctx.sampleRate, 0.02);
+    const inStep = rack.delay(driveLatencySamples / ctx.sampleRate, 0.02);
     rack.chain(head, inStep, rack.gain(voice.clean), mixed);
   }
 

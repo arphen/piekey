@@ -58,6 +58,8 @@ class FakeContext {
   constructor() { FakeContext.instances.push(this); }
   createMediaStreamSource() { return this.node(); }
   createBiquadFilter() { return { ...this.node(), frequency: { value: 0 }, type: "highpass" }; }
+  destination = {};
+  createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
   createChannelSplitter() { return this.node(); }
   createAnalyser() {
     return { ...this.node(), fftSize: 0, smoothingTimeConstant: 0, getFloatTimeDomainData: (buf: Float32Array) => buf.fill(0.02) };

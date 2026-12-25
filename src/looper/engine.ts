@@ -14,7 +14,7 @@ import {
 import { resolveArrangementCycle, totalArrangementCycles, type ArrangementBlock } from "./arrangement";
 import { encodeWavStereo, normalizeStereoMix } from "./dsp";
 import type { ReverbType } from "./fxDsp";
-import { ampLatencySamples } from "./fxBlocks";
+import { ampLatencySamples, measureDriveLatency } from "./fxBlocks";
 import { buildLayerFx, buildReverbBus, layerFxKey, layerReverbSend, layerReverbType, type LayerFxGraph } from "./layerFx";
 import {
   defaultLayerFx,
@@ -380,6 +380,7 @@ export class LooperAudioEngine {
   private onInputRmsCallback: ((rms: number, endFrame: number) => void) | null = null;
 
   async init(): Promise<number> {
+    void measureDriveLatency();
     ensureAudio();
     await Tone.start();
     const raw = Tone.getContext().rawContext as AudioContext;

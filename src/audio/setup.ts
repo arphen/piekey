@@ -19,3 +19,32 @@ export const sameInputSetup = (a: InputSetup | undefined, b: InputSetup | null):
   Boolean(a && b && a.deviceId === b.deviceId && a.sampleRate === b.sampleRate);
 export const sameAudioSetup = (a: AudioSetup | undefined, b: AudioSetup | null): boolean =>
   sameInputSetup(a, b) && a?.outputId === b?.outputId;
+
+/**
+ * A measurement for each piece of hardware: the last one under `key`, as ever, and those of other inputs beside
+ * it, so measuring the phone's microphone does not forget the interface.
+ */
+const OTHERS = 7;
+function others<T>(key: string): T[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(`${key}-others`) ?? "[]") as unknown;
+    return Array.isArray(list) ? list as T[] : [];
+  } catch {
+    return [];
+  }
+}
+export function rememberPerSetup<T>(key: string, entry: T, sameHardware: (a: T, b: T) => boolean): void {
+  let last: T | null = null;
+  try { last = JSON.parse(localStorage.getItem(key) ?? "null") as T | null; } catch { /* replaced */ }
+  const kept = [...(last ? [last] : []), ...others<T>(key)].filter((held) => !sameHardware(held, entry));
+  localStorage.setItem(key, JSON.stringify(entry));
+  localStorage.setItem(`${key}-others`, JSON.stringify(kept.slice(0, OTHERS)));
+}
+/** The first measurement that fits, the last one first. */
+export function recallPerSetup<T>(key: string, fits: (entry: T) => boolean): T | null {
+  try {
+    const last = JSON.parse(localStorage.getItem(key) ?? "null") as T | null;
+    if (last && fits(last)) return last;
+  } catch { /* look at the others */ }
+  return others<T>(key).find(fits) ?? null;
+}

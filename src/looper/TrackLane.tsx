@@ -4,7 +4,7 @@ import { DRIVE_TYPES, KEY_OPTIONS } from "./EffectsPanel";
 import { REVERB_TYPES } from "./fxDsp";
 import { Knob, Lcd, PanelIcon, Pips } from "./panel";
 import { DELAY_DIVISIONS, FX_PRESETS, TONE_ORDER, TONE_PRESETS, VOCAL_FX_PRESETS, type LayerFx } from "./presets";
-import type { LooperLayer, LooperLayerPatch } from "./useLooper";
+import { type LooperLayer, type LooperLayerPatch } from "./looperApi";
 
 const TONE_OPTIONS = TONE_ORDER.map((id) => ({ id, label: TONE_PRESETS[id].shortLabel }));
 

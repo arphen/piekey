@@ -1,5 +1,5 @@
 import { choosePitch, DEFAULT_TUNING, setDetectorTuning, setTuningOffset, type DetectorTuning, type PitchAnalysis } from "../pitchDetection";
-import { currentInputSetup, sameInputSetup, type InputSetup } from "../audio/setup";
+import { currentInputSetup, sameInputSetup, type InputSetup, recallPerSetup, rememberPerSetup } from "../audio/setup";
 import { fitStringModel, setActiveStringModel, type HarmonicSignature, type StringModel } from "./stringDetect";
 
 // Learning one guitar. The player lets each open string ring; knowing which note each take is,
@@ -121,9 +121,9 @@ let visit: Profile | null = null;
 
 export function loadProfile(): Profile | null {
   try {
-    const p = visit ?? JSON.parse(localStorage.getItem(STORAGE) ?? "null") as Profile | null;
     const input = currentInputSetup();
-    return p && p.v === 1 && (!input || sameInputSetup(p.input, input)) ? p : null;
+    const fits = (p: Profile) => p.v === 1 && (!input || sameInputSetup(p.input, input));
+    return visit && fits(visit) ? visit : recallPerSetup(STORAGE, fits);
   } catch {
     return null;
   }
@@ -139,7 +139,7 @@ export function saveProfile(p: Profile) {
   const bound = { ...p, input: currentInputSetup() ?? p.input };
   visit = bound;
   try {
-    localStorage.setItem(STORAGE, JSON.stringify(bound));
+    rememberPerSetup(STORAGE, bound, (a, b) => sameInputSetup(a.input, b.input ?? null));
     visit = null;
   } catch {
     // private mode: the profile still applies for this visit

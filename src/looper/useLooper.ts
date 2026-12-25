@@ -20,12 +20,7 @@ import {
   type ArrangementBlock,
 } from "./arrangement";
 import {
-  defaultAutotuneSettings,
-  type AutotuneSettings,
-} from "./autotune";
-import {
   alignFreeLoop,
-  blendDryWet,
   cleanRawLoopTake,
   computeWaveformPeaks,
   earlyPickSamples,
@@ -34,11 +29,10 @@ import {
   tightenLoopGroove,
   wrapLoopBuffer,
   type TightenMarker,
-  type WaveformBucket,
 } from "./dsp";
 import { detectLoopTransients } from "./onsets";
 import { Tuner } from "./tuner";
-import { LooperAudioEngine, type ExportPartSection, type LayerPlaybackConfig, type TransportPhase } from "./engine";
+import { LooperAudioEngine, type ExportPartSection } from "./engine";
 import {
   defaultLoopSessionName,
   deleteLoopSession,
@@ -73,8 +67,6 @@ import {
 } from "./parts";
 import {
   defaultPedalboardState,
-  hasPedalProcessing,
-  printedTrackFx,
   LiveGuitarRig,
   loadMonitorSettings,
   loadPedalboardState,
@@ -82,7 +74,6 @@ import {
   mergeMonitorPatch,
   mergePedalboardPatch,
   PEDALBOARD_PRESETS,
-  renderPedalboardOffline,
   saveMonitorSettings,
   savePedalboardState,
   savePrintPedals,
@@ -96,11 +87,8 @@ import {
 } from "./pedalboard";
 import {
   defaultVocalBoardState,
-  hasVocalProcessing,
   loadVocalBoardState,
   mergeVocalBoardPatch,
-  printedVocalFx,
-  renderVocalBoardOffline,
   saveVocalBoardState,
   VOCAL_BOARD_PRESETS,
   type VocalBoardPatch,
@@ -108,8 +96,6 @@ import {
 } from "./vocalboard";
 import {
   clampLoopBars,
-  defaultLayerFx,
-  defaultLayerMix,
   loadDefaultTighten,
   loadGrooveGain,
   loadInputChannelMode,
@@ -130,310 +116,13 @@ import {
   type BarChoice,
   type GrooveStyle,
   type InputChannelMode,
-  type LayerFx,
-  type LayerTone,
   type StartMode,
   type SwitchTriggerMode,
 } from "./presets";
-import {
-  classifyInputForSwitch,
-  declickSwitchFrames,
-  type SwitchInputKind,
-  type SwitchSensitivity,
-} from "./switchDetector";
-
-export type LooperPhase =
-  | "empty"
-  | "armed-strum"
-  | "count-in"
-  | "recording"
-  | "playing"
-  | "armed-overdub"
-  | "overdubbing"
-  | "stopped"
-  | "calibrating";
-
-export interface LooperLayer {
-  id: string;
-  name: string;
-  tone: LayerTone;
-  fx: LayerFx;
-  autotune: AutotuneSettings;
-  volume: number;
-  pan: number;
-  muted: boolean;
-  pocketShiftMs: number;
-  autoPocketMs: number;
-  tighten: number; // 0..100
-  peaks: WaveformBucket[];
-  markers: TightenMarker[];
-  alignedCount: number;
-  medianErrorBeforeMs: number | null;
-  medianErrorAfterMs: number | null;
-  tailWrapped: boolean;
-  /** Original bar length at which this layer was recorded (retained even when tiled across a longer loop). */
-  nativeBars: number;
-}
-
-interface InternalLayer extends LooperLayer {
-  sampleRate: number;
-  nativeRawBuffer: Float32Array; // lossless original base block at `nativeBars`
-  rawBuffer: Float32Array; // tiled playback block matching part.bars
-  processedBuffer: Float32Array;
-  transientSamples: number[];
-  printGen?: number;
-  tuneGen?: number;
-  /** Last autotune result, reused while its source and settings stay the same. */
-  tuned?: { source: Float32Array; key: string; samples: Float32Array };
-}
-
-function nextSerialFromIds(ids: readonly string[], prefix: string, minValue: number): number {
-  let max = minValue - 1;
-  for (const id of ids) {
-    if (!id.startsWith(prefix)) continue;
-    const n = Number.parseInt(id.slice(prefix.length), 10);
-    if (Number.isFinite(n) && n > max) max = n;
-  }
-  return max + 1;
-}
-
-export type SessionSaveState = "idle" | "saving" | "saved" | "error";
-
-/** Tracks and parts taken out of the workspace, newest last, kept in memory until the session changes. */
-type RemovedItem =
-  | {
-      kind: "track";
-      partId: string;
-      index: number;
-      layer: InternalLayer;
-      bars: number;
-      barHistory: number[];
-      bpm: number;
-      beatsPerBar: number;
-      blocks: ArrangementBlock[]; // the arrangement it was taken out of
-      arranged: boolean;
-    }
-  | { kind: "part"; index: number; part: InternalPart; bpm: number; beatsPerBar: number };
-
-const MAX_REMOVED_ITEMS = 8;
-
-interface InternalPart {
-  id: string;
-  label: string;
-  name: string;
-  bars: number;
-  repeats: number;
-  groove: boolean;
-  barHistory: number[]; // previous bar counts before manual x2 expansions (enables clean Undo / Restore!)
-  layers: InternalLayer[];
-}
-
-function toPlaybackConfig(layer: InternalLayer): LayerPlaybackConfig {
-  return {
-    id: layer.id,
-    samples: layer.processedBuffer,
-    volume: layer.volume,
-    pan: layer.pan,
-    tone: layer.tone,
-    fx: layer.fx,
-    muted: layer.muted,
-  };
-}
-
-export interface CalibrationStatus {
-  running: boolean;
-  beatsPlayed: number;
-  totalBeats: number;
-  heardCount: number;
-  message: string;
-}
-
-export interface PendingCutState {
-  endTimeS: number;
-  endFrame: number;
-  targetBars: number;
-}
-
-export interface TakeProgress {
-  bar: number; // 1-based bar within current take
-  beat: number; // 1-based beat within current bar
-  cycle: number; // 1-based cycle (useful for multi-cycle overdubs)
-  dynamic: boolean;
-}
-
-export interface LooperLayerPatch {
-  name?: string;
-  volume?: number;
-  pan?: number;
-  tone?: LayerTone;
-  fx?: Partial<LayerFx>;
-  autotune?: Partial<AutotuneSettings>;
-  muted?: boolean;
-  pocketShiftMs?: number;
-  tighten?: number;
-}
-
-export interface LooperApi {
-  phase: LooperPhase;
-  bpm: number;
-  beatsPerBar: number;
-  barChoice: BarChoice;
-  activeBars: number;
-  totalBeats: number;
-  startMode: StartMode;
-  groove: GrooveStyle;
-  grooveMuted: boolean;
-  grooveGain: number;
-  drumsPlaying: boolean;
-  autoFadeClick: boolean;
-  autoAlign: boolean;
-  defaultTighten: number;
-  monitor: boolean;
-  monitorMode: MonitorMode;
-  monitorSettings: MonitorSettings;
-  monitorRuntimeState: MonitorRuntimeState;
-  monitorPausedForMic: boolean;
-  activeLiveRig: "guitar" | "vocal";
-  pedalboard: PedalboardState;
-  vocalboard: VocalBoardState;
-  printPedals: boolean;
-  roundTripMs: number;
-  offsetTrimMs: number;
-  latencyCalibrated: boolean;
-  // Pickup-switch trigger & input channel state
-  switchTrigger: boolean; // effective active state (auto-paused on laptop/room mics)
-  switchTriggerMode: SwitchTriggerMode;
-  switchInputKind: SwitchInputKind;
-  switchSensitivity: SwitchSensitivity;
-  inputChannel: InputChannelMode;
-  switchFlashSerial: number;
-  pendingCut: PendingCutState | null;
-  // Tracks, Multi-Section Song Parts & Song Arrangement state
-  layers: LooperLayer[];
-  soloId: string | null;
-  parts: SongPartSummary[];
-  activePartId: string;
-  queuedPartId: string | null;
-  queuedRecordNew: boolean;
-  partPlayMode: PartPlayMode;
-  chainRepeatIndex: number;
-  hasAnyLayers: boolean;
-  arrangementMode: boolean;
-  blocks: ArrangementBlock[];
-  soloBlockId: string | null;
-  canUndo: boolean;
-  /** Name of the track or part that `restoreRemoved` would bring back, or null. */
-  restorableName: string | null;
-  baseLoopBars: number;
-  canShrinkBars: boolean;
-  statusNote: string;
-  error: string;
-  beat: BeatSignal;
-  calibration: CalibrationStatus | null;
-  // Local Loop Library state & management
-  librarySessions: LoopSessionSummary[];
-  activeSessionId: string | null;
-  sessionName: string;
-  sessionStarred: boolean;
-  sessionSaveState: SessionSaveState;
-  getPhase(): TransportPhase;
-  getTakeProgress(): TakeProgress | null;
-  getInputLevel(): number;
-  getMonitorMeters(): MonitorMeters;
-  setBpm(next: number): void;
-  setBeatsPerBar(next: number): void;
-  setBarChoice(next: BarChoice): void;
-  setStartMode(next: StartMode): void;
-  setGroove(next: GrooveStyle): void;
-  setGrooveGain(next: number): void;
-  toggleDrums(): void;
-  toggleGrooveMute(): void;
-  toggleAutoFadeClick(): void;
-  toggleAutoAlign(): void;
-  setDefaultTighten(percent: number): void;
-  setOffsetTrimMs(ms: number): void;
-  toggleMonitor(): void;
-  setMonitorMode(mode: MonitorMode): void;
-  updateMonitor(patch: MonitorSettingsPatch): void;
-  wakeMonitor(): void;
-  setMonitorOutputId(id: string): void;
-  updatePedalboard(patch: PedalboardPatch): void;
-  applyPedalPreset(presetId: string): void;
-  resetPedalboard(): void;
-  updateVocalboard(patch: VocalBoardPatch): void;
-  applyVocalPreset(presetId: string): void;
-  resetVocalboard(): void;
-  togglePrintPedals(): void;
-  toggleSwitchTrigger(): void;
-  setSwitchSensitivity(next: SwitchSensitivity): void;
-  setInputChannel(next: InputChannelMode): void;
-  endTakeAtBar(): void;
-  pedalPress(): void;
-  togglePlayStop(): void;
-  undoLayer(): void;
-  restoreRemoved(): void;
-  clearAll(): void;
-  doubleLoopLength(): void;
-  shrinkLoopLength(): void;
-  updateLayer(id: string, patch: LooperLayerPatch): void;
-  autoAlignLayer(id: string): void;
-  toggleSolo(id: string): void;
-  removeLayer(id: string): void;
-  // Song Parts controls (multi-section looping: Verse / Chorus / Bridge + Chain A->B)
-  selectPart(partId: string): void;
-  startNewPart(): void;
-  updatePart(partId: string, patch: { name?: string; repeats?: number; groove?: boolean }): void;
-  removePart(partId: string): void;
-  setPartPlayMode(mode: PartPlayMode): void;
-  // Arrangement controls
-  setArrangementMode(enabled: boolean): void;
-  autoBuildArrangement(): void;
-  addBlock(name?: string): void;
-  updateBlock(id: string, patch: { name?: string; repeats?: number; groove?: boolean }): void;
-  toggleBlockLayer(blockId: string, layerId: string): void;
-  duplicateBlock(blockId: string): void;
-  moveBlock(blockId: string, delta: -1 | 1): void;
-  removeBlock(blockId: string): void;
-  toggleSoloBlock(blockId: string): void;
-  exportWav(): void;
-  startCalibration(): void;
-  cancelCalibration(): void;
-  // Loop Library management actions
-  renameCurrentSession(name: string): void;
-  saveCurrentSessionNow(): void;
-  saveSessionCopy(): void;
-  newSession(): void;
-  loadSavedSession(sessionId: string): void;
-  renameSavedSession(sessionId: string, name: string): void;
-  toggleStarSavedSession(sessionId: string): void;
-  duplicateSavedSession(sessionId: string): void;
-  deleteSavedSession(sessionId: string): void;
-}
-
-interface RecordingJob {
-  kind: "first" | "overdub";
-  partId: string;
-  /** True when the end is dynamically determined by the player's switch flip / Space press. */
-  dynamic: boolean;
-  /** True only when started via raw On-Strum in Dynamic mode with groove off (needs BPM auto-detection). */
-  unquantizedFree: boolean;
-  startFrame: number; // AudioContext frame of Beat 1 of the recorded pass
-  endFrame: number | null; // null while open-ended dynamic recording / overdubbing
-  /** The player has already asked for this take to finish at the next bar line. */
-  finishing?: boolean;
-  loopSamples: number;
-  baseLoopSamples: number; // Existing loop length for overdub cycle multiples
-  totalBeats: number;
-  bpm: number;
-  bars: number;
-  layerIndex: number;
-  /** The take's first bars, made ready while recording so the loop can come round on Beat 1. */
-  opening?: { bars: number; samples: Float32Array | null; lead: number }; // `lead`: samples before the beat
-  /** Set once the opening is booked to play; the finished take keeps this track id. */
-  openingLayerId?: string;
-  reanchorOnFinish?: boolean;
-  expandCycles?: number; // >1 when an overdub spanned multiple cycles of the base loop
-}
+import { classifyInputForSwitch, declickSwitchFrames, type SwitchSensitivity } from "./switchDetector";
+import { type LooperApi, type LooperPhase, type PendingCutState, type LooperLayer, type CalibrationStatus, type SessionSaveState, type LooperLayerPatch, type TakeProgress } from "./looperApi";
+import { type InternalPart, type InternalLayer, type RecordingJob, type RemovedItem, MAX_REMOVED_ITEMS, toPlaybackConfig, nextSerialFromIds, takeSoundFor, type TakeSound, newTakeLayer } from "./workspace";
+import { measureDriveLatency } from "./fxBlocks";
 
 const PRE_ROLL_S = 0.08;
 const TAIL_WRAP_S = 0.32;
@@ -443,7 +132,10 @@ const SWITCH_GUARD_MS = 320;
 
 export function useLooper(input: InputApi, initialBpm = 92, active = true): LooperApi {
   const engineRef = useRef<LooperAudioEngine | null>(null);
-  if (!engineRef.current) engineRef.current = new LooperAudioEngine();
+  if (!engineRef.current) {
+    engineRef.current = new LooperAudioEngine();
+    void measureDriveLatency(); // before the first take needs it
+  }
   const rigRef = useRef<LiveGuitarRig | null>(null);
   if (!rigRef.current) rigRef.current = new LiveGuitarRig();
 
@@ -895,6 +587,10 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     [putLayerAudio, syncPublicLayers],
   );
 
+  const tellMissing = (loaded: LoadedLoopSession) => {
+    if (loaded.missing.length) setError(`The sound of ${loaded.missing.length === 1 ? "one track" : `${loaded.missing.length} tracks`} in this loop is no longer in this browser's storage.`);
+  };
+
   /** Hydrate a saved LoopSession from IndexedDB into the live looper workspace (always lands cleanly in stopped/empty state). */
   const applyLoadedSession = useCallback(
     (loaded: LoadedLoopSession, isAutoResume: boolean) => {
@@ -1191,6 +887,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
             return;
           }
           applyLoadedSession(loaded, true);
+          tellMissing(loaded);
         }).catch(() => { resumePending = false; }); // reported where it failed; the loop stays the one to open next time
       }
     }
@@ -1337,39 +1034,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     }
   }, [input]);
 
-  /** Name, tone, effects and place in the mix a new take gets from the current input and pedals. */
-  const takeSound = useCallback((layerIndex: number, part: InternalPart) => {
-    const snap = settingsRef.current;
-    const mix = defaultLayerMix(layerIndex);
-    const isVoice = snap.inputChannel === "ch2" || snap.monitorSettings.rigTarget === "vocal";
-    const baked = snap.printPedals && (isVoice ? hasVocalProcessing(snap.vocalboard) : hasPedalProcessing(snap.pedalboard));
-    const prints = baked && snap.monitorSettings.fxMix > 1;
-    // The tone strip stays transparent ("clean") on a printed guitar, so the track sounds as it did in the headphones.
-    const tone: LayerTone = isVoice ? "voice" : baked ? "clean" : mix.tone;
-    const fx: LayerFx = isVoice
-      ? baked
-        ? printedVocalFx(snap.vocalboard, snap.monitorSettings.fxMix / 100)
-        : defaultLayerFx("voice")
-      : baked
-        ? printedTrackFx(snap.pedalboard, snap.monitorSettings.fxMix / 100)
-        : { ...mix.fx };
-    return {
-      prints,
-      name: isVoice ? (part.layers.some((l) => l.name === "Voice") ? `Voice ${layerIndex + 1}` : "Voice") : mix.name,
-      tone,
-      fx,
-      autotune: isVoice ? { ...snap.vocalboard.pitch } : defaultAutotuneSettings(),
-      volume: mix.volume,
-      pan: isVoice ? 0 : mix.pan,
-      print: async (dry: Float32Array, sr: number, atBpm: number, loops = true): Promise<Float32Array> => {
-        if (!prints) return dry;
-        const wet = isVoice
-          ? await renderVocalBoardOffline(dry, sr, snap.vocalboard, atBpm, loops)
-          : await renderPedalboardOffline(dry, sr, snap.pedalboard, atBpm, loops);
-        return blendDryWet(dry, wet, snap.monitorSettings.fxMix, 0.92);
-      },
-    };
-  }, []);
+  const takeSound = useCallback((layerIndex: number, part: InternalPart) => takeSoundFor(settingsRef.current, layerIndex, part), []);
 
   /**
    * While a take is still being recorded: get its first bars ready with their effects, and book them for the
@@ -1433,6 +1098,30 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     },
     [getActivePart, takeSound],
   );
+
+  /** Hand a take over once: with its effects if they are printed, never dry first and changed a moment later. */
+  const deliverTake = useCallback((layer: InternalLayer, sound: TakeSound, dryRaw: Float32Array, bpm: number, first: boolean) => {
+    const gen = (layer.printGen ?? 0) + 1;
+    layer.printGen = gen;
+    const commit = (samples: Float32Array) => {
+      // The track itself, not its id: another loop opened meanwhile has a "layer-1" too
+      const host = partsRef.current.find((p) => p.layers.includes(layer));
+      if (!host || layer.printGen !== gen) return;
+      layer.nativeRawBuffer = samples;
+      layer.rawBuffer = tileNativeBlock(samples, layer.nativeBars, host.bars);
+      if (host.id === activePartIdRef.current) processAndPushLayer(layer, host.bars * settingsRef.current.beatsPerBar, first);
+      else {
+        layer.processedBuffer = layer.rawBuffer;
+        layer.peaks = computeWaveformPeaks(layer.rawBuffer, 140);
+      }
+      dirtyAudioIdsRef.current.add(layer.id);
+      syncPublicLayers();
+      scheduleAutoSave();
+    };
+    if (!sound.prints) return commit(dryRaw);
+    const printing = sound.print(dryRaw, layer.sampleRate, bpm).then(commit).finally(() => { tuningRef.current.delete(printing); });
+    tuningRef.current.add(printing); // an export waits for it
+  }, [processAndPushLayer, scheduleAutoSave, syncPublicLayers]);
 
   /** Finalize a completed Layer 1 or Overdub take (including multi-cycle expansion & switch de-clicking). */
   const finalizeJob = useCallback(
@@ -1510,31 +1199,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         ? estimatePocketShift(rawImmediate, sr, job.totalBeats, { referenceTransients: ref })
         : { shiftSamples: 0, shiftMs: 0, matchedCount: 0, medianScatterMs: 0 };
 
-      const layer: InternalLayer = {
-        id,
-        name: sound.name,
-        tone: sound.tone,
-        fx: sound.fx,
-        autotune: sound.autotune,
-        volume: sound.volume,
-        pan: sound.pan,
-        muted: false,
+      const layer = newTakeLayer(id, sound, rawImmediate, sr, job.bars, {
         pocketShiftMs: pocket.shiftMs,
-        autoPocketMs: pocket.shiftMs,
         tighten: snap.autoAlign ? snap.defaultTighten : 0,
-        peaks: [],
-        markers: [],
-        alignedCount: 0,
-        medianErrorBeforeMs: null,
-        medianErrorAfterMs: null,
         tailWrapped: alreadyPastTail,
-        nativeBars: job.bars,
-        sampleRate: sr,
-        nativeRawBuffer: rawImmediate,
-        rawBuffer: rawImmediate,
-        processedBuffer: rawImmediate,
-        transientSamples: [],
-      };
+      });
 
       targetPart.layers = [...targetPart.layers, layer];
       if (isLayerOne) targetPart.bars = job.bars;
@@ -1557,24 +1226,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         });
       }
 
-      /** Hand a take over once: with its effects if they are printed, never dry first and changed a moment later. */
-      const deliver = (dryRaw: Float32Array) => {
-        const gen = (layer.printGen ?? 0) + 1;
-        layer.printGen = gen;
-        const commit = (samples: Float32Array) => {
-          const host = partsRef.current.find((p) => p.layers.includes(layer));
-          if (!host || layer.printGen !== gen) return;
-          layer.nativeRawBuffer = samples;
-          layer.rawBuffer = tileNativeBlock(samples, layer.nativeBars, host.bars);
-          processAndPushLayer(layer, host.bars * settingsRef.current.beatsPerBar, isLayerOne);
-          dirtyAudioIdsRef.current.add(id);
-          syncPublicLayers();
-          scheduleAutoSave();
-        };
-        if (!sound.prints) return commit(dryRaw);
-        const printing = sound.print(dryRaw, sr, job.bpm).then(commit).finally(() => { tuningRef.current.delete(printing); });
-        tuningRef.current.add(printing); // an export waits for it
-      };
+      const deliver = (dryRaw: Float32Array) => deliverTake(layer, sound, dryRaw, job.bpm, isLayerOne);
 
       const tailWaitMs = Math.round((TAIL_WRAP_S + 0.08) * 1000 + latencyMs);
       // Its opening is playing already, or its effects take a moment: nothing to swap in yet
@@ -1664,42 +1316,12 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       setActiveBars(aligned.estimatedBars);
       targetPart.bars = aligned.estimatedBars;
 
-      const mix = defaultLayerMix(0);
-      const snap = settingsRef.current;
-      const isVoiceCapture = snap.inputChannel === "ch2" || snap.monitorSettings.rigTarget === "vocal";
-      const willPrintVocal = isVoiceCapture && snap.printPedals && hasVocalProcessing(snap.vocalboard);
-      const willPrintGuitar = !isVoiceCapture && snap.printPedals && hasPedalProcessing(snap.pedalboard);
+      const sound = takeSound(0, targetPart);
       const id = `layer-${layerSerial.current++}`;
-      const tone: LayerTone = isVoiceCapture ? "voice" : willPrintGuitar ? "clean" : mix.tone;
-      const layer: InternalLayer = {
-        id,
-        name: isVoiceCapture ? "Voice" : mix.name,
-        tone,
-        fx: isVoiceCapture
-          ? (willPrintVocal ? printedVocalFx(snap.vocalboard, snap.monitorSettings.fxMix / 100) : defaultLayerFx("voice"))
-          : willPrintGuitar
-            ? printedTrackFx(snap.pedalboard, snap.monitorSettings.fxMix / 100)
-            : { ...mix.fx },
-        autotune: isVoiceCapture ? { ...snap.vocalboard.pitch } : defaultAutotuneSettings(),
-        volume: mix.volume,
-        pan: isVoiceCapture ? 0 : mix.pan,
-        muted: false,
-        pocketShiftMs: 0,
-        autoPocketMs: 0,
-        tighten: snap.autoAlign ? Math.min(35, snap.defaultTighten) : 0,
-        peaks: [],
-        markers: [],
-        alignedCount: 0,
-        medianErrorBeforeMs: null,
-        medianErrorAfterMs: null,
+      const layer = newTakeLayer(id, sound, aligned.buffer, sr, aligned.estimatedBars, {
+        tighten: settingsRef.current.autoAlign ? Math.min(35, settingsRef.current.defaultTighten) : 0,
         tailWrapped: true,
-        nativeBars: aligned.estimatedBars,
-        sampleRate: sr,
-        nativeRawBuffer: aligned.buffer,
-        rawBuffer: aligned.buffer,
-        processedBuffer: aligned.buffer,
-        transientSamples: [],
-      };
+      });
 
       targetPart.layers = [layer];
       targetPart.barHistory = [];
@@ -1714,41 +1336,18 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         loopSamples: aligned.loopSamples,
         cycleStartTime: engine.currentTime + 0.06,
       });
-      processAndPushLayer(layer, totalB, true);
+      // Playing at once, dry if its effects take a moment
+      if (sound.prints) processAndPushLayer(layer, totalB, true);
+      deliverTake(layer, sound, aligned.buffer, aligned.estimatedBpm, true);
       syncPublicLayers();
       scheduleAutoSave();
-
-      if (snap.printPedals && snap.monitorSettings.fxMix > 1) {
-        const fxMixPct = snap.monitorSettings.fxMix;
-        const renderPromise = isVoiceCapture
-          ? (hasVocalProcessing(snap.vocalboard) ? renderVocalBoardOffline(aligned.buffer, sr, snap.vocalboard, aligned.estimatedBpm) : null)
-          : (hasPedalProcessing(snap.pedalboard) ? renderPedalboardOffline(aligned.buffer, sr, snap.pedalboard, aligned.estimatedBpm) : null);
-        if (renderPromise) {
-          void renderPromise.then((printed) => {
-            const hostPart = partsRef.current.find((p) => p.layers.some((item) => item.id === id));
-            const live = hostPart?.layers.find((item) => item.id === id);
-            if (!hostPart || !live) return;
-            live.nativeRawBuffer = blendDryWet(aligned.buffer, printed, fxMixPct, 0.92);
-            live.rawBuffer = tileNativeBlock(live.nativeRawBuffer, live.nativeBars, hostPart.bars);
-            if (hostPart.id === activePartIdRef.current) {
-              processAndPushLayer(live, hostPart.bars * settingsRef.current.beatsPerBar, true);
-            } else {
-              live.processedBuffer = live.rawBuffer;
-              live.peaks = computeWaveformPeaks(live.rawBuffer, 140);
-            }
-            dirtyAudioIdsRef.current.add(id);
-            syncPublicLayers();
-            scheduleAutoSave();
-          });
-        }
-      }
 
       drumsPlayingRef.current = false;
       setDrumsPlaying(false);
       setPhase("playing");
       setStatusNote(`${targetPart.label} · ${aligned.estimatedBars}b at ~${aligned.estimatedBpm} bpm.`);
     },
-    [getActivePart, processAndPushLayer, scheduleAutoSave, syncPublicLayers],
+    [getActivePart, takeSound, deliverTake, processAndPushLayer, scheduleAutoSave, syncPublicLayers],
   );
 
   /** Start polling the AudioContext sample frame for bar-accurate recording / overdub transitions. */
@@ -3716,6 +3315,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         }
         setError("");
         applyLoadedSession(loaded, false);
+        tellMissing(loaded);
         setLibrarySessions(loadLoopLibraryIndex());
       })());
     },

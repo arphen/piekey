@@ -5,7 +5,7 @@
 // (`fitLatency`). The click's own output delay is accounted for by `ctxToPerf`, read from the
 // output device's own clock. Measurements made before attacks were timed (no `method`) included
 // the pitch window and a 50 ms output guess, so they no longer apply.
-import { currentAudioSetup, sameAudioSetup, type AudioSetup } from "./setup";
+import { currentAudioSetup, sameAudioSetup, type AudioSetup, recallPerSetup, rememberPerSetup } from "./setup";
 
 const STORAGE = "guitar-latency";
 const GUESS_MS = 30;
@@ -29,8 +29,9 @@ function storedMeasurement(): string | null {
 
 function valueForSetup(raw: string | null): number | null {
   try {
-    const v = JSON.parse(raw ?? "null") as Measurement | null;
-    return v && v.method === METHOD && Number.isFinite(v.ms) && v.ms >= 0 && v.ms <= 250 && sameAudioSetup(v.setup, currentAudioSetup()) ? v.ms : null;
+    const fits = (v: Measurement) => v.method === METHOD && Number.isFinite(v.ms) && v.ms >= 0 && v.ms <= 250 && sameAudioSetup(v.setup, currentAudioSetup());
+    const last = JSON.parse(raw ?? "null") as Measurement | null;
+    return (last && fits(last) ? last : recallPerSetup(STORAGE, fits))?.ms ?? null;
   } catch {
     return null;
   }
@@ -45,7 +46,7 @@ export function saveLatency(ms: number) {
   visit = { ms, at: new Date().toISOString(), setup: currentAudioSetup() ?? undefined, method: METHOD };
   cached = null;
   try {
-    localStorage.setItem(STORAGE, JSON.stringify(visit));
+    rememberPerSetup(STORAGE, visit, (a, b) => sameAudioSetup(a.setup, b.setup ?? null));
     visit = null;
   } catch {
     // applies for this visit

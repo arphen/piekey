@@ -283,7 +283,12 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
         split.connect(a, ch);
         return a;
       });
-      nodesRef.current = [src, hp, split, ...analysers];
+      // Without a way to the output, Safari may not run these nodes at all; this one lets nothing through
+      const silent = ctx.createGain();
+      silent.gain.value = 0;
+      for (const a of analysers) a.connect(silent);
+      silent.connect(ctx.destination);
+      nodesRef.current = [src, hp, split, ...analysers, silent];
       streamRef.current = stream;
 
       // Attach audio-thread AudioWorklet attack detector in parallel (falls back silently to analyser).
@@ -443,7 +448,7 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
       const ctx = kept ?? new Ctor({ latencyHint: "interactive" });
       ctxRef.current = ctx;
       // Call resume() synchronously inside the tap gesture so iOS Safari unlocks audio immediately.
-      if (ctx.state === "suspended") void ctx.resume().catch(() => undefined);
+      if (ctx.state !== "running") void ctx.resume().catch(() => undefined);
       const isStale = () => generation.current !== token || ctxRef.current !== ctx;
       let opened: MediaStream | null = null;
       try {
@@ -574,7 +579,7 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
         const primed = new Ctor({ latencyHint: "interactive" });
         primedCtxRef.current = primed;
         void primed.resume().catch(() => undefined);
-      } else if (ctxRef.current && ctxRef.current.state === "suspended") {
+      } else if (ctxRef.current && ctxRef.current.state !== "running" && ctxRef.current.state !== "closed") {
         void ctxRef.current.resume().catch(() => undefined);
       }
     } catch {
@@ -687,7 +692,7 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
       void audioInputs()
         .then((list) => {
           setLocalDevices(list);
-          if (remoteActiveRef.current) return;
+          if (remoteActiveRef.current || remoteHostRef.current) return; // also while a phone is being paired: opening an input would end that
           const st = statusRef.current;
           if (st === "starting" || st === "idle") return;
           // the device asked for, when it is there; else an interface, as when first opening

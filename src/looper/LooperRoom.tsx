@@ -18,8 +18,9 @@ import { countActivePedals, PEDALBOARD_PRESETS, type MonitorMode, type RigTarget
 import { BAR_CHOICES, clampLoopBars, GROOVE_STYLES, MAX_LOOP_BARS, MIN_LOOP_BARS, type BarChoice, type InputChannelMode } from "./presets";
 import type { SwitchSensitivity } from "./switchDetector";
 import { formatPan, TrackLane } from "./TrackLane";
-import { useLooper, type SessionSaveState } from "./useLooper";
+import { useLooper } from "./useLooper";
 import { countActiveVocalModules, VOCAL_BOARD_PRESETS } from "./vocalboard";
+import { type SessionSaveState } from "./looperApi";
 import "../song/song.css";
 import "../tools/tools.css";
 import "./looper.css";
