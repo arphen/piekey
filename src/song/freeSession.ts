@@ -209,19 +209,24 @@ export function matchCustomExercise(midis: readonly number[], exercises: readonl
     const len = Math.min(target.length, midis.length, 16);
     if (len < 5) continue;
     const recent = midis.slice(-len);
-    const ref = target.slice(0, len);
-    // Compare melodic intervals (transposition-tolerant or exact pitch)
-    let exact = 0;
-    let intervalMatch = 0;
-    for (let i = 0; i < len; i++) {
-      if (mod(recent[i]) === mod(ref[i])) exact++;
-      if (i > 0 && recent[i] - recent[i - 1] === ref[i] - ref[i - 1]) intervalMatch++;
-    }
-    const exactShare = exact / len;
-    const ivShare = intervalMatch / Math.max(1, len - 1);
-    if (exactShare >= 0.8 && ivShare >= 0.78) {
-      const score = exactShare * 0.6 + ivShare * 0.4;
-      if (!best || score > best.score) best = { ex, score };
+    // The last notes can be any stretch of it, also running from its end into its start again. A short stretch
+    // from the middle could be anything, so that takes a few notes more than the opening does.
+    const starts = len >= Math.min(8, target.length) ? target.length : 1;
+    for (let from = 0; from < starts; from++) {
+      const ref = (i: number) => target[(from + i) % target.length];
+      // Compare melodic intervals (transposition-tolerant or exact pitch)
+      let exact = 0;
+      let intervalMatch = 0;
+      for (let i = 0; i < len; i++) {
+        if (mod(recent[i]) === mod(ref(i))) exact++;
+        if (i > 0 && recent[i] - recent[i - 1] === ref(i) - ref(i - 1)) intervalMatch++;
+      }
+      const exactShare = exact / len;
+      const ivShare = intervalMatch / Math.max(1, len - 1);
+      if (exactShare >= 0.8 && ivShare >= 0.78) {
+        const score = exactShare * 0.6 + ivShare * 0.4;
+        if (!best || score > best.score) best = { ex, score };
+      }
     }
   }
   return best?.ex ?? null;

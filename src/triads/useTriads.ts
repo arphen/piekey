@@ -48,6 +48,7 @@ export function useTriads(input: InputApi, focus: Focus | null = null) {
   const [revealed, setRevealed] = useState(false);
   const [session, setSession] = useState({ asked: 0, right: 0, streak: 0, best: 0, fastMs: [] as number[] });
   const shownAt = useRef(performance.now());
+  const settled = useRef(false);
   const timer = useRef<number | null>(null);
   const unmute = useRef<(() => void) | null>(null);
   const turn = store.cards[card.id]?.seen ?? 0;
@@ -63,12 +64,14 @@ export function useTriads(input: InputApi, focus: Focus | null = null) {
     setShown((n) => n + 1);
     setRevealed(false);
     setAnswer(null);
+    settled.current = false;
     shownAt.current = performance.now();
   }, [card, focus]);
 
   const settle = useCallback(
     (right: boolean, picked: number | null) => {
-      if (answer) return;
+      if (settled.current) return; // at once, not from the next render: a second tap or strum can come before it
+      settled.current = true;
       const ms = performance.now() - shownAt.current;
       const next = answerTriad(storeRef.current, card.id, right, ms, today());
       storeRef.current = next;
@@ -81,9 +84,10 @@ export function useTriads(input: InputApi, focus: Focus | null = null) {
       void Tone.start().then(() => padChord(card.triad.midis.map((m) => m - 12)), () => undefined);
       // the answer comes out of the speakers: it must not work the shell's keys
       unmute.current ??= muteNav();
+      if (timer.current !== null) window.clearTimeout(timer.current);
       timer.current = window.setTimeout(advance, right ? NEXT_RIGHT_MS : NEXT_WRONG_MS);
     },
-    [answer, card, advance],
+    [card, advance],
   );
 
   const listening = input.status === "listening" && !input.paused;

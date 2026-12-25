@@ -562,6 +562,18 @@ export function useFreePlay(input: InputApi, active: boolean) {
       s.dirty = true;
     };
 
+    const show = (now: number) => {
+      const s = st.current;
+      if (s.dirty && now - written > WRITE_MS) {
+        written = now;
+        s.written = { count: s.count, midis: s.onsets.map((o) => o.midi) };
+      }
+      if (s.dirty && now - shown > SHOW_MS) {
+        shown = now;
+        s.dirty = s.written.count !== s.count;
+        setView(snapshot(s, tracker));
+      }
+    };
     const id = window.setInterval(() => {
       const s = st.current;
       const now = performance.now();
@@ -596,6 +608,7 @@ export function useFreePlay(input: InputApi, active: boolean) {
           setView(snapshot(s, tracker));
         }
         suspended = true;
+        show(now); // the guitar has a context of its own and is still heard: only the click is waiting
         return;
       }
       suspended = false;
@@ -739,15 +752,7 @@ export function useFreePlay(input: InputApi, active: boolean) {
         quietClock(s);
       }
 
-      if (s.dirty && now - written > WRITE_MS) {
-        written = now;
-        s.written = { count: s.count, midis: s.onsets.map((o) => o.midi) };
-      }
-      if (s.dirty && now - shown > SHOW_MS) {
-        shown = now;
-        s.dirty = s.written.count !== s.count;
-        setView(snapshot(s, tracker));
-      }
+      show(now);
     }, TICK_MS);
     return () => {
       window.clearInterval(id);

@@ -12,6 +12,7 @@ import {
   type RemoteMicHost,
   type RemoteMicRoute,
 } from "./remoteMic";
+import { savedOutput, SYSTEM_OUTPUT, restoreOutput } from "../audio/output";
 
 // Audio input shared by every listening feature. Remembers the chosen device and prefers an
 // audio interface (Scarlett / Focusrite) over the built-in mic. Interfaces put each input jack on
@@ -465,6 +466,8 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
           return;
         }
         setLocalDevices(list);
+        // Devices only have their real ids once this permission is given: the output chosen before can be found now
+        if (savedOutput() !== SYSTEM_OUTPUT) void restoreOutput();
         const openedId = stream.getAudioTracks()[0]?.getSettings().deviceId ?? null;
         if (!localWanted || !list.some((d) => d.id === localWanted)) {
           const iface = list.find((d) => INTERFACE_LABEL.test(d.label));

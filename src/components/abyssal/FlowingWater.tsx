@@ -14,6 +14,9 @@ import { activeWaterDrive, notifyLive, poolPace, waterDriveWakers, type WaterSce
 import { LagoonRenderer, lagoonContext, type Splat, type Stroke } from "./renderer";
 import { lerp, loadImg, POND_URLS, readStillMode, SCENES } from "./scenes";
 
+const MAX_LOSSES = 3;
+const RETRY_MS = 2000;
+
 /** `onUnavailable`: this browser cannot hold a moving current at all. */
 export function FlowingWater({ scene, suspended = false, onUnavailable }: { scene: WaterScene; suspended?: boolean; onUnavailable(): void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -22,6 +25,10 @@ export function FlowingWater({ scene, suspended = false, onUnavailable }: { scen
   const wakeRef = useRef<(gentleSurge?: boolean) => void>(() => undefined);
   const transitionRef = useRef<((next: WaterScene) => void) | null>(null);
   const [fallback, setFallback] = useState(false);
+  // A graphics context the browser took back (another tab, a sleeping laptop) is asked for again, a few times
+  const losses = useRef(0);
+  const retry = useRef<number>();
+  useEffect(() => () => window.clearTimeout(retry.current), []);
   const unavailable = useRef(onUnavailable);
   unavailable.current = onUnavailable;
 
@@ -647,9 +654,8 @@ export function FlowingWater({ scene, suspended = false, onUnavailable }: { scen
       failed = true;
       cancelAnimationFrame(frame);
       frame = 0;
-      waterDriveWakers.delete(wakeFromDrive);
-      if (waterDriveWakers.size === 0) notifyLive();
-      setFallback(true);
+      setFallback(true); // and with it this effect ends: its listeners go, and a new canvas starts it afresh
+      if (++losses.current <= MAX_LOSSES) retry.current = window.setTimeout(() => setFallback(false), RETRY_MS * losses.current);
     };
 
     window.addEventListener("pointermove", onPointerMove, { passive: true });
@@ -686,7 +692,7 @@ export function FlowingWater({ scene, suspended = false, onUnavailable }: { scen
       el.removeEventListener("webglcontextlost", lost);
       lagoon.dispose();
     };
-  }, []);
+  }, [fallback]);
 
   if (fallback) {
     return <div className={`abyssal-water-fallback is-${scene}`} aria-hidden="true" />;

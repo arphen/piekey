@@ -581,6 +581,9 @@ function makeTexture(gl: WebGLRenderingContext): WebGLTexture | null {
   return tex;
 }
 
+const MAX_LOSSES = 3;
+const RETRY_MS = 2000;
+
 export function ClassicWater({ scene, suspended = false }: { scene: WaterScene; suspended?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<WaterScene>(scene);
@@ -588,6 +591,10 @@ export function ClassicWater({ scene, suspended = false }: { scene: WaterScene; 
   const wakeRef = useRef<(gentleSurge?: boolean) => void>(() => undefined);
   const transitionRef = useRef<((next: WaterScene) => void) | null>(null);
   const [fallback, setFallback] = useState(false);
+  // A graphics context the browser took back (another tab, a sleeping laptop) is asked for again, a few times
+  const losses = useRef(0);
+  const retry = useRef<number>();
+  useEffect(() => () => window.clearTimeout(retry.current), []);
 
   useEffect(() => {
     const wasSuspended = suspendedRef.current;
@@ -1298,9 +1305,8 @@ export function ClassicWater({ scene, suspended = false }: { scene: WaterScene; 
       failed = true;
       cancelAnimationFrame(frame);
       frame = 0;
-      waterDriveWakers.delete(wakeFromDrive);
-      if (waterDriveWakers.size === 0) notifyLive();
-      setFallback(true);
+      setFallback(true); // and with it this effect ends: its listeners go, and a new canvas starts it afresh
+      if (++losses.current <= MAX_LOSSES) retry.current = window.setTimeout(() => setFallback(false), RETRY_MS * losses.current);
     };
 
     window.addEventListener("pointermove", onPointerMove, { passive: true });
@@ -1337,7 +1343,7 @@ export function ClassicWater({ scene, suspended = false }: { scene: WaterScene; 
       el.removeEventListener("webglcontextlost", lost);
       release();
     };
-  }, []);
+  }, [fallback]);
 
   if (fallback) {
     return <div className={`abyssal-water-fallback is-${scene}`} aria-hidden="true" />;

@@ -31,7 +31,8 @@ function sink(): Sinkable | null {
   }
 }
 
-export const canChooseOutput = () => sink() !== null;
+/** Asked of the browser, not of a context: looking at the settings must not open the sound. */
+export const canChooseOutput = () => typeof AudioContext !== "undefined" && "setSinkId" in AudioContext.prototype;
 
 export function savedOutput(): string {
   try {
