@@ -160,6 +160,7 @@ export function cleanRawLoopTake(
   sampleRate: number,
   inputGainDb = 0,
   loops = true,
+  limitPeak = true,
 ): Float32Array {
   if (input.length === 0) return new Float32Array(0);
   const runIn = loops ? Math.min(input.length, Math.round(sampleRate * 0.25)) : 0;
@@ -177,15 +178,17 @@ export function cleanRawLoopTake(
     for (let i = 0; i < out.length; i++) out[i] *= inputGain;
   }
 
-  let maxPeak = 0;
-  for (let i = 0; i < out.length; i++) {
-    const a = Math.abs(out[i]);
-    if (a > maxPeak) maxPeak = a;
-  }
-  // Safety attenuation only — never auto-boost into amp/bus saturation.
-  if (maxPeak > 0.92) {
-    const trim = 0.92 / maxPeak;
-    for (let i = 0; i < out.length; i++) out[i] *= trim;
+  if (limitPeak) {
+    let maxPeak = 0;
+    for (let i = 0; i < out.length; i++) {
+      const a = Math.abs(out[i]);
+      if (a > maxPeak) maxPeak = a;
+    }
+    // Safety attenuation only — never auto-boost into amp/bus saturation.
+    if (maxPeak > 0.92) {
+      const trim = 0.92 / maxPeak;
+      for (let i = 0; i < out.length; i++) out[i] *= trim;
+    }
   }
   return out;
 }
@@ -208,11 +211,12 @@ export function loopFromSecondPass(rendered: Float32Array, loopSamples: number, 
   return out;
 }
 
-/** Pure linear dry/wet blend matching LiveGuitarRig's monitor `fxMix` (0..100%) + safety peak trim. */
-export function blendDryWet(dry: Float32Array, wet: Float32Array, wetPercent: number, ceiling = 0.92): Float32Array {
+/** Dry/wet blend matching LiveGuitarRig's monitor `fxMix` (0..100%) + safety peak trim. */
+export function blendDryWet(dry: Float32Array, wet: Float32Array, wetPercent: number, ceiling = 0.92, equalPower = false): Float32Array {
   const len = Math.min(dry.length, wet.length);
-  const w = Math.max(0, Math.min(1, wetPercent / 100));
-  const d = 1 - w;
+  const frac = Math.max(0, Math.min(1, wetPercent / 100));
+  const w = equalPower ? Math.sin(frac * Math.PI * 0.5) : frac;
+  const d = equalPower ? Math.cos(frac * Math.PI * 0.5) : 1 - frac;
   const out = new Float32Array(len);
   let peak = 0;
   for (let i = 0; i < len; i++) {
@@ -489,7 +493,7 @@ export function alignFreeLoop(
   captured: Float32Array,
   sampleRate: number,
   stopSample: number,
-  opts: { beatsPerBar?: number; preferredBpm?: number; unityGain?: boolean; inputGainDb?: number } = {},
+  opts: { beatsPerBar?: number; preferredBpm?: number; unityGain?: boolean; inputGainDb?: number; limitPeak?: boolean } = {},
 ): FreeLoopAlignment {
   const beatsPerBar = opts.beatsPerBar ?? 4;
   const clampedStop = Math.max(Math.round(sampleRate * 0.4), Math.min(captured.length, Math.round(stopSample)));
@@ -564,7 +568,7 @@ export function alignFreeLoop(
     seamMs: 12,
   });
   const cleaned = opts.unityGain
-    ? cleanRawLoopTake(wrapped, sampleRate, opts.inputGainDb ?? 0)
+    ? cleanRawLoopTake(wrapped, sampleRate, opts.inputGainDb ?? 0, true, opts.limitPeak ?? true)
     : conditionLoopTake(wrapped, sampleRate);
   const loopTransients = detectLoopTransients(cleaned, sampleRate, { loops: true });
   const { bpm, bars } = estimateLoopBpm(loopSamples / sampleRate, beatsPerBar, loopTransients, opts.preferredBpm);

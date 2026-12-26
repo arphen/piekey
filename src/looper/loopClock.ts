@@ -112,7 +112,7 @@ export class LoopClock {
    * many drum steps the count of steps moves, so the drums carry on without a hitch.
    */
   countOnto(loop: LoopShape, startS: number, sampleRate: number): number {
-    const steps = this.stepsUntil(startS, loop.bpm);
+    const steps = this.stepsUntil(startS, this.bpm);
     this.shape(loop, sampleRate);
     this.countInBeats = loop.beatsPerBar;
     this.countOverGroove = true;
@@ -138,7 +138,7 @@ export class LoopClock {
 
   /** Another loop takes over with its Beat 1 at `startS`. The answer is as for `countOnto`. */
   moveTo(loop: LoopShape, startS: number, sampleRate: number): number {
-    const steps = this.stepsUntil(startS, loop.bpm);
+    const steps = this.stepsUntil(startS, this.bpm);
     this.shape(loop, sampleRate);
     this.noCount();
     this.countOutEndS = null;

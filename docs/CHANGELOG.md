@@ -6,6 +6,23 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Looper and audio pipeline audit fixes (2026-12-26)
+
+From an end-to-end review of the looper and shared audio capture/playback pipeline.
+
+- **Capture and clocks (`src/audio/capture.ts`, `src/audio/ceiling.ts`, `src/looper/engine.ts`, `src/studio/engine.ts`, `src/looper/actions/recording.ts`, `src/looper/actions/takes.ts`, `src/looper/actions/readouts.ts`, `src/looper/loopClock.ts`, `src/looper/presets.ts`)**:
+  - Recording completion now waits for `engine.capturedUntil` (the AudioWorklet's actual delivered frame) instead of `currentFrame`, preventing up to ~37 ms of silence at the end of takes when the final 2048-sample chunk is still buffered.
+  - Accounted for the 12 ms look-ahead of `buildMaster`'s two `DynamicsCompressorNode`s (`MASTER_BUS_DELAY_S`) in `LooperAudioEngine.heardTimeS`/`heardFrame` and uncalibrated round-trip estimates (without double-counting calibrated `inputLag()`).
+  - Unified recording beat readouts (`getTakeProgress`), phase transitions, and dynamic cut-snap boundaries onto `heardFrame` so the dial counter, ring needle, drums, and cut points share one clock.
+  - Fixed quantized On-Strum double-applying `latencyFrames` (chopping the opening strum) and unquantized Free mode cutting before the stop audio/chunk arrived; fixed `LoopClock.moveTo`/`countOnto` shifting drummer steps by the loop's exact fractional `this.bpm` instead of rounded UI `loop.bpm`; stored looper round-trip calibration per hardware setup (`rememberPerSetup`).
+  - Flushed partial chunks in `Capture.process` on mid-chunk dropouts so post-gap samples keep their true frame, added a fast-attack envelope to `"auto"` channel switching so first attacks are not chopped, and tightened `Drummer` late-hit cutoff from 40 ms to 15 ms.
+- **Monitor, effects, and playback parity (`src/looper/pedalboard.ts`, `src/looper/fxBlocks.ts`, `src/looper/fxDsp.ts`, `src/looper/vocalboard.ts`, `src/looper/dsp.ts`, `src/looper/workspace.ts`, `src/looper/trackRack.ts`, `src/looper/mixdown.ts`)**:
+  - `LiveGuitarRig` now follows top-bar Master Volume & Mute (`directMonitorGain`/`subscribeAudioVolume`), adds a post-pan/post-gain soft safety ceiling before `ctx.destination`, and trims explicit-stereo mono panning with exact constant power (`monoPanTrim`, also applied in `TrackRack` and `mixdown.ts`).
+  - Fixed ping-pong delay topology (`buildEcho`) so each L→R and R→L bounce passes through its own lossy feedback stage (`1, f, f², f³…` instead of doubled equal-loudness repeats, and 1 repeat at 0% feedback).
+  - Preserved `inputGainDb` headroom before offline pedalboard/vocalboard printing (`limitPeak = false`), matched offline Dry/FX blend to `LiveGuitarRig`'s equal-power curve, inverted `TONE_PRESETS.clean` during printed guitar render (and set Butterworth `-3.01` dB Q on track HPF/LPF), respected explicit `rigTarget: "guitar"` on Ch 2, and removed the dry-DI flash when cutting back dynamically.
+  - Scheduled `TrackRack` master-gain transitions at Beat 1 for pre-booked openings and part switches (`replaceAt`), reused measured drive latency in `vocalLatencySamples`, and removed the 12 ms end fade on dry seamless WAV loop exports.
+- **Verified:** `make check` (78 suites, 819 tests) and production build. **Not verified:** by ear, real guitar/mic/interface hardware, or Safari/Firefox.
+
 ## Own review of the split (2026-12-25)
 
 The three entries below, checked by running old and new code next to each other on the same random input, and comparing what is shown, played and saved.

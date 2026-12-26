@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanRawLoopTake, loopFromSecondPass, wrapLoopBuffer } from "../looper/dsp";
+import { setInputSetup, setOutputSetup } from "../audio/setup";
+import { blendDryWet, cleanRawLoopTake, loopFromSecondPass, wrapLoopBuffer } from "../looper/dsp";
 import { LooperAudioEngine } from "../looper/engine";
+import { monoPanTrim } from "../looper/fxDsp";
+import { LoopClock } from "../looper/loopClock";
+import { loadLooperRoundTripMs, saveLooperRoundTripMs } from "../looper/presets";
 import { Tuner } from "../looper/tuner";
 import { captureWorklet } from "../audio/capture";
 import { LOOPER_CAPTURE } from "../looper/loopCapture";
@@ -115,6 +119,50 @@ describe("looper engine", () => {
     const loopSamples = Math.round(10.3 * SR); // 4 bars at 93.2
     engine.loadPartLayers([], { bpm: 93, beatsPerBar: 4, totalBeats: 16, loopSamples });
     expect((16 * 60) / inside(engine).clock.bpm).toBeCloseTo(loopSamples / SR, 6);
+  });
+
+  it("shifts drummer steps by the loop's real fractional tempo on part switch, not the rounded UI BPM", () => {
+    const clock = new LoopClock();
+    const loopSamples = Math.round(10.3 * SR); // 4 bars at ~93.204 BPM (UI shows 93)
+    clock.start({ bpm: 93, beatsPerBar: 4, totalBeats: 16, loopSamples }, 0, 0, SR, 0);
+    // After 8 cycles (256 eighth-note steps), switching to a 4-bar Part B must shift by exactly 256 steps
+    const boundaryS = (8 * loopSamples) / SR;
+    const steps = clock.moveTo({ bpm: 93, beatsPerBar: 4, totalBeats: 16, loopSamples }, boundaryS, SR);
+    expect(steps).toBe(256);
+  });
+
+  it("remembers looper round-trip calibration per hardware setup without overwriting other devices", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+    setInputSetup({ deviceId: "scarlett", sampleRate: 48000 });
+    setOutputSetup("headphones");
+    saveLooperRoundTripMs(52);
+    setInputSetup({ deviceId: "builtin", sampleRate: 48000 });
+    setOutputSetup("");
+    saveLooperRoundTripMs(118);
+    expect(loadLooperRoundTripMs()).toBe(118);
+    setInputSetup({ deviceId: "scarlett", sampleRate: 48000 });
+    setOutputSetup("headphones");
+    expect(loadLooperRoundTripMs()).toBe(52);
+  });
+
+  it("keeps constant power across pan for mono tracks and preserves print headroom", () => {
+    for (const pan of [-1, -0.8, -0.5, 0, 0.5, 0.8, 1]) {
+      const a = ((pan <= 0 ? pan + 1 : pan) * Math.PI) / 2;
+      const l = (pan <= 0 ? 1 + Math.cos(a) : Math.cos(a)) * monoPanTrim(pan);
+      const r = (pan <= 0 ? Math.sin(a) : 1 + Math.sin(a)) * monoPanTrim(pan);
+      expect(l * l + r * r).toBeCloseTo(2, 5);
+    }
+    const hot = new Float32Array(SR).fill(0);
+    for (let i = 0; i < SR; i++) hot[i] = 0.6 * Math.sin((2 * Math.PI * 220 * i) / SR);
+    const unlimited = cleanRawLoopTake(hot, SR, 12, true, false);
+    expect(peak(unlimited)).toBeGreaterThan(2.0);
+    const equalPowerHalf = blendDryWet(new Float32Array([0.4]), new Float32Array([0.4]), 50, 0.92, true);
+    expect(equalPowerHalf[0]).toBeCloseTo(0.4 * Math.SQRT2, 4);
   });
 });
 

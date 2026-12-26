@@ -3,8 +3,9 @@
 
 import * as Tone from "tone";
 import { MicCapture, type CaptureKind } from "../audio/capture";
+import { MASTER_BUS_DELAY_S } from "../audio/ceiling";
 import { ensureAudio } from "../audio/context";
-import { inputLag, nativeContext } from "../audio/latency";
+import { inputLag, latencyMeasured, nativeContext } from "../audio/latency";
 import { roomSend } from "../audio/room";
 import { clickBuffer, OneShots } from "../audio/samples";
 import { createBus, MAKEUP_TRIM, type ManagedBus } from "../audio/volume";
@@ -138,9 +139,11 @@ export class StudioAudioEngine {
     const measured = loadLooperRoundTripMs();
     if (measured !== null) return measured / 1000;
     const native = this.nativeCtx;
-    const outS = native ? (native.outputLatency || 0) + (native.baseLatency || 0) || 0.045 : 0.045;
+    const outS = (native ? (native.outputLatency || 0) + (native.baseLatency || 0) || 0.045 : 0.045) + MASTER_BUS_DELAY_S;
+    // Calibrated inputLag() already absorbed MASTER_BUS_DELAY_S from clicks played through buildMaster.
+    const rawInMs = latencyMeasured() ? Math.max(0, inputLag() - MASTER_BUS_DELAY_S * 1000) : inputLag();
     // This context's large input buffer holds the sound back longer than the listening one, see the looper
-    return outS + Math.max(inputLag(), 35) / 1000;
+    return outS + Math.max(rawInMs, 35) / 1000;
   }
 
   setChannelMode(mode: InputChannelMode): void {

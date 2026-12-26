@@ -35,6 +35,14 @@ export function dbToGain(db: number): number {
   return Math.pow(10, db / 20);
 }
 
+/**
+ * Constant-power trim for a mono signal routed through an explicit-stereo StereoPannerNode.
+ * Without it, panning a mono [x, x] signal folds L+R into one ear and boosts peaks up to +6 dB (2×).
+ */
+export function monoPanTrim(pan: number): number {
+  return 1 / Math.sqrt(1 + Math.sin(Math.abs(clamp(pan, -1, 1)) * Math.PI * 0.5));
+}
+
 /** Smoothly transition an AudioParam without clicks (safe in mock test contexts too). */
 export function smoothParam(param: AudioParam, value: number, now: number, timeConstant = 0.015): void {
   if (!Number.isFinite(value)) return;

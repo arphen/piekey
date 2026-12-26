@@ -43,21 +43,29 @@ function echoLoop(pingPong: boolean, feedback: number) {
     return false;
   };
   const loop = all.filter((n) => reaches(n, n));
+  const delays = loop.filter((n) => n.kind === "delay");
+  const loopGains = loop.filter((n) => n.kind === "gain");
   return {
-    repeatsPerTrip: loop.filter((n) => n.kind === "delay").length,
-    gain: loop.filter((n) => n.kind === "gain").reduce((g, n) => g * n.gain.value, 1),
+    repeatsPerTrip: delays.length,
+    gain: loopGains.reduce((g, n) => g * n.gain.value, 1),
+    stageGains: loopGains.map((n) => n.gain.value),
   };
 }
 
 describe("echo", () => {
-  it("fades ping-pong repeats as fast as tape repeats at the same feedback", () => {
+  it("fades ping-pong repeats on every bounce as fast as tape repeats, and silences bounce 2 at 0% feedback", () => {
     for (const feedback of [20, 40, 88, 100]) {
       const tape = echoLoop(false, feedback);
       const pingPong = echoLoop(true, feedback);
       expect(tape.repeatsPerTrip).toBe(1);
       expect(pingPong.repeatsPerTrip).toBe(2);
+      expect(pingPong.stageGains).toHaveLength(2);
+      expect(pingPong.stageGains[0]).toBeCloseTo(tape.gain, 6);
+      expect(pingPong.stageGains[1]).toBeCloseTo(tape.gain, 6);
       expect(pingPong.gain).toBeCloseTo(tape.gain ** 2, 6);
       expect(pingPong.gain).toBeLessThan(0.95);
     }
+    const zero = echoLoop(true, 0);
+    expect(zero.stageGains).toEqual([0, 0]);
   });
 });

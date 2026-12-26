@@ -11,6 +11,16 @@ const SWITCH_GUARD_MS = 320;
 const DOUBLE_FLIP_WINDOW_MS = 750;
 const STRUM_RMS_THRESHOLD = 0.018;
 
+/**
+ * True once the AudioWorklet has actually delivered PCM up to `targetFrame`.
+ * Checking `currentFrame` alone would cut up to 2048 samples (~43 ms) early while the last chunk is still
+ * buffered on the audio thread; a short wall-clock stall guard prevents hanging if capture stops or is mocked.
+ */
+function captureReady(engine: LooperCore["engine"], targetFrame: number): boolean {
+  if (engine.capturedUntil >= targetFrame) return true;
+  return engine.currentFrame >= targetFrame + Math.round(engine.sampleRate * 0.18);
+}
+
 /** Ensure audio context & shared mic stream are open before recording. */
 export async function prepareForRecording(core: LooperCore): Promise<boolean> {
   const { input } = core.now;
@@ -47,16 +57,16 @@ export function startRecordingPoll(core: LooperCore): void {
     const engine = core.engine;
     const job = core.job;
     if (!job) return;
-    const nowFrame = engine.currentFrame;
+    const heardFrame = engine.heardFrame;
 
-    if (core.now.phase === "count-in" && nowFrame >= job.startFrame) {
+    if (core.now.phase === "count-in" && heardFrame >= job.startFrame) {
       setPhase("recording");
       setStatusNote(
         job.dynamic
           ? "Recording — play as many bars as you want, then flip switch (or Space) after your last bar to loop in-phase."
           : `Recording ${job.bars} ${job.bars === 1 ? "bar" : "bars"} — auto-closes on Beat 1 (flip anytime to cut early).`,
       );
-    } else if (core.now.phase === "armed-overdub" && nowFrame >= job.startFrame) {
+    } else if (core.now.phase === "armed-overdub" && heardFrame >= job.startFrame) {
       setPhase("overdubbing");
       setStatusNote(
         job.dynamic
@@ -69,8 +79,17 @@ export function startRecordingPoll(core: LooperCore): void {
     const latencyMs = Math.max(0, engine.estimatedRoundTripMs() + core.settings.offsetTrimMs);
     const latencyFrames = Math.round((latencyMs / 1000) * engine.sampleRate);
     if (taking) followOpening(core, job, latencyFrames);
+    if (taking && job.unquantizedFree && job.freeStopFrame !== undefined) {
+      if (captureReady(engine, job.freeStopFrame + Math.round(engine.sampleRate * 0.06))) {
+        const done = job;
+        core.job = null;
+        clearPoll(core);
+        finishTake(core, done);
+      }
+      return;
+    }
     if (taking && job.endFrame !== null) {
-      if (nowFrame >= job.endFrame + latencyFrames + 256) {
+      if (captureReady(engine, job.endFrame + latencyFrames + 128)) {
         const done = job;
         core.job = null;
         clearPoll(core);
@@ -145,7 +164,13 @@ export async function beginFirstLayer(core: LooperCore, immediateFromStrumFrame?
   }
 
   if (immediateFromStrumFrame !== undefined && !triggeredBySwitch) {
-    const anchorTimeS = immediateFromStrumFrame / sr;
+    // `immediateFromStrumFrame` is already in the capture timeline (delayed by input lag).
+    // For quantized on-strum, anchoring the transport `latencyFrames` earlier places Beat 2 of the drums
+    // exactly one beat after the strum was played, and makes `startFrame + latencyFrames` land back on the strum.
+    const latencyMs = Math.max(0, engine.estimatedRoundTripMs() + s.offsetTrimMs);
+    const latencyFrames = Math.round((latencyMs / 1000) * sr);
+    const startFrame = unquantizedFree ? immediateFromStrumFrame : immediateFromStrumFrame - latencyFrames;
+    const anchorTimeS = startFrame / sr;
     engine.beginCaptureRetention(Math.max(0, immediateFromStrumFrame - preFrames));
     engine.startTransport({
       bpm: s.bpm,
@@ -160,8 +185,8 @@ export async function beginFirstLayer(core: LooperCore, immediateFromStrumFrame?
       partId: currentPartId,
       dynamic: isDynamic,
       unquantizedFree,
-      startFrame: immediateFromStrumFrame,
-      endFrame: isDynamic ? null : immediateFromStrumFrame + loopSamples,
+      startFrame,
+      endFrame: isDynamic ? null : startFrame + loopSamples,
       loopSamples,
       baseLoopSamples: loopSamples,
       totalBeats: totalB,
@@ -230,15 +255,24 @@ export function endTakeAtBar(core: LooperCore): void {
 
   if (p === "recording") {
     if (job.unquantizedFree) {
-      clearPoll(core);
-      core.job = null;
-      finishTake(core, job);
+      const sr = engine.sampleRate;
+      const latencyMs = Math.max(0, engine.estimatedRoundTripMs() + s.offsetTrimMs);
+      const latencyFrames = Math.round((latencyMs / 1000) * sr);
+      // Wait briefly (~40-60 ms) for the audio played at Stop + worklet chunk to arrive so repeat-downbeat snapping sees it.
+      job.finishing = true;
+      job.freeStopFrame = engine.heardFrame + latencyFrames;
+      if (captureReady(engine, job.freeStopFrame + Math.round(sr * 0.06))) {
+        clearPoll(core);
+        core.job = null;
+        finishTake(core, job);
+      } else {
+        setStatusNote("Closing loop…");
+      }
       return;
     }
     const sr = engine.sampleRate;
     const spb = 60 / job.bpm;
-    const nowFrame = engine.currentFrame;
-    const elapsedBeats = Math.max(0, (nowFrame - job.startFrame) / (spb * sr));
+    const elapsedBeats = Math.max(0, (engine.heardFrame - job.startFrame) / (spb * sr));
     const targetBars = resolveDynamicBarCut(elapsedBeats, s.beatsPerBar);
     const totalB = targetBars * s.beatsPerBar;
     const newLoopSamples = Math.round(totalB * spb * sr);
@@ -254,7 +288,7 @@ export function endTakeAtBar(core: LooperCore): void {
 
     const latencyMs = Math.max(0, engine.estimatedRoundTripMs() + s.offsetTrimMs);
     const latencyFrames = Math.round((latencyMs / 1000) * sr);
-    if (nowFrame >= newEndFrame + latencyFrames + 256) {
+    if (captureReady(engine, newEndFrame + latencyFrames + 128)) {
       // Completed full bar(s) are already in the capture buffer — cut & start looping RIGHT NOW in-phase!
       const done = job;
       core.job = null;
@@ -273,11 +307,10 @@ export function endTakeAtBar(core: LooperCore): void {
   if (p === "overdubbing") {
     const sr = engine.sampleRate;
     const spb = 60 / job.bpm;
-    const nowFrame = engine.currentFrame;
     const baseBars = Math.max(1, s.activeBars);
     const baseBeats = baseBars * s.beatsPerBar;
     const maxCycles = Math.max(1, Math.floor(MAX_LOOP_BARS / baseBars));
-    const elapsedBeats = Math.max(0, (nowFrame - job.startFrame) / (spb * sr));
+    const elapsedBeats = Math.max(0, (engine.heardFrame - job.startFrame) / (spb * sr));
     const cycles = resolveDynamicCycleCut(elapsedBeats, baseBeats, maxCycles);
     const targetBars = baseBars * cycles;
     const totalB = targetBars * s.beatsPerBar;
@@ -294,7 +327,7 @@ export function endTakeAtBar(core: LooperCore): void {
 
     const latencyMs = Math.max(0, engine.estimatedRoundTripMs() + s.offsetTrimMs);
     const latencyFrames = Math.round((latencyMs / 1000) * sr);
-    if (nowFrame >= newEndFrame + latencyFrames + 256) {
+    if (captureReady(engine, newEndFrame + latencyFrames + 128)) {
       const done = job;
       core.job = null;
       clearPoll(core);

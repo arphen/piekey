@@ -72,6 +72,8 @@ export interface RecordingJob {
   unquantizedFree: boolean;
   startFrame: number; // AudioContext frame of Beat 1 of the recorded pass
   endFrame: number | null; // null while open-ended dynamic recording / overdubbing
+  /** Capture-timeline stop frame for an unquantized free take waiting for the final worklet chunk. */
+  freeStopFrame?: number;
   /** The player has already asked for this take to finish at the next bar line. */
   finishing?: boolean;
   loopSamples: number;
@@ -114,7 +116,10 @@ export interface TakeSound {
 /** Name, tone, effects and place in the mix a new take gets from the current input and pedals. */
 export function takeSoundFor(snap: TakeSettings, layerIndex: number, part: InternalPart): TakeSound {
   const mix = defaultLayerMix(layerIndex);
-  const isVoice = snap.inputChannel === "ch2" || snap.monitorSettings.rigTarget === "vocal";
+  // Matches activeLiveRig / LiveGuitarRig.resolveActiveRig: explicit rigTarget wins over inputChannel.
+  const isVoice =
+    snap.monitorSettings.rigTarget === "vocal" ||
+    (snap.monitorSettings.rigTarget === "auto" && snap.inputChannel === "ch2");
   const baked = snap.printPedals && (isVoice ? hasVocalProcessing(snap.vocalboard) : hasPedalProcessing(snap.pedalboard));
   const prints = baked && snap.monitorSettings.fxMix > 1;
   const wetShare = snap.monitorSettings.fxMix / 100;
@@ -134,7 +139,7 @@ export function takeSoundFor(snap: TakeSettings, layerIndex: number, part: Inter
       const wet = isVoice
         ? await renderVocalBoardOffline(dry, sr, snap.vocalboard, atBpm, loops)
         : await renderPedalboardOffline(dry, sr, snap.pedalboard, atBpm, loops);
-      return blendDryWet(dry, wet, snap.monitorSettings.fxMix, 0.92);
+      return blendDryWet(dry, wet, snap.monitorSettings.fxMix, 0.92, true);
     },
   };
 }

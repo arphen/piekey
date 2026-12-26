@@ -4,8 +4,9 @@
 
 import * as Tone from "tone";
 import { MicCapture } from "../audio/capture";
+import { MASTER_BUS_DELAY_S } from "../audio/ceiling";
 import { ensureAudio } from "../audio/context";
-import { heardTime, inputLag, nativeContext } from "../audio/latency";
+import { heardTime, inputLag, latencyMeasured, nativeContext } from "../audio/latency";
 import { MAKEUP_TRIM } from "../audio/volume";
 import type { ArrangementBlock } from "./arrangement";
 import { Drummer, type BeatInfo } from "./drummer";
@@ -101,6 +102,17 @@ export class LooperAudioEngine {
     return ctx ? Math.round(ctx.currentTime * ctx.sampleRate) : this.take.latestFrame;
   }
 
+  /** The audio-clock time actually leaving the speakers right now (accounting for buildMaster's look-ahead). */
+  get heardTimeS(): number {
+    return this.rawCtx ? Math.max(0, heardTime(this.rawCtx) - MASTER_BUS_DELAY_S) : 0;
+  }
+
+  /** Sample frame corresponding to `heardTimeS` (matches what the player hears on the drums/tracks). */
+  get heardFrame(): number {
+    const ctx = this.nativeCtx ?? this.rawCtx;
+    return ctx ? Math.round(this.heardTimeS * ctx.sampleRate) : this.take.latestFrame;
+  }
+
   /** The context to play on. The room opens the audio before it lets anything start. */
   private get opened(): AudioContext {
     if (!this.rawCtx) throw new Error("Audio engine not initialized");
@@ -109,7 +121,7 @@ export class LooperAudioEngine {
 
   /**
    * From a note leaving the speakers to its recording arriving. Measured by the sync check if that was done;
-   * otherwise what the browser says about its output, plus a realistic guess for the input.
+   * otherwise what the browser says about its output plus buildMaster's look-ahead, and a realistic guess for input.
    */
   estimatedRoundTripMs(): number {
     const measured = loadLooperRoundTripMs();
@@ -126,9 +138,11 @@ export class LooperAudioEngine {
       const sorted = [...this.outputDelays].sort((a, b) => a - b);
       outS = sorted[sorted.length >> 1];
     }
+    // Calibrated inputLag() already absorbed MASTER_BUS_DELAY_S from clicks played through buildMaster.
+    const rawInMs = latencyMeasured() ? Math.max(0, inputLag() - MASTER_BUS_DELAY_S * 1000) : inputLag();
     // Tone's context is made for playback, whose input buffer adds ~30-45 ms even when the listening one of
     // useInput measures ~8 ms.
-    return Math.round(outS * 1000 + Math.max(inputLag(), 35));
+    return Math.round((outS + MASTER_BUS_DELAY_S) * 1000 + Math.max(rawInMs, 35));
   }
 
   // ---------- recording ----------
@@ -245,7 +259,7 @@ export class LooperAudioEngine {
 
   /** Where the loop is as it is heard right now. */
   getTransportPhase(): LoopPosition {
-    return this.clock.at(this.rawCtx ? heardTime(this.rawCtx) : 0);
+    return this.clock.at(this.heardTimeS);
   }
 
   /** (Re)start tracks and drums together, after a count if there is one. */

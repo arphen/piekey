@@ -2,10 +2,10 @@
 // browsers that cannot render ahead of time.
 
 import { type LayerTone, type LayerFx, TONE_PRESETS, defaultLayerFx } from "./presets";
-import { type LayerPlaybackConfig, fxLeadSamples } from "./trackRack";
+import { type LayerPlaybackConfig, fxLeadSamples, hasStereoLayerFx } from "./trackRack";
 import { type ArrangementBlock, totalArrangementCycles, resolveArrangementCycle } from "./arrangement";
 import { normalizeStereoMix, encodeWavStereo } from "./dsp";
-import { type ReverbType } from "./fxDsp";
+import { monoPanTrim, type ReverbType } from "./fxDsp";
 import { buildLayerFx, layerReverbSend, layerReverbType, buildReverbBus } from "./layerFx";
 
 export interface LoopMix {
@@ -97,7 +97,7 @@ function renderTrack(
   const hpf = off.createBiquadFilter();
   hpf.type = "highpass";
   hpf.frequency.value = p.hpfHz;
-  hpf.Q.value = 0.707;
+  hpf.Q.value = -3.01;
   const lowShelf = off.createBiquadFilter();
   lowShelf.type = "lowshelf";
   lowShelf.frequency.value = p.lowShelfHz;
@@ -111,14 +111,15 @@ function renderTrack(
   highFilter.type = p.highFilterType;
   highFilter.frequency.value = p.highHz;
   if (p.highFilterType === "highshelf") highFilter.gain.value = p.highDb;
-  else highFilter.Q.value = 0.707;
+  else highFilter.Q.value = -3.01;
 
   // The gate sits before the effects, so echoes ring on past the end of a section
   const gate = off.createGain();
   shapeGate(gate.gain);
   const fx = buildLayerFx(off, layer.fx, layer.tone, bpm, fromS);
   const vol = off.createGain();
-  vol.gain.value = layer.volume * p.gainTrim;
+  const panTrim = !hasStereoLayerFx(layer.fx) ? monoPanTrim(layer.pan) : 1;
+  vol.gain.value = layer.volume * p.gainTrim * panTrim;
   const panner = off.createStereoPanner();
   // As playback's panner, which always works in stereo: by itself this one takes 3 dB off a mono track
   panner.channelCount = 2;
@@ -192,8 +193,9 @@ export async function renderLoopWav(loop: LoopMix, repeats = 2, blocks?: readonl
   const loopDur = loop.loopSamples / sr;
   // Room before Beat 1 for driven tracks to start early in; cut off again below
   const pre = Math.max(0, ...audible.map((ch) => fxLeadSamples(ch.fx)));
+  const tailS = tailOf(audible);
   try {
-    const off = new OfflineAudioContext(2, pre + loop.loopSamples * totalCycles + Math.round(sr * tailOf(audible)), sr);
+    const off = new OfflineAudioContext(2, pre + loop.loopSamples * totalCycles + Math.round(sr * tailS), sr);
     const master = off.createGain();
     const reverb = reverbsFor(off, master);
     for (const ch of audible) {
@@ -216,8 +218,12 @@ export async function renderLoopWav(loop: LoopMix, repeats = 2, blocks?: readonl
           const last = resolveArrangementCycle(blocks, totalCycles - 1)?.block;
           if (last && !last.activeLayerIds.includes(ch.id)) return;
         }
-        gate.setValueAtTime(1, Math.max(0, songEndS - 0.012));
-        gate.linearRampToValueAtTime(0, songEndS);
+        // Only fade the track out when a reverb/delay tail follows or blocks arrange the song;
+        // dry loops stay at unity right to the end so they loop seamlessly.
+        if (tailS > 0 || useBlocks) {
+          gate.setValueAtTime(1, Math.max(0, songEndS - 0.012));
+          gate.linearRampToValueAtTime(0, songEndS);
+        }
       });
     }
     master.gain.value = audible.length > 1 ? 1 / Math.sqrt(audible.length * 0.78) : 0.96;
@@ -226,7 +232,7 @@ export async function renderLoopWav(loop: LoopMix, repeats = 2, blocks?: readonl
     const rendered = await off.startRendering();
     const outL = rendered.getChannelData(0).slice(pre);
     const outR = rendered.getChannelData(1).slice(pre);
-    fadeOut([outL, outR], tailOf(audible), sr);
+    fadeOut([outL, outR], tailS, sr);
     normalizeStereoMix(outL, outR);
     return encodeWavStereo(outL, outR, sr);
   } catch {

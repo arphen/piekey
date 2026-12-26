@@ -48,4 +48,31 @@ describe("recording an input", () => {
     processor.port.onmessage!({ data: { cmd: "close" } });
     expect(processor.process([[block]])).toBe(false);
   });
+
+  it("flushes partial chunks on mid-chunk dropouts so post-gap samples keep their true frame", () => {
+    const { sent, scope, processor } = onPage(kind);
+    for (let b = 0; b < 2; b++) {
+      scope.currentFrame = b * 128;
+      processor.process([[new Float32Array(128).fill(0.1)]]);
+    }
+    // Simulate a 256-frame audio-thread dropout mid-chunk (256 -> 512)
+    for (let b = 4; b < 8; b++) {
+      scope.currentFrame = b * 128;
+      processor.process([[new Float32Array(128).fill(0.5)]]);
+    }
+    expect(sent[0]).toMatchObject({ startFrame: 0 });
+    expect(sent[0].data.length).toBe(256);
+    expect(sent[1]).toMatchObject({ startFrame: 512 });
+    expect(sent[1].data.length).toBe(512);
+    expect(sent[1].data[0]).toBeCloseTo(0.5);
+  });
+
+  it("switches immediately on a clear attack in auto mode without losing the transient", () => {
+    const picker = new ChannelPicker(0.94, 2.1);
+    const silent = new Float32Array(128);
+    const hit = new Float32Array(128).fill(0.2);
+    const first = picker.read(silent, hit);
+    // Switches on the very first 128-sample block with a 1-block crossfade ending at ch1's full level.
+    expect(first[first.length - 1]).toBeCloseTo(0.2, 5);
+  });
 });

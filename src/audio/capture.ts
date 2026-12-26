@@ -25,6 +25,8 @@ export type CaptureChunk = { type: "chunk"; startFrame: number; data: Float32Arr
 /** Under this neither input decides: between notes hiss alone would, and the next attack came from the wrong one. */
 const PICK_FLOOR = 0.002;
 const BLOCK = 128;
+/** Fast attack smoothing so switching inputs in "auto" catches the first transient instead of chopping 30–50 ms. */
+const AUTO_ATTACK_SMOOTH = 0.45;
 
 /** The input to record, block by block. The worklet has the same class in its own language below. */
 export class ChannelPicker {
@@ -45,8 +47,12 @@ export class ChannelPicker {
       let s0 = 0;
       let s1 = 0;
       for (let i = 0; i < n; i++) { s0 += ch0[i] * ch0[i]; s1 += ch1[i] * ch1[i]; }
-      this.avg0 = this.avg0 * this.smooth + Math.sqrt(s0 / n) * (1 - this.smooth);
-      this.avg1 = this.avg1 * this.smooth + Math.sqrt(s1 / n) * (1 - this.smooth);
+      const r0 = Math.sqrt(s0 / n);
+      const r1 = Math.sqrt(s1 / n);
+      const a0 = r0 > this.avg0 ? AUTO_ATTACK_SMOOTH : this.smooth;
+      const a1 = r1 > this.avg1 ? AUTO_ATTACK_SMOOTH : this.smooth;
+      this.avg0 = this.avg0 * a0 + r0 * (1 - a0);
+      this.avg1 = this.avg1 * a1 + r1 * (1 - a1);
       if (this.avg1 > PICK_FLOOR && this.avg1 > this.avg0 * this.ratio) this.pick = 1;
       else if (this.avg0 > PICK_FLOOR && this.avg0 > this.avg1 * this.ratio) this.pick = 0;
     } else this.pick = this.mode === "ch2" ? 1 : 0; // "auto" goes on from here
@@ -79,8 +85,12 @@ class ChannelPicker {
     else if (this.mode === "auto") {
       let s0 = 0, s1 = 0;
       for (let i = 0; i < n; i++) { s0 += ch0[i] * ch0[i]; s1 += ch1[i] * ch1[i]; }
-      this.avg0 = this.avg0 * ${kind.smooth} + Math.sqrt(s0 / n) * (1 - ${kind.smooth});
-      this.avg1 = this.avg1 * ${kind.smooth} + Math.sqrt(s1 / n) * (1 - ${kind.smooth});
+      const r0 = Math.sqrt(s0 / n);
+      const r1 = Math.sqrt(s1 / n);
+      const a0 = r0 > this.avg0 ? ${AUTO_ATTACK_SMOOTH} : ${kind.smooth};
+      const a1 = r1 > this.avg1 ? ${AUTO_ATTACK_SMOOTH} : ${kind.smooth};
+      this.avg0 = this.avg0 * a0 + r0 * (1 - a0);
+      this.avg1 = this.avg1 * a1 + r1 * (1 - a1);
       if (this.avg1 > ${PICK_FLOOR} && this.avg1 > this.avg0 * ${kind.ratio}) this.pick = 1;
       else if (this.avg0 > ${PICK_FLOOR} && this.avg0 > this.avg1 * ${kind.ratio}) this.pick = 0;
     } else this.pick = this.mode === "ch2" ? 1 : 0;
@@ -125,8 +135,16 @@ class Capture extends AudioWorkletProcessor {
     if (!ch0 || ch0.length === 0) return true;
     const ch1 = input.length > 1 && input[1] && input[1].length === ch0.length ? input[1] : null;
     // Chrome sometimes gives a block the number of the one before it. Blocks only ever follow on, so count
-    // along: a chunk filed one block early would leave a hole, heard as a click, in the take.
-    const frame = Math.max(currentFrame, this.nextFrame);
+    // along for short repeats; if currentFrame jumped far back (clock reset), re-sync instead of drifting.
+    const expected = this.nextFrame;
+    const frame = currentFrame < expected && expected - currentFrame <= 2048 ? expected : currentFrame;
+    // On an audio-thread dropout (forward jump mid-chunk), flush what we have so post-gap samples stay aligned.
+    if (this.fill > 0 && frame > expected) {
+      const part = this.buf.slice(0, this.fill);
+      this.port.postMessage({ type: "chunk", startFrame: this.startFrame, data: part }, [part.buffer]);
+      this.fill = 0;
+      this.startFrame = frame;
+    }
     this.nextFrame = frame + ch0.length;
     const src = this.picker.read(ch0, ch1);
     this.listen(frame, src, ch0);
@@ -292,13 +310,17 @@ export class MicCapture {
   private openScriptProcessor(ctx: AudioContext): AudioNode {
     const node = ctx.createScriptProcessor(2048, 2, 1);
     const picker = new ChannelPicker(this.kind.smooth, this.kind.ratio);
+    let nextFrame: number | null = null;
     node.onaudioprocess = ({ inputBuffer }) => {
       const ch0 = inputBuffer.getChannelData(0);
       const ch1 = inputBuffer.numberOfChannels > 1 ? inputBuffer.getChannelData(1) : null;
       picker.mode = this.channel;
       const out = new Float32Array(ch0.length);
       for (let i = 0; i < out.length; i += BLOCK) out.set(picker.read(ch0.subarray(i, i + BLOCK), ch1?.subarray(i, i + BLOCK) ?? null), i);
-      this.on.chunk(Math.round(ctx.currentTime * ctx.sampleRate) - out.length, out, false);
+      const clockFrame = Math.round(ctx.currentTime * ctx.sampleRate) - out.length;
+      const startFrame = nextFrame === null || Math.abs(clockFrame - nextFrame) > 4096 ? clockFrame : nextFrame;
+      nextFrame = startFrame + out.length;
+      this.on.chunk(startFrame, out, false);
     };
     return node;
   }

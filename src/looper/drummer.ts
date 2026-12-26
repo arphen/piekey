@@ -116,7 +116,7 @@ export class Drummer {
       const t = clock.stepS(step) + (swung ? clock.beatS * 0.13 : 0);
       if (t > horizon) return;
       this.nextStep++;
-      if (t < ctx.currentTime - 0.04 || Math.abs(t - heardS) < 0.06) continue;
+      if (t < ctx.currentTime - 0.015 || Math.abs(t - heardS) < 0.06) continue;
       this.bookStep(bus, step, { t, offbeat, beat: ((Math.floor(step / 2) % clock.beatsPerBar) + clock.beatsPerBar) % clock.beatsPerBar });
     }
   }

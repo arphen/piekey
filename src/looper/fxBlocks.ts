@@ -478,36 +478,43 @@ export function buildEcho(ctx: BaseAudioContext, initial: EchoSettings, pingPong
   const head = rack.gain();
   input.connect(head);
   const left = rack.delay(0.4, 2.2);
-  const tape = rack.shaper(makeTapeSatCurve());
-  const feedback = rack.gain();
   const wet = rack.gain();
   const wow = rack.lfo(startAt);
   wow.frequency.value = 0.55;
   const wowDepth = rack.gain(0.0009);
   wow.connect(wowDepth);
   wowDepth.connect(left.delayTime);
-  // Lossy loop: each repeat is darker and thinner than the one before
-  const loop = [tape, rack.filter("lowpass", 3600, -3), rack.filter("highpass", 170, -3), feedback];
+  // Lossy stage: each repeat is darker, thinner and quieter than the one before.
+  const makeLossyStage = () => {
+    const fb = rack.gain();
+    const nodes = [rack.shaper(makeTapeSatCurve()), rack.filter("lowpass", 3600, -3), rack.filter("highpass", 170, -3), fb];
+    return { nodes, fb };
+  };
+  const stage1 = makeLossyStage();
+  const feedbacks = [stage1.fb];
   head.connect(left);
   let right: DelayNode | null = null;
   if (pingPong) {
     right = rack.delay(0.4, 2.2);
+    const stage2 = makeLossyStage();
+    feedbacks.push(stage2.fb);
     const merge = rack.add(ctx.createChannelMerger(2));
-    rack.chain(left, right, ...loop, left);
+    // One lossy stage between Left -> Right and another between Right -> Left so repeats decay smoothly (1, f, f^2, f^3…)
+    // and feedback 0% produces a single repeat instead of two full-volume bounces.
+    rack.chain(left, ...stage1.nodes, right, ...stage2.nodes, left);
     left.connect(merge, 0, 0);
     right.connect(merge, 0, 1);
     rack.chain(merge, rack.filter("lowpass", 5200, -3), wet);
   } else {
-    rack.chain(left, ...loop, left);
+    rack.chain(left, ...stage1.nodes, left);
     rack.chain(left, rack.filter("lowpass", 5200, -3), wet);
   }
   return finish(rack, input, wet, ({ seconds, feedback: fb, mix }) => {
     const s = clamp(seconds, 0.05, 1.8);
     rack.set(left.delayTime, s, 0.03);
     if (right) rack.set(right.delayTime, s, 0.03);
-    // A ping-pong trip covers two repeats, so it gets the loss of both and fades like the tape echo
     const f = Math.min(0.94, (clamp(fb, 0, 100) / 100) * 1.06);
-    rack.set(feedback.gain, pingPong ? f * f : f, 0.02);
+    for (const gain of feedbacks) rack.set(gain.gain, f, 0.02);
     rack.set(wet.gain, (clamp(mix, 0, 100) / 100) * 1.05, 0.02);
   }, initial);
 }

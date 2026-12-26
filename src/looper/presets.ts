@@ -1,4 +1,4 @@
-import { currentAudioSetup, sameAudioSetup, type AudioSetup } from "../audio/setup";
+import { currentAudioSetup, recallPerSetup, rememberPerSetup, sameAudioSetup, type AudioSetup } from "../audio/setup";
 import type { DriveType, ReverbType } from "./fxDsp";
 import type { SwitchSensitivity } from "./switchDetector";
 
@@ -292,14 +292,11 @@ interface StoredLooperRoundTrip {
 /** Calibrated end-to-end LooperAudioEngine round-trip latency for the current input+output setup. */
 export function loadLooperRoundTripMs(): number | null {
   try {
-    const raw = localStorage.getItem(ROUNDTRIP_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as StoredLooperRoundTrip | null;
-    if (!parsed || !Number.isFinite(parsed.ms) || parsed.ms < 0 || parsed.ms > 340) return null;
     const active = currentAudioSetup();
-    // If setup isn't open yet (e.g. before mic starts), don't match another setup's stale measurement.
-    if (!sameAudioSetup(parsed.setup, active)) return null;
-    return Math.round(parsed.ms);
+    const fits = (parsed: StoredLooperRoundTrip) =>
+      Boolean(parsed && Number.isFinite(parsed.ms) && parsed.ms >= 0 && parsed.ms <= 340 && sameAudioSetup(parsed.setup, active));
+    const found = recallPerSetup<StoredLooperRoundTrip>(ROUNDTRIP_KEY, fits);
+    return found ? Math.round(found.ms) : null;
   } catch {
     return null;
   }
@@ -313,7 +310,7 @@ export function saveLooperRoundTripMs(ms: number): void {
       at: new Date().toISOString(),
       setup: currentAudioSetup() ?? undefined,
     };
-    localStorage.setItem(ROUNDTRIP_KEY, JSON.stringify(record));
+    rememberPerSetup(ROUNDTRIP_KEY, record, (a, b) => sameAudioSetup(a.setup, b.setup ?? null));
   } catch {
     // preference only
   }

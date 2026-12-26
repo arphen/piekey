@@ -15,7 +15,7 @@ export function getTakeProgress(core: LooperCore): TakeProgress | null {
   if (p !== "recording" && p !== "overdubbing") return null;
   const sr = engine.sampleRate;
   const spb = 60 / job.bpm;
-  const elapsedBeats = Math.max(0, (engine.currentFrame - job.startFrame) / (spb * sr));
+  const elapsedBeats = Math.max(0, (engine.heardFrame - job.startFrame) / (spb * sr));
   const bpb = core.settings.beatsPerBar;
   const bar = Math.floor(elapsedBeats / bpb) + 1;
   const beatInBar = Math.floor(elapsedBeats % bpb) + 1;

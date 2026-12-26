@@ -1,3 +1,4 @@
+import { directMonitorGain, subscribeAudioVolume } from "../audio/volume";
 import {
   ampLatencySamples,
   buildAmp,
@@ -15,6 +16,7 @@ import {
   clamp,
   dbToGain,
   makeSoftLimiterCurve,
+  monoPanTrim,
   REVERB_PREDELAY_S,
   reverbIrBuffer,
   reverbWetGain,
@@ -23,7 +25,7 @@ import {
   type DriveType,
   type ReverbType,
 } from "./fxDsp";
-import { DELAY_DIVISIONS, defaultLayerFx, delayDivisionBeats, type DelayDivision, type InputChannelMode, type LayerFx } from "./presets";
+import { DELAY_DIVISIONS, defaultLayerFx, delayDivisionBeats, TONE_PRESETS, type DelayDivision, type InputChannelMode, type LayerFx } from "./presets";
 import {
   buildVocalBoardGraph,
   defaultVocalBoardState,
@@ -605,6 +607,22 @@ export function buildPedalboardGraph(
     };
   }
 
+  // A printed guitar plays through its track's "clean" tone strip; invert that gentle EQ here so live
+  // headphone tone and printed playback match 1:1 (mirroring buildVocalBoardGraph's voice compensation).
+  if (toneOnly) {
+    const strip = TONE_PRESETS.clean;
+    const invLow = filter("lowshelf", strip.lowShelfHz);
+    invLow.gain.value = -strip.lowShelfDb;
+    const invMid = filter("peaking", strip.midHz, strip.midQ);
+    invMid.gain.value = -strip.midDb;
+    const invHigh = filter("highshelf", strip.highHz);
+    invHigh.gain.value = -strip.highDb;
+    cur.connect(invLow);
+    invLow.connect(invMid);
+    invMid.connect(invHigh);
+    cur = invHigh;
+  }
+
   // Transparent safety ceiling (100% linear below 0.76)
   const safety = track(ctx.createWaveShaper());
   safety.curve = makeSoftLimiterCurve();
@@ -677,8 +695,10 @@ export class LiveGuitarRig {
   private wetMonitorGain: GainNode | null = null;
   private levelGain: GainNode | null = null;
   private panNode: StereoPannerNode | null = null;
+  private outCeiling: WaveShaperNode | null = null;
   private postAnalyser: AnalyserNode | null = null;
   private muteGain: GainNode | null = null;
+  private unfollowVolume: (() => void) | null = null;
 
   private preBuf: Float32Array<ArrayBuffer> | null = null;
   private postBuf: Float32Array<ArrayBuffer> | null = null;
@@ -832,6 +852,9 @@ export class LiveGuitarRig {
       }
       const postAnalyser = ctx.createAnalyser();
       postAnalyser.fftSize = 256;
+      // Post-gain/post-pan safety ceiling so monitor level > 100%, dry/wet blend, or panning never hard-clips the DAC.
+      const outCeiling = ctx.createWaveShaper();
+      outCeiling.curve = makeSoftLimiterCurve();
       const muteGain = ctx.createGain();
       muteGain.gain.value = this.muted ? 0 : 1;
 
@@ -856,12 +879,12 @@ export class LiveGuitarRig {
 
       if (panNode) {
         levelGain.connect(panNode);
-        panNode.connect(postAnalyser);
-        panNode.connect(muteGain);
+        panNode.connect(outCeiling);
       } else {
-        levelGain.connect(postAnalyser);
-        levelGain.connect(muteGain);
+        levelGain.connect(outCeiling);
       }
+      outCeiling.connect(postAnalyser);
+      outCeiling.connect(muteGain);
       muteGain.connect(ctx.destination);
 
       this.srcNode = src;
@@ -880,8 +903,10 @@ export class LiveGuitarRig {
       this.wetMonitorGain = wetMonitorGain;
       this.levelGain = levelGain;
       this.panNode = panNode;
+      this.outCeiling = outCeiling;
       this.postAnalyser = postAnalyser;
       this.muteGain = muteGain;
+      this.unfollowVolume = subscribeAudioVolume(() => this.applyMonitorParams());
 
       this.preBuf = new Float32Array(new ArrayBuffer(preAnalyser.fftSize * 4));
       this.postBuf = new Float32Array(new ArrayBuffer(postAnalyser.fftSize * 4));
@@ -957,6 +982,17 @@ export class LiveGuitarRig {
     return (this.resolveActiveRig() === "vocal" ? vocalLatencySamples(this.vocalState, sr) : boardLatencySamples(this.guitarState)) / sr;
   }
 
+  /** True when the live FX return carries stereo widening (so StereoPanner works on decorrelated stereo). */
+  private hasStereoFx(): boolean {
+    if (this.monitor.fxMix <= 0) return false;
+    if (this.resolveActiveRig() === "vocal") {
+      const v = this.vocalState;
+      return v.enabled && (v.doubler.on || (v.delay.on && v.delay.pingPong) || v.reverb.on);
+    }
+    const g = this.guitarState;
+    return g.enabled && (g.phaser.on || g.chorus.on || (g.delay.on && g.delay.mode === "pingpong") || g.reverb.on);
+  }
+
   /** Smoothly apply all monitor controls (Channel, Input Gain, Dry/FX Mix, Level, Pan, Mute) with ZERO pops. */
   private applyMonitorParams(): void {
     if (!this.ctx) return;
@@ -1002,9 +1038,10 @@ export class LiveGuitarRig {
       smoothParam(this.wetMonitorGain.gain, wetG, now, 0.015);
     }
 
-    // 4. Headphone Monitor Output Level (independent of printed audio!)
+    // 4. Headphone Monitor Output Level (follows top-bar master volume & mute; trims mono pan boost)
     if (this.levelGain) {
-      smoothParam(this.levelGain.gain, this.monitor.level, now, 0.015);
+      const panTrim = this.panNode && !this.hasStereoFx() ? monoPanTrim(this.monitor.pan) : 1;
+      smoothParam(this.levelGain.gain, this.monitor.level * directMonitorGain() * panTrim, now, 0.015);
     }
 
     // 5. Stereo Pan (0 = dead center in both headphones)
@@ -1175,6 +1212,8 @@ export class LiveGuitarRig {
     this.gen++;
     this.clearWakeRecovery();
     this.stopMeterLoop();
+    this.unfollowVolume?.();
+    this.unfollowVolume = null;
     this.guitarGraph?.dispose();
     this.guitarGraph = null;
     this.vocalGraph?.dispose();
@@ -1197,6 +1236,7 @@ export class LiveGuitarRig {
       this.wetMonitorGain,
       this.levelGain,
       this.panNode,
+      this.outCeiling,
       this.postAnalyser,
       this.muteGain,
     ]) {
@@ -1218,6 +1258,7 @@ export class LiveGuitarRig {
     this.wetMonitorGain = null;
     this.levelGain = null;
     this.panNode = null;
+    this.outCeiling = null;
     this.postAnalyser = null;
     this.muteGain = null;
     this.preBuf = null;

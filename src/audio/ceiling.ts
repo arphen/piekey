@@ -21,6 +21,8 @@ export function ceilingShape(x: number): number {
 export const LIMITER = { threshold: -1.5, ratio: 20, knee: 0, attack: 0.002, release: 0.1 } as const;
 /** Barely there: it used to work from -22 dBFS on, so the whole band swelled up again after every beat. */
 export const GLUE = { threshold: -10, ratio: 1.6, knee: 10, attack: 0.03, release: 0.35 } as const;
+/** Two native DynamicsCompressorNodes (GLUE + LIMITER) in buildMaster each add 6 ms of browser look-ahead. */
+export const MASTER_BUS_DELAY_S = 0.012;
 
 /**
  * How far browsers lift a compressor's output: 0.6 of what it would take off a signal at full scale. The master

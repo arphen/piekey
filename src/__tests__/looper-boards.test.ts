@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { makeVocalWarmthCurve, STAGE_RANGE } from "../looper/fxDsp";
+import { resetAudioVolumeForTests, setAudioVolume } from "../audio/volume";
+import { makeVocalWarmthCurve, monoPanTrim, STAGE_RANGE } from "../looper/fxDsp";
 import {
   defaultMonitorSettings,
   defaultPedalboardState,
@@ -17,6 +18,7 @@ import {
   VOCAL_BOARD_PRESETS,
   warmthGains,
 } from "../looper/vocalboard";
+import { takeSoundFor, type InternalPart } from "../looper/workspace";
 
 class FakeParam {
   constructor(public value = 0) {}
@@ -86,7 +88,10 @@ function vocalNodes(patch: Parameters<typeof mergeVocalBoardPatch>[1], toneOnly 
   return ctx.nodes;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  resetAudioVolumeForTests();
+  vi.unstubAllGlobals();
+});
 
 describe("vocal rack", () => {
   it("warms up without a jump at 1 % and without hauling quiet singing up", () => {
@@ -163,6 +168,7 @@ describe("guitar board and monitor", () => {
       AudioContext: class extends FakeContext { constructor() { super(); ctx = this as FakeContext; } },
       requestAnimationFrame: (f: () => void) => { frame = f; return 1; },
       cancelAnimationFrame: () => undefined,
+      setTimeout: () => 0,
       addEventListener: () => undefined,
       removeEventListener: () => undefined,
     });
@@ -199,6 +205,41 @@ describe("guitar board and monitor", () => {
     expect(wait.delayTime.value).toBeCloseTo(192 / 48000, 6);
     configure(0);
     expect([direct.gain.value, waiting.gain.value]).toEqual([1, 0]);
+
+    // Follows top-bar Master Volume & Mute, trims mono pan boost, and routes through a post-pan safety ceiling
+    const levelGain = gains[8];
+    const pan = ctx.nodes.find((n) => n.kind === "pan")!;
+    expect((pan.to[0] as FakeNode).kind).toBe("shaper");
+    expect(levelGain.gain.value).toBeCloseTo(0.92, 3);
+    setAudioVolume({ master: 50 });
+    expect(levelGain.gain.value).toBeCloseTo(0.92 * 0.5 ** 1.8, 3);
+    setAudioVolume({ muted: true });
+    expect(levelGain.gain.value).toBe(0);
+    setAudioVolume({ master: 100, muted: false });
+    rig.configure({
+      stream,
+      active: true,
+      muted: false,
+      state: mergePedalboardPatch(defaultPedalboardState(), { reverb: { on: false } }),
+      monitor: mergeMonitorPatch(defaultMonitorSettings(), { rigTarget: "guitar", fxMix: 0, pan: -1 }),
+      bpm: 100,
+      channelMode: "ch1",
+      outputId: "",
+    });
+    expect(levelGain.gain.value).toBeCloseTo(0.92 * monoPanTrim(-1), 4);
     rig.dispose();
+  });
+
+  it("respects explicit guitar rigTarget even when recording from channel 2", () => {
+    const part: InternalPart = { id: "part-1", label: "A", name: "Verse", bars: 4, repeats: 1, groove: true, barHistory: [], layers: [] };
+    const snap = {
+      inputChannel: "ch2" as const,
+      monitorSettings: mergeMonitorPatch(defaultMonitorSettings(), { rigTarget: "guitar" }),
+      printPedals: true,
+      pedalboard: defaultPedalboardState(),
+      vocalboard: defaultVocalBoardState(),
+    };
+    expect(takeSoundFor(snap, 0, part).tone).toBe("clean");
+    expect(takeSoundFor({ ...snap, monitorSettings: mergeMonitorPatch(defaultMonitorSettings(), { rigTarget: "auto" }) }, 0, part).tone).toBe("voice");
   });
 });

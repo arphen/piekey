@@ -44,11 +44,11 @@ export function followOpening(core: LooperCore, job: RecordingJob, latencyFrames
     const frames = Math.round(barFrames * bars);
     const captured = heard(core, job.startFrame + latencyFrames - pre, pre + frames);
     const lead = earlyPickSamples(captured, sr, pre);
-    const dry = cleanRawLoopTake(captured, sr, core.settings.monitorSettings.inputGainDb, false).slice(pre - lead);
+    const sound = takeSound(core, job.layerIndex, part);
+    const dry = cleanRawLoopTake(captured, sr, core.settings.monitorSettings.inputGainDb, false, !sound.prints).slice(pre - lead);
     const fade = Math.min(frames, Math.round(0.02 * sr));
     for (let i = 0; i < fade; i++) dry[dry.length - 1 - i] *= i / fade;
     for (let i = 0; i < lead && i < 96; i++) dry[i] *= i / 96;
-    const sound = takeSound(core, job.layerIndex, part);
     void sound
       .print(dry, sr, job.bpm, false)
       .then((printed) => {
@@ -130,32 +130,43 @@ function addTrack(core: LooperCore, part: InternalPart, layer: InternalLayer): v
 function finishFree(core: LooperCore, job: RecordingJob, part: InternalPart): string {
   const { engine, settings } = core;
   const sr = engine.sampleRate;
-  const stopFrame = Math.min(engine.currentFrame, engine.capturedUntil);
+  const stopFrame = job.freeStopFrame ?? Math.min(engine.currentFrame, engine.capturedUntil);
   const pre = Math.round(FREE_PRE_ROLL_S * sr);
-  const frames = pre + Math.max(Math.round(sr * 0.5), stopFrame - job.startFrame);
+  const stopSample = pre + Math.max(Math.round(sr * 0.5), stopFrame - job.startFrame);
+  const extraTail = Math.max(Math.round(sr * 0.06), engine.capturedUntil - stopFrame);
+  const frames = stopSample + Math.min(Math.round(sr * 0.35), Math.max(0, extraTail));
   const captured = heard(core, job.startFrame - pre, frames);
   engine.endCaptureRetention();
-  const { buffer, loopSamples, estimatedBars: bars, estimatedBpm: bpm } = alignFreeLoop(captured, sr, frames, {
+  const sound = takeSound(core, 0, part);
+  const { buffer, startSample, loopSamples, estimatedBars: bars, estimatedBpm: bpm } = alignFreeLoop(captured, sr, stopSample, {
     beatsPerBar: settings.beatsPerBar,
     preferredBpm: settings.bpm,
     unityGain: true,
     inputGainDb: settings.monitorSettings.inputGainDb,
+    limitPeak: !sound.prints,
   });
   const totalBeats = bars * settings.beatsPerBar;
   core.set.setBpmState(bpm);
   core.set.setActiveBars(bars);
   part.bars = bars;
 
-  const sound = takeSound(core, 0, part);
   const layer = newTakeLayer(`layer-${core.layerSerial++}`, sound, buffer, sr, bars, {
     tighten: settings.autoAlign ? Math.min(35, settings.defaultTighten) : 0,
     tailWrapped: true,
   });
   part.layers = [];
   addTrack(core, part, layer);
-  engine.reanchorLoop({ bpm, beatsPerBar: settings.beatsPerBar, totalBeats, loopSamples, cycleStartTime: engine.currentTime + 0.06 });
-  // Playing at once, dry if its effects take a moment
-  if (sound.prints) processAndPushLayer(core, layer, totalBeats, true);
+  const latencyMs = Math.max(0, engine.estimatedRoundTripMs() + settings.offsetTrimMs);
+  const latencyFrames = Math.round((latencyMs / 1000) * sr);
+  const loopOriginS = (job.startFrame - pre + startSample - latencyFrames) / sr;
+  engine.reanchorLoop({
+    bpm,
+    beatsPerBar: settings.beatsPerBar,
+    totalBeats,
+    loopSamples,
+    cycleStartTime: job.freeStopFrame !== undefined && loopOriginS > 0 ? loopOriginS : engine.currentTime + 0.06,
+  });
+  layer.peaks = computeWaveformPeaks(buffer, 140);
   deliverTake(core, layer, sound, buffer, bpm, true);
   return `${part.label} · ${bars}b at ~${bpm} bpm.`;
 }
@@ -167,13 +178,13 @@ function finishOnGrid(core: LooperCore, job: RecordingJob, part: InternalPart): 
   const rounds = job.kind === "overdub" ? Math.max(1, job.expandCycles ?? 1) : 1;
   if (rounds > 1 && part.layers.length > 0) lengthenLoop(core, job, part);
 
-  const recording = recordedTake(core, job);
+  const sound = takeSound(core, job.layerIndex, part);
+  const recording = recordedTake(core, job, !sound.prints);
   const dry = recording.build(recording.complete);
   // The take is built once more when its ring-out is in; an overdub armed meanwhile must not free its audio
   if (!recording.complete) engine.holdCapture(recording.from, recording.latencyMs / 1000 + 3);
   engine.endCaptureRetention();
 
-  const sound = takeSound(core, job.layerIndex, part);
   // Never shift the first track off the player's Beat 1; overdubs only when Auto-Align is on.
   const pocket = settings.autoAlign && !first
     ? estimatePocketShift(dry, engine.sampleRate, job.totalBeats, { referenceTransients: referenceTransients(core) })
@@ -229,13 +240,14 @@ interface RecordedTake {
   /** First frame of it, a little before the loop's Beat 1. */
   from: number;
   latencyMs: number;
+  latencyFrames: number;
   /** Its ring-out has been recorded too. */
   complete: boolean;
   /** The clean take as one round of the loop, with its ring-out folded over the start or cut short. */
   build(ringOut: boolean): Float32Array;
 }
 
-function recordedTake(core: LooperCore, job: RecordingJob): RecordedTake {
+function recordedTake(core: LooperCore, job: RecordingJob, limitPeak: boolean): RecordedTake {
   const { engine, settings } = core;
   const sr = engine.sampleRate;
   const latencyMs = Math.max(0, engine.estimatedRoundTripMs() + settings.offsetTrimMs);
@@ -243,14 +255,17 @@ function recordedTake(core: LooperCore, job: RecordingJob): RecordedTake {
   const pre = Math.round(PRE_ROLL_S * sr);
   const ring = Math.round(TAIL_WRAP_S * sr);
   const from = job.startFrame + latencyFrames - pre;
+  const ringTarget = job.endFrame !== null ? job.endFrame + latencyFrames + ring + 128 : Infinity;
   return {
     from,
     latencyMs,
-    complete: job.endFrame !== null && engine.currentFrame >= job.endFrame + latencyFrames + ring + 128,
+    latencyFrames,
+    complete: job.endFrame !== null && engine.capturedUntil >= ringTarget,
     build(ringOut) {
       const captured = heard(core, from, pre + job.loopSamples + (ringOut ? ring : Math.round(0.03 * sr)));
       const round = wrapLoopBuffer(captured, sr, pre, job.loopSamples, { tailMs: ringOut ? TAIL_WRAP_S * 1000 : 25, seamMs: 12 });
-      return cleanRawLoopTake(round, sr, settings.monitorSettings.inputGainDb); // at the level it was monitored at
+      // Printed takes go straight into the offline amp/limiter, so keep full inputGainDb headroom as live headphones do.
+      return cleanRawLoopTake(round, sr, settings.monitorSettings.inputGainDb, true, limitPeak);
     },
   };
 }
@@ -260,11 +275,15 @@ function startPlaying(core: LooperCore, job: RecordingJob, layer: InternalLayer,
   const { engine } = core;
   const first = job.kind === "first";
   const deliver = (samples: Float32Array) => deliverTake(core, layer, sound, samples, job.bpm, first);
-  const ringOutMs = Math.round((TAIL_WRAP_S + 0.08) * 1000 + recording.latencyMs);
+  const sr = engine.sampleRate;
+  // finishOnGrid already waited for `endFrame + latencyFrames`; wait only for the remaining ring-out + one worklet chunk.
+  const ringNeeded = (job.endFrame ?? engine.currentFrame) + recording.latencyFrames + Math.round(TAIL_WRAP_S * sr) + 2048;
+  const remainingS = engine.capturedUntil > 0 ? Math.max(0.05, (ringNeeded - engine.capturedUntil) / sr + 0.04) : TAIL_WRAP_S + 0.08;
+  const ringOutMs = Math.round(remainingS * 1000);
   layer.peaks = computeWaveformPeaks(dry, 140);
   const openingLeft = job.openingLayerId ? engine.openingLeftS(layer.id) : null;
   if (openingLeft === null) {
-    if (sound.prints) processAndPushLayer(core, layer, job.totalBeats, first);
+    // Wait the ~15-40 ms for offline printing instead of flashing dry DI audio before the amp snaps in.
     deliver(dry);
   } else {
     // Its opening is playing already. Should the effects take longer than that lasts, carry on without them

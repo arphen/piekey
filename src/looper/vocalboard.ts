@@ -1,6 +1,6 @@
 import type { AutotuneScale } from "./autotune";
 import { loopFromSecondPass } from "./dsp";
-import { buildSpace, chorusSwingS, type FxStage, type SpaceSettings } from "./fxBlocks";
+import { ampLatencySamples, buildSpace, chorusSwingS, type FxStage, type SpaceSettings } from "./fxBlocks";
 import {
   clamp,
   dbToGain,
@@ -691,7 +691,8 @@ function warmthDrive(ctx: BaseAudioContext, pre: AudioParam, post: AudioParam): 
 /** Processing delay of the browser's compressor (6 ms look-ahead) and of the oversampled preamp, in samples. */
 export function vocalLatencySamples(state: VocalBoardState, sampleRate: number): number {
   if (!state.enabled) return 0;
-  return (state.comp.on ? Math.round(0.006 * sampleRate) : 0) + (state.warmthFx.on ? 192 : 0);
+  const warmthLatency = state.warmthFx.on ? ampLatencySamples({ drive: { type: "warm", gain: 50, tone: 55 }, cab: "direct" }) : 0;
+  return (state.comp.on ? Math.round(0.006 * sampleRate) : 0) + warmthLatency;
 }
 
 /**

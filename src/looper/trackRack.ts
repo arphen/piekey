@@ -1,9 +1,10 @@
 // The recorded tracks as they play: one strip of nodes per track, all of them on the loop's clock. Whatever changes
 // while it sounds (another version of the audio, an effect, a mute) does so with a short fade and in step.
 
+import { MASTER_BUS_DELAY_S } from "../audio/ceiling";
 import { heardTime } from "../audio/latency";
 import { MAKEUP_TRIM } from "../audio/volume";
-import type { ReverbType } from "./fxDsp";
+import { monoPanTrim, type ReverbType } from "./fxDsp";
 import { ampLatencySamples } from "./fxBlocks";
 import type { ArrangementGates } from "./gates";
 import { buildLayerFx, buildReverbBus, layerFxKey, layerReverbSend, layerReverbType, type LayerFxGraph } from "./layerFx";
@@ -60,6 +61,11 @@ const SWAP_LEAD_S = 0.04;
 /** A driven track comes out of its effects this many samples late, so its audio has to go in that much early. */
 export function fxLeadSamples(fx: LayerFx): number {
   return fx.drive > 1 ? ampLatencySamples({ drive: { type: fx.driveType ?? "od", gain: fx.drive, tone: 55 }, cab: "direct" }) : 0;
+}
+
+/** True when a track's FX graph outputs decorrelated stereo rather than mono. */
+export function hasStereoLayerFx(fx: LayerFx): boolean {
+  return fx.chorus > 1 || (fx.doubler ?? 0) > 1 || (fx.delay > 1 && Boolean(fx.pingPong));
 }
 
 /** Where the tracks play: known once the audio has been opened. */
@@ -216,7 +222,7 @@ export class TrackRack {
     if (old.length) this.later(Math.max(120, Math.round((atS - now) * 1000) + 220), () => old.forEach(release));
     this.recount();
     for (const config of configs) this.play(this.build(this.out, config));
-    this.applyGains();
+    this.applyGains(atS);
     this.applyGates();
   }
 
@@ -298,7 +304,7 @@ export class TrackRack {
 
     strip.hpf.type = "highpass";
     glide(strip.hpf.frequency, p.hpfHz);
-    strip.hpf.Q.value = 0.707;
+    strip.hpf.Q.value = -3.01; // Q in dB for highpass/lowpass: -3.01 is Butterworth flat
 
     strip.lowShelf.type = "lowshelf";
     glide(strip.lowShelf.frequency, p.lowShelfHz);
@@ -312,7 +318,7 @@ export class TrackRack {
     strip.highFilter.type = p.highFilterType;
     glide(strip.highFilter.frequency, p.highHz);
     if (p.highFilterType === "highshelf") glide(strip.highFilter.gain, p.highDb);
-    else strip.highFilter.Q.value = 0.707;
+    else strip.highFilter.Q.value = -3.01;
 
     if (strip.panner) glide(strip.panner.pan, Math.max(-1, Math.min(1, strip.pan)));
   }
@@ -395,26 +401,40 @@ export class TrackRack {
     return bus.input;
   }
 
-  private applyGains(): void {
+  private applyGains(masterAtS?: number): void {
     if (!this.out) return;
     const { ctx, master } = this.out;
     const now = ctx.currentTime;
-    let sounding = 0;
+    const mixLevel = (count: number) => MAKEUP_TRIM / Math.sqrt(1 + Math.max(0, count - 1) * 0.35);
+    let soundingNow = 0;
+    let soundingWithOpening = 0;
+    let nextOpeningS = Infinity;
     for (const strip of this.strips.values()) {
       const audible = this.soloId ? strip.id === this.soloId : !strip.muted;
       const waiting = strip.opening !== null && strip.opening.startS > now;
-      if (audible && !waiting) sounding++;
-      strip.volumeGain.gain.setTargetAtTime(audible ? strip.volume * TONE_PRESETS[strip.tone].gainTrim : 0, now, 0.012);
+      if (audible) {
+        soundingWithOpening++;
+        if (!waiting) soundingNow++;
+        else if (strip.opening && strip.opening.startS < nextOpeningS) nextOpeningS = strip.opening.startS;
+      }
+      const panTrim = strip.panner && !hasStereoLayerFx(strip.fx) ? monoPanTrim(strip.pan) : 1;
+      strip.volumeGain.gain.setTargetAtTime(audible ? strip.volume * TONE_PRESETS[strip.tone].gainTrim * panTrim : 0, now, 0.012);
     }
-    // One track plays at its recorded level; more of them come down gently instead of leaning on the limiter
-    master.gain.setTargetAtTime(MAKEUP_TRIM / Math.sqrt(1 + Math.max(0, sounding - 1) * 0.35), now, 0.02);
+    // One track plays at its recorded level; more of them come down gently instead of leaning on the limiter.
+    // On scheduled part switches (`masterAtS`), hold the outgoing part's level until the Beat 1 boundary.
+    master.gain.cancelScheduledValues(now);
+    const at = masterAtS !== undefined && masterAtS > now ? masterAtS : now;
+    master.gain.setTargetAtTime(mixLevel(soundingNow), at, 0.02);
+    if (soundingWithOpening !== soundingNow && Number.isFinite(nextOpeningS)) {
+      master.gain.setTargetAtTime(mixLevel(soundingWithOpening), nextOpeningS, 0.02);
+    }
   }
 
   /** Who is in the round that is heard now. */
   private applyGates(): void {
     if (!this.out) return;
     const now = this.out.ctx.currentTime;
-    const block = this.gates.block(Math.max(0, this.clock.at(heardTime(this.out.ctx)).cycle));
+    const block = this.gates.block(Math.max(0, this.clock.at(Math.max(0, heardTime(this.out.ctx) - MASTER_BUS_DELAY_S)).cycle));
     for (const strip of this.strips.values()) {
       strip.arrangeGain.gain.cancelScheduledValues(now);
       strip.arrangeGain.gain.setTargetAtTime(!block || block.activeLayerIds.includes(strip.id) ? 1 : 0, now, 0.014);
