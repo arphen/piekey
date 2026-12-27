@@ -6,6 +6,13 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Looper downbeat sync & Continuity iPhone mic support (2026-12-27)
+
+- **Heard-clock beat LEDs (`src/looper/engine.ts`)**: `setBeatListener` now delays `Drummer.onBeat` until `atS - heardTimeS - PAINT_LEAD_S` (clearing pending timers on stop/reanchor) instead of firing 320–400 ms early at book time.
+- **Clicking Loop without missing Beat 1 (`src/looper/presets.ts`, `trackRack.ts`, `actions/recording.ts`, `actions/takes.ts`)**: widened `DEFAULT_BAR_SNAP_BEATS` to `1.1` (clamped to 40% of a bar) so clicking Loop during the final beat finishes the bar and pre-books Beat 1; upgraded `TrackRack.queueOpening` + `launchOpeningIfReady` to join in-phase immediately (~8 ms) when clicking Loop right on or just past Beat 1 instead of waiting a full wireless round-trip in silence.
+- **Wireless / macOS Continuity iPhone mic sync (`src/looper/switchDetector.ts`, `dsp.ts`, `actions/syncCheck.ts`, `presets.ts`, `engine.ts`, `useLooper.ts`, `LoopDial.tsx`, `SetupDrawer.tsx`, `TrackLane.tsx`, `actions/tracks.ts`, `actions/tempo.ts`)**: detected wireless/Continuity mics (`isWirelessInput`), raised uncalibrated wireless input floor, surfaced a 1-click inline **Calibrate sync** prompt right on the Loop dial, slowed Sync Check to 75 BPM and widened round-trip measurement/storage to 600/650 ms (Trim to +400/450 ms, track Shift to ±250 ms), and allowed `Auto-Align` to align Layer 1 to the drum grid when drums/click are active.
+- **Verified:** `make check` (78 suites, 820 tests) and production build. **Not verified:** physical Continuity Camera / iPhone mic hardware.
+
 ## Looper and audio pipeline audit fixes (2026-12-26)
 
 From an end-to-end review of the looper and shared audio capture/playback pipeline.

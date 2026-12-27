@@ -167,7 +167,7 @@ export const TrackLane = memo(function TrackLane({
             <div className="lp-knobs">
               <Knob label="Pan" ariaLabel={`${name} stereo pan`} min={-80} max={80} value={Math.round(layer.pan * 100)} readout={formatPan(layer.pan)} onChange={(v) => onUpdate(layer.id, { pan: v / 100 })} onReset={() => onUpdate(layer.id, { pan: 0 })} />
               <Knob label="Tight" ariaLabel={`${name} groove tighten`} title="Pulls timing toward the beat" min={0} max={100} step={5} value={layer.tighten} readout={`${layer.tighten}%`} onChange={(v) => onUpdate(layer.id, { tighten: v })} onReset={() => onUpdate(layer.id, { tighten: 0 })} />
-              <Knob label="Shift" ariaLabel={`${name} timing shift`} title="Moves the track earlier or later" min={-120} max={120} step={5} value={Math.max(-120, Math.min(120, layer.pocketShiftMs))} readout={`${layer.pocketShiftMs}ms`} onChange={(v) => onUpdate(layer.id, { pocketShiftMs: v })} onReset={() => onUpdate(layer.id, { pocketShiftMs: 0 })} />
+              <Knob label="Shift" ariaLabel={`${name} timing shift`} title="Moves the track earlier or later" min={-250} max={250} step={5} value={Math.max(-250, Math.min(250, layer.pocketShiftMs))} readout={`${layer.pocketShiftMs}ms`} onChange={(v) => onUpdate(layer.id, { pocketShiftMs: v })} onReset={() => onUpdate(layer.id, { pocketShiftMs: 0 })} />
               <button type="button" className="lp-key" aria-label={`Snap ${name} to the beat`} title="Snap to the beat" onClick={() => onAutoAlign(layer.id)}>
                 <PanelIcon name="snap" size={13} />
               </button>

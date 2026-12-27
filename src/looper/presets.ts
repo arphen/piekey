@@ -12,7 +12,8 @@ export type SwitchTriggerMode = "auto" | "on" | "off";
 
 export const MIN_LOOP_BARS = 1;
 export const MAX_LOOP_BARS = 64;
-export const DEFAULT_BAR_SNAP_BEATS = 0.5;
+/** Clicking Loop during the final beat of a bar finishes that bar (so Beat 1 can be pre-booked in time). */
+export const DEFAULT_BAR_SNAP_BEATS = 1.1;
 
 export function clampLoopBars(bars: number): number {
   if (!Number.isFinite(bars)) return 4;
@@ -20,9 +21,9 @@ export function clampLoopBars(bars: number): number {
 }
 
 /**
- * Determine how many full bars to keep when the player flips the switch to end a dynamic recording.
- * - If flipped within `snapBeats` (~1/2 beat) BEFORE an upcoming bar line, snaps forward to finish that bar
- *   so flipping a hair early never chops off the bar you just played.
+ * Determine how many full bars to keep when the player clicks Loop / flips the switch to end a dynamic recording.
+ * - If triggered within `snapBeats` (~the final beat, clamped to 40% of a bar for short meters) BEFORE an upcoming
+ *   bar line, snaps forward to finish that bar so Beat 1 of the loop is pre-booked cleanly.
  * - Otherwise cuts back cleanly to the most recent completed full bar (minimum 1 bar).
  */
 export function resolveDynamicBarCut(
@@ -31,12 +32,13 @@ export function resolveDynamicBarCut(
   snapBeats = DEFAULT_BAR_SNAP_BEATS,
 ): number {
   const bpb = Math.max(1, beatsPerBar);
+  const effectiveSnap = Math.min(snapBeats, bpb * 0.4);
   const safeElapsed = Math.max(0, elapsedBeats);
   const floored = Math.floor(safeElapsed / bpb);
   if (floored < 1) return 1;
   const beatsIntoNext = safeElapsed - floored * bpb;
   const beatsToNext = bpb - beatsIntoNext;
-  const bars = beatsToNext <= snapBeats ? floored + 1 : floored;
+  const bars = beatsToNext <= effectiveSnap ? floored + 1 : floored;
   return clampLoopBars(bars);
 }
 
@@ -294,7 +296,7 @@ export function loadLooperRoundTripMs(): number | null {
   try {
     const active = currentAudioSetup();
     const fits = (parsed: StoredLooperRoundTrip) =>
-      Boolean(parsed && Number.isFinite(parsed.ms) && parsed.ms >= 0 && parsed.ms <= 340 && sameAudioSetup(parsed.setup, active));
+      Boolean(parsed && Number.isFinite(parsed.ms) && parsed.ms >= 0 && parsed.ms <= 650 && sameAudioSetup(parsed.setup, active));
     const found = recallPerSetup<StoredLooperRoundTrip>(ROUNDTRIP_KEY, fits);
     return found ? Math.round(found.ms) : null;
   } catch {
@@ -303,7 +305,7 @@ export function loadLooperRoundTripMs(): number | null {
 }
 
 export function saveLooperRoundTripMs(ms: number): void {
-  if (!Number.isFinite(ms) || ms < 0 || ms > 340) return;
+  if (!Number.isFinite(ms) || ms < 0 || ms > 650) return;
   try {
     const record: StoredLooperRoundTrip = {
       ms: Math.round(ms),
@@ -322,7 +324,7 @@ export function loadLooperOffsetTrim(): number {
     const raw = localStorage.getItem(OFFSET_KEY);
     if (raw === null) return 0;
     const n = Number(raw);
-    return Number.isFinite(n) ? Math.max(-180, Math.min(260, Math.round(n))) : 0;
+    return Number.isFinite(n) ? Math.max(-180, Math.min(450, Math.round(n))) : 0;
   } catch {
     return 0;
   }
@@ -330,7 +332,7 @@ export function loadLooperOffsetTrim(): number {
 
 export function saveLooperOffsetTrim(ms: number): void {
   try {
-    localStorage.setItem(OFFSET_KEY, String(Math.max(-180, Math.min(260, Math.round(ms)))));
+    localStorage.setItem(OFFSET_KEY, String(Math.max(-180, Math.min(450, Math.round(ms)))));
   } catch {
     // preference only
   }

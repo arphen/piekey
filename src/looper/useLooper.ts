@@ -28,7 +28,8 @@ import {
   type StartMode,
   type SwitchTriggerMode,
 } from "./presets";
-import { classifyInputForSwitch, type SwitchSensitivity } from "./switchDetector";
+import { classifyInputForSwitch, isWirelessInput, type SwitchSensitivity } from "./switchDetector";
+import { REMOTE_MIC_DEVICE_ID } from "../listen/remoteMic";
 import { type LooperApi, type LooperPhase, type PendingCutState, type LooperLayer, type CalibrationStatus, type SessionSaveState } from "./looperApi";
 import { type InputApi } from "../listen/useInput";
 import { createLooperCore } from "./actions/core";
@@ -87,6 +88,10 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   }, [input]);
 
   const switchInputKind = useMemo(() => classifyInputForSwitch(activeDeviceLabel), [activeDeviceLabel]);
+  const wirelessInput = useMemo(
+    () => input.deviceId === REMOTE_MIC_DEVICE_ID || isWirelessInput(activeDeviceLabel),
+    [input.deviceId, activeDeviceLabel],
+  );
   // In "auto" mode (default), pickup-switch detection is active on audio interfaces and auto-paused on laptop/room mics.
   const switchTrigger =
     switchTriggerMode === "on" || (switchTriggerMode === "auto" && switchInputKind === "interface");
@@ -185,6 +190,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   useEffect(() => {
     core.engine.setInputChannelMode(inputChannel);
   }, [core, inputChannel]);
+
+  useEffect(() => {
+    core.engine.setWirelessInput(wirelessInput);
+    setCalibRevision((r) => r + 1);
+  }, [core, wirelessInput]);
 
   // Suppress accidental mechanical keyboard clicks from triggering switch detection while typing.
   useEffect(() => {
@@ -296,8 +306,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
 
   const roundTripMs = useMemo(() => {
     void calibRevision;
+    void wirelessInput;
     return Math.max(0, (core.engine?.estimatedRoundTripMs() ?? 75) + offsetTrimMs);
-  }, [core, offsetTrimMs, calibRevision]);
+  }, [core, offsetTrimMs, calibRevision, wirelessInput]);
 
   const latencyCalibrated = useMemo(() => {
     void calibRevision;
@@ -332,6 +343,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     roundTripMs,
     offsetTrimMs,
     latencyCalibrated,
+    wirelessInput,
     switchTrigger,
     switchTriggerMode,
     switchInputKind,

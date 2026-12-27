@@ -136,7 +136,7 @@ export function updateLayer(core: LooperCore, id: string, patch: LooperLayerPatc
     needsMix = true;
   }
   if (patch.pocketShiftMs !== undefined) {
-    layer.pocketShiftMs = Math.max(-160, Math.min(160, Math.round(patch.pocketShiftMs)));
+    layer.pocketShiftMs = Math.max(-250, Math.min(250, Math.round(patch.pocketShiftMs)));
     needsDsp = true;
   }
   if (patch.tighten !== undefined) {

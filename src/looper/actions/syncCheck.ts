@@ -29,7 +29,9 @@ export function startCalibration(core: LooperCore): void {
     core.calibCleanup?.();
 
     const totalClicks = 10;
-    const calibBpm = 92;
+    // 75 BPM (800 ms/beat) leaves room to measure up to 600 ms round-trip (Continuity iPhone mic / Bluetooth)
+    // without colliding with the next click.
+    const calibBpm = 75;
     const spb = 60 / calibBpm;
     const rawCtx = Tone.getContext().rawContext as AudioContext;
     const sr = engine.sampleRate;
@@ -68,7 +70,7 @@ export function startCalibration(core: LooperCore): void {
       beatsPlayed: 0,
       totalBeats: totalClicks,
       heardCount: 0,
-      message: "Pluck one muted string (or clap) right on each click…",
+      message: "Pluck or clap right on each click (or hold mic near speakers)…",
     });
 
     const progressTimer = window.setInterval(() => {

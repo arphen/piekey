@@ -390,13 +390,13 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/actions/exporting.ts` — `renderWav:9`, `exportWav:61`
 - `src/looper/actions/index.ts` — `ACTIONS:13`
 - `src/looper/actions/readouts.ts` — `getPhase:7`, `getTakeProgress:10`
-- `src/looper/actions/recording.ts` — `prepareForRecording:25`, `startRecordingPoll:53`, `beginFirstLayer:103`, `endTakeAtBar:248`, `armOverdub:349`, `cancelPendingRecord:392`, `pedalPress:422`, `togglePlayStop:504`, `listenForStrum:538`, `listenForSwitch:561`
+- `src/looper/actions/recording.ts` — `prepareForRecording:25`, `startRecordingPoll:53`, `beginFirstLayer:103`, `endTakeAtBar:248`, `armOverdub:352`, `cancelPendingRecord:395`, `pedalPress:425`, `togglePlayStop:507`, `listenForStrum:541`, `listenForSwitch:564`
 - `src/looper/actions/rig.ts` — `updateMonitor:9`, `setMonitorMode:27`, `wakeMonitor:31`, `toggleMonitor:41`, `setMonitorOutputId:46`, `updatePedalboard:51`, `applyPedalPreset:60`, `resetPedalboard:69`, `updateVocalboard:76`, `applyVocalPreset:85`, `resetVocalboard:94`, `togglePrintPedals:101`, `toggleSwitchTrigger:110`, `setSwitchSensitivity:126`, `setInputChannel:132`, `getInputLevel:138` (+2 more)
 - `src/looper/actions/sessions.ts` — `tellMissing:16`, `applyLoadedSession:22`, `resetWorkspace:212`, `leaveWorkspace:264`, `clearAll:284`, `renameCurrentSession:293`, `saveCurrentSessionNow:308`, `saveSessionCopy:313`, `newSession:326`, `loadSavedSession:334`, `renameSavedSession:362`, `toggleStarSavedSession:377`, `duplicateSavedSession:393`, `deleteSavedSession:401`, `resumeLastSession:418`
 - `src/looper/actions/songParts.ts` — `selectPart:14`, `startNewPart:87`, `updatePart:138`, `removePart:153`, `setPartPlayMode:201`, `rescalePartToBars:220`, `doubleLoopLength:256`, `shrinkLoopLength:269`, `followPartChange:284`
 - `src/looper/actions/stage.ts` — `setRemoved:7`, `rememberRemovedTrack:14`, `forgetRemovedBefore:34`, `getActivePart:39`, `hasAnyRecordedLayers:43`, `syncPublicLayers:47`, `clearTailTimers:75`, `clearPoll:80`, `clearPendingSaveTimer:87`
 - `src/looper/actions/syncCheck.ts` — `cancelCalibration:12`, `startCalibration:22`
-- `src/looper/actions/takes.ts` — `takeSound:17`, `followOpening:30`, `deliverTake:82`, `finishTake:106`
+- `src/looper/actions/takes.ts` — `takeSound:17`, `followOpening:30`, `launchOpeningIfReady:75`, `deliverTake:91`, `finishTake:115`
 - `src/looper/actions/tempo.ts` — `setBpm:10`, `setBeatsPerBar:20`, `setBarChoice:30`, `setGroove:44`, `setGrooveGain:58`, `toggleDrums:67`, `toggleGrooveMute:110`, `toggleAutoFadeClick:116`, `toggleAutoAlign:121`, `setDefaultTighten:126`, `setOffsetTrimMs:133`
 - `src/looper/actions/trackSound.ts` — `putLayerAudio:11`, `tuneLayer:22`, `referenceTransients:59`, `processAndPushLayer:66`
 - `src/looper/actions/tracks.ts` — `undoLayer:16`, `updateLayer:78`, `autoAlignLayer:163`, `toggleSolo:185`, `removeLayer:194`, `restoreRemoved:238`
@@ -418,12 +418,12 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/panel.tsx` — `Knob:28`, `LcdOption:118`, `Lcd:124`, `PresetKeys:166`, `Pips:199`, `matchPreset:214`, `PanelIconName:253`, `PanelIcon:255`
 - `src/looper/parts.ts` — `PartPlayMode:9`, `SongPartSummary:11`, `ChainPartRef:23`, `ChainTarget:30`, `MIN_PART_REPEATS:36`, `MAX_PART_REPEATS:37`, `MAX_SONG_PARTS:38`, `PART_DEFAULT_NAMES:40`, `partLetter:51`, `defaultPartName:56`, `clampPartRepeats:61`, `nextChainTarget:70`, `totalChainBars:98`, `formatChainLabel:105`, `tileNativeBlock:115`, `requiredPartBars:132` (+1 more)
 - `src/looper/pedalboard.ts` — `CabType:40`, `DriveType:40`, `ReverbType:40`, `MonitorMode:51`, `RigTarget:52`, `DelayMode:53`, `MonitorRuntimeState:54`, `MonitorSettings:56`, `MonitorSettingsPatch:70`, `MonitorMeters:72`, `PedalboardState:81`, `PedalboardPatch:95`, `PedalboardPreset:109`, `PEDAL_DESCRIPTIONS:118`, `defaultMonitorSettings:129`, `mergeMonitorPatch:140` (+18 more)
-- `src/looper/presets.ts` — `LayerTone:5`, `GrooveStyle:6`, `BarChoice:7`, `StartMode:8`, `DelayDivision:9`, `InputChannelMode:10`, `SwitchTriggerMode:11`, `MIN_LOOP_BARS:13`, `MAX_LOOP_BARS:14`, `DEFAULT_BAR_SNAP_BEATS:15`, `clampLoopBars:17`, `resolveDynamicBarCut:28`, `resolveDynamicCycleCut:47`, `LayerFx:64`, `FxPreset:82`, `FX_PRESETS:90` (+24 more)
-- `src/looper/switchDetector.ts` — `SwitchSensitivity:9`, `SwitchInputKind:10`, `classifyInputForSwitch:23`, `SwitchFlipEvent:31`, `SwitchDetectorThresholds:42`, `SWITCH_THRESHOLDS:53`, `SwitchDetector:106`, `createSwitchDetector:116`, `declickSwitchFrames:212`
+- `src/looper/presets.ts` — `LayerTone:5`, `GrooveStyle:6`, `BarChoice:7`, `StartMode:8`, `DelayDivision:9`, `InputChannelMode:10`, `SwitchTriggerMode:11`, `MIN_LOOP_BARS:13`, `MAX_LOOP_BARS:14`, `DEFAULT_BAR_SNAP_BEATS:16`, `clampLoopBars:18`, `resolveDynamicBarCut:29`, `resolveDynamicCycleCut:49`, `LayerFx:66`, `FxPreset:84`, `FX_PRESETS:92` (+24 more)
+- `src/looper/switchDetector.ts` — `SwitchSensitivity:9`, `SwitchInputKind:10`, `isWirelessInput:25`, `classifyInputForSwitch:35`, `SwitchFlipEvent:43`, `SwitchDetectorThresholds:54`, `SWITCH_THRESHOLDS:65`, `SwitchDetector:118`, `createSwitchDetector:128`, `declickSwitchFrames:224`
 - `src/looper/trackRack.ts` — `LayerPlaybackConfig:14`, `TrackStrip:24`, `fxLeadSamples:62`, `hasStereoLayerFx:67`, `RackOutput:72`, `TrackRack:74`
 - `src/looper/tuneWorker.ts` — `TuneRequest:5`
 - `src/looper/tuner.ts` — `Tuner:14`
-- `src/looper/useLooper.ts` — `useLooper:46`
+- `src/looper/useLooper.ts` — `useLooper:47`
 - `src/looper/useLooperKeys.ts` — `useLooperKeys:10`
 - `src/looper/useLooperReadouts.ts` — `RING_R:6`, `RING_C:7`, `useLooperReadouts:9`
 - `src/looper/vocalboard.ts` — `VocalDelayDivision:28`, `VOCAL_DELAY_DIVISIONS:30`, `vocalDelaySeconds:37`, `VocalBoardState:42`, `VocalBoardPatch:54`, `VocalBoardPreset:66`, `VOCAL_MODULE_DESCRIPTIONS:75`, `defaultVocalBoardState:84`, `VOCAL_BOARD_PRESETS:98`, `countActiveVocalModules:190`, `hasVocalProcessing:203`, `mergeVocalBoardPatch:215`, `loadVocalBoardState:274`, `saveVocalBoardState:286`, `vocalTopologyKey:295`, `BuiltVocalGraph:307` (+8 more)

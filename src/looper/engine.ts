@@ -6,7 +6,7 @@ import * as Tone from "tone";
 import { MicCapture } from "../audio/capture";
 import { MASTER_BUS_DELAY_S } from "../audio/ceiling";
 import { ensureAudio } from "../audio/context";
-import { heardTime, inputLag, latencyMeasured, nativeContext } from "../audio/latency";
+import { heardTime, inputLag, latencyMeasured, nativeContext, PAINT_LEAD_S } from "../audio/latency";
 import { MAKEUP_TRIM } from "../audio/volume";
 import type { ArrangementBlock } from "./arrangement";
 import { Drummer, type BeatInfo } from "./drummer";
@@ -43,7 +43,10 @@ export class LooperAudioEngine {
   });
   private inputPeak = 0;
   private outputDelays: number[] = []; // recent readings, for a steady median
+  private wirelessInput = false;
   private onInputRms: ((rms: number, endFrame: number) => void) | null = null;
+  private beatListener: ((info: BeatInfo) => void) | null = null;
+  private beatTimers = new Set<number>();
 
   private switchSensitivity: SwitchSensitivity = "balanced";
   private switchDetectionEnabled = false;
@@ -72,6 +75,7 @@ export class LooperAudioEngine {
 
   dispose(): void {
     this.stopTransport();
+    this.clearBeatTimers();
     this.rack.dispose();
     this.capture.detach();
     this.drummer.dispose();
@@ -119,6 +123,10 @@ export class LooperAudioEngine {
     return this.rawCtx;
   }
 
+  setWirelessInput(wireless: boolean): void {
+    this.wirelessInput = wireless;
+  }
+
   /**
    * From a note leaving the speakers to its recording arriving. Measured by the sync check if that was done;
    * otherwise what the browser says about its output plus buildMaster's look-ahead, and a realistic guess for input.
@@ -140,9 +148,10 @@ export class LooperAudioEngine {
     }
     // Calibrated inputLag() already absorbed MASTER_BUS_DELAY_S from clicks played through buildMaster.
     const rawInMs = latencyMeasured() ? Math.max(0, inputLag() - MASTER_BUS_DELAY_S * 1000) : inputLag();
-    // Tone's context is made for playback, whose input buffer adds ~30-45 ms even when the listening one of
-    // useInput measures ~8 ms.
-    return Math.round((outS + MASTER_BUS_DELAY_S) * 1000 + Math.max(rawInMs, 35));
+    // Continuity Camera ("iPhone Microphone") and Bluetooth mics add ~100-250 ms of wireless buffering
+    // on top of Chrome's playback-context input FIFO (~35 ms).
+    const inputFloorMs = this.wirelessInput ? 130 : 35;
+    return Math.round((outS + MASTER_BUS_DELAY_S) * 1000 + Math.max(rawInMs, inputFloorMs));
   }
 
   // ---------- recording ----------
@@ -241,8 +250,29 @@ export class LooperAudioEngine {
 
   // ---------- transport ----------
 
+  private clearBeatTimers(): void {
+    for (const id of this.beatTimers) window.clearTimeout(id);
+    this.beatTimers.clear();
+  }
+
   setBeatListener(fn: ((info: BeatInfo) => void) | null): void {
-    this.drummer.onBeat = fn;
+    this.beatListener = fn;
+    this.clearBeatTimers();
+    // Drummer books beats 320 ms ahead; delay the visual pulse until the beat actually leaves the speakers.
+    this.drummer.onBeat = fn
+      ? (info) => {
+          const delayMs = Math.round((info.atS - this.heardTimeS - PAINT_LEAD_S) * 1000);
+          if (delayMs <= 4 || typeof window === "undefined") {
+            this.beatListener?.(info);
+            return;
+          }
+          const id = window.setTimeout(() => {
+            this.beatTimers.delete(id);
+            if (this.clock.playing) this.beatListener?.(info);
+          }, delayMs);
+          this.beatTimers.add(id);
+        }
+      : null;
   }
 
   isTransportPlaying(): boolean {
@@ -265,6 +295,7 @@ export class LooperAudioEngine {
   /** (Re)start tracks and drums together, after a count if there is one. */
   startTransport(opts: LoopShape & { countInBeats?: number; anchorTimeS?: number }): { cycleStartTime: number; cycleStartFrame: number; countInStartTime: number } {
     const { currentTime, sampleRate } = this.opened;
+    this.clearBeatTimers();
     this.clock.start(opts, opts.countInBeats ?? 0, currentTime, sampleRate, opts.anchorTimeS);
     this.drummer.partAllows = true;
     this.rack.followClock();
@@ -278,6 +309,7 @@ export class LooperAudioEngine {
   }
 
   stopTransport(): void {
+    this.clearBeatTimers();
     this.clock.stop();
     this.drummer.stop();
     this.rack.stopAll();
@@ -286,6 +318,7 @@ export class LooperAudioEngine {
   /** Drums alone, to play along to before anything is recorded. */
   startGrooveJam(opts: { bpm: number; beatsPerBar: number; style?: GrooveStyle; gain?: number }): void {
     const { currentTime, sampleRate } = this.opened;
+    this.clearBeatTimers();
     this.clock.startJam(opts.bpm, opts.beatsPerBar, currentTime, sampleRate);
     this.drummer.partAllows = true;
     const style = opts.style ?? this.drummer.style;
@@ -296,6 +329,7 @@ export class LooperAudioEngine {
 
   updateJamTempo(bpm: number, beatsPerBar: number): void {
     if (!this.rawCtx || !this.isJamOnly()) return;
+    this.clearBeatTimers();
     this.clock.retempoJam(bpm, beatsPerBar, this.rawCtx.currentTime, this.rawCtx.sampleRate);
     this.drummer.start();
   }
@@ -328,6 +362,7 @@ export class LooperAudioEngine {
    */
   reanchorLoop(opts: LoopShape & { cycleStartTime: number }): void {
     if (!this.rawCtx) return;
+    this.clearBeatTimers();
     this.clock.moveTo(opts, opts.cycleStartTime, this.rawCtx.sampleRate);
     this.rack.followClock();
     this.drummer.start();

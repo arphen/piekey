@@ -132,7 +132,7 @@ export function setDefaultTighten(core: LooperCore, percent: number): void {
 
 export function setOffsetTrimMs(core: LooperCore, ms: number): void {
   const { setOffsetTrimState } = core.set;
-  const clamped = Math.max(-180, Math.min(260, Math.round(ms)));
+  const clamped = Math.max(-180, Math.min(450, Math.round(ms)));
   setOffsetTrimState(clamped);
   saveLooperOffsetTrim(clamped);
 }

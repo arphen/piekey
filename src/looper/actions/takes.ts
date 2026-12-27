@@ -68,8 +68,17 @@ export function followOpening(core: LooperCore, job: RecordingJob, latencyFrames
       });
   }
 
-  const until = job.endFrame === null ? Infinity : job.endFrame - engine.currentFrame;
-  if (until > sr || until <= 0 || job.openingLayerId || !job.opening?.samples) return;
+  launchOpeningIfReady(core, job);
+}
+
+/** Book (or immediately join in-phase) the pre-rendered opening of `job` once its end frame is known. */
+export function launchOpeningIfReady(core: LooperCore, job: RecordingJob): void {
+  const engine = core.engine;
+  if (job.unquantizedFree || job.endFrame === null || job.openingLayerId || !job.opening?.samples) return;
+  const sr = engine.sampleRate;
+  const until = job.endFrame - engine.currentFrame;
+  if (until > sr) return;
+  const part = core.parts.find((p) => p.id === job.partId) ?? getActivePart(core);
   const id = `layer-${core.layerSerial}`;
   const { tone, fx, volume, pan } = takeSound(core, job.layerIndex, part);
   const booked = engine.queueTakeStart({ id, samples: job.opening.samples, tone, fx, volume, pan, muted: false }, job.startFrame + job.loopSamples - job.opening.lead);
@@ -185,9 +194,10 @@ function finishOnGrid(core: LooperCore, job: RecordingJob, part: InternalPart): 
   if (!recording.complete) engine.holdCapture(recording.from, recording.latencyMs / 1000 + 3);
   engine.endCaptureRetention();
 
-  // Never shift the first track off the player's Beat 1; overdubs only when Auto-Align is on.
-  const pocket = settings.autoAlign && !first
-    ? estimatePocketShift(dry, engine.sampleRate, job.totalBeats, { referenceTransients: referenceTransients(core) })
+  // Align to Layer 1 for overdubs, or to the drum/click grid for Layer 1 when Auto-Align is on.
+  const hasGrid = settings.groove !== "off" && !settings.grooveMuted;
+  const pocket = settings.autoAlign && (!first || hasGrid)
+    ? estimatePocketShift(dry, engine.sampleRate, job.totalBeats, { referenceTransients: first ? undefined : referenceTransients(core) })
     : { shiftMs: 0 };
   const layer = newTakeLayer(job.openingLayerId ?? `layer-${core.layerSerial++}`, sound, dry, engine.sampleRate, job.bars, {
     pocketShiftMs: pocket.shiftMs,

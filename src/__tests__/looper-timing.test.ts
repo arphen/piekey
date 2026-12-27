@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setInputSetup, setOutputSetup } from "../audio/setup";
-import { blendDryWet, cleanRawLoopTake, loopFromSecondPass, wrapLoopBuffer } from "../looper/dsp";
+import { blendDryWet, cleanRawLoopTake, fitLooperRoundTripMs, loopFromSecondPass, wrapLoopBuffer } from "../looper/dsp";
 import { LooperAudioEngine } from "../looper/engine";
 import { monoPanTrim } from "../looper/fxDsp";
 import { LoopClock } from "../looper/loopClock";
-import { loadLooperRoundTripMs, saveLooperRoundTripMs } from "../looper/presets";
+import { loadLooperRoundTripMs, resolveDynamicBarCut, saveLooperRoundTripMs } from "../looper/presets";
+import { isWirelessInput } from "../looper/switchDetector";
 import { Tuner } from "../looper/tuner";
 import { captureWorklet } from "../audio/capture";
 import { LOOPER_CAPTURE } from "../looper/loopCapture";
@@ -163,6 +164,34 @@ describe("looper engine", () => {
     expect(peak(unlimited)).toBeGreaterThan(2.0);
     const equalPowerHalf = blendDryWet(new Float32Array([0.4]), new Float32Array([0.4]), 50, 0.92, true);
     expect(equalPowerHalf[0]).toBeCloseTo(0.4 * Math.SQRT2, 4);
+  });
+
+  it("calibrates high-latency wireless/Continuity iPhone mics up to 600 ms and snaps Beat 4 clicks forward", () => {
+    expect(isWirelessInput("iPhone Microphone")).toBe(true);
+    expect(isWirelessInput("Continuity Camera Microphone")).toBe(true);
+    expect(isWirelessInput("Scarlett 2i2 USB")).toBe(false);
+    expect(resolveDynamicBarCut(15.1, 4)).toBe(4); // clicking Loop on Beat 4.1 finishes Bar 4
+
+    // 75 BPM (800 ms/beat) with a 420 ms wireless Continuity mic round-trip
+    const spb = 60 / 75;
+    const clickFrames = Array.from({ length: 10 }, (_, i) => Math.round((0.12 + i * spb) * SR));
+    const captured = new Float32Array(Math.round((10 * spb + 0.7) * SR));
+    const rtSamples = Math.round(0.42 * SR);
+    for (const cf of clickFrames) pluck(captured, cf + rtSamples, 0.6);
+    const fit = fitLooperRoundTripMs(captured, SR, clickFrames);
+    expect(fit).not.toBeNull();
+    expect(Math.abs(fit!.roundTripMs - 420)).toBeLessThanOrEqual(12);
+
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    });
+    setInputSetup({ deviceId: "iphone-mic", sampleRate: SR });
+    setOutputSetup("");
+    saveLooperRoundTripMs(fit!.roundTripMs);
+    expect(loadLooperRoundTripMs()).toBe(fit!.roundTripMs);
   });
 });
 

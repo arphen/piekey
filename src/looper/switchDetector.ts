@@ -12,8 +12,20 @@ export type SwitchInputKind = "interface" | "mic" | "unknown";
 const MIC_OR_BUILTIN_RE =
   /macbook|built-?in|imac|internal|microphone|\bmic\b|airpods|earpods|bluetooth|iphone|ipad|webcam|facetime|continuity|headset|hands-?free|array|realtek|yeti|snowball|hyperx|fifine|elgato|wireless|phone/i;
 
+const WIRELESS_MIC_RE =
+  /iphone|ipad|continuity|airpods|earpods|bluetooth|hands-?free|wireless|\bphone\b/i;
+
 const AUDIO_INTERFACE_RE =
   /scarlett|focusrite|2i2|2i4|4i4|8i6|18i|solo|clarett|interface|usb audio|audio codec|volt\s*\d|audient|\bid(4|14|22|44)\b|motu|\bm[24]\b|ssl\s*2|steinberg|ur\d{2}|behringer|umc\d|presonus|audiobox|apollo|universal audio|uad|rme|babyface|roland|rubix|boss|katana|line 6|helix|pod\b|kemper|quad cortex|fender|mustang|spark|irig|rocksmith|guitar|apogee|komplete|m-audio|m-track|tascam|zoom|evo\s*\d|minifuse|arturia|ag0[36]|yamaha|mackie|onyx|ai-1|line in|instrument/i;
+
+/**
+ * True for wireless / Continuity Camera ("iPhone Microphone") / Bluetooth inputs, which typically add
+ * 120–350+ ms of transport buffering on macOS and benefit most from a quick Sync Check.
+ */
+export function isWirelessInput(deviceLabel: string | null | undefined): boolean {
+  const label = (deviceLabel ?? "").trim();
+  return Boolean(label && WIRELESS_MIC_RE.test(label));
+}
 
 /**
  * Classify an audio input device label for automatic pickup-switch triggering.

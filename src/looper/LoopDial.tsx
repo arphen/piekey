@@ -214,9 +214,28 @@ export function LoopDial({ looper, primaryLabel, strumRingRef, arcRef, needleRef
         <p className="lp-status-line is-error" role="status">{looper.error}</p>
       ) : null}
 
-      {showMicAudioTip ? (
+      {looper.phase === "calibrating" && looper.calibration ? (
+        <div className="lp-mic-tip" role="status">
+          <span>{looper.calibration.beatsPlayed}/{looper.calibration.totalBeats} · {looper.calibration.heardCount} heard</span>
+          <button type="button" className="lp-mini-btn" onClick={looper.cancelCalibration}>
+            Cancel
+          </button>
+        </div>
+      ) : listening && !looper.latencyCalibrated && looper.wirelessInput && (looper.phase === "empty" || looper.phase === "stopped" || looper.phase === "playing") ? (
+        <div className="lp-mic-tip" role="note">
+          <span>Wireless mic (~{looper.roundTripMs}ms)</span>
+          <button type="button" className="lp-pill is-on" onClick={looper.startCalibration}>
+            Calibrate sync
+          </button>
+        </div>
+      ) : showMicAudioTip ? (
         <div className="lp-mic-tip" role="note">
           <span>{browserDspActive ? "Headphones, mic mode Standard" : "Use headphones"}</span>
+          {!looper.latencyCalibrated && (looper.phase === "empty" || looper.phase === "stopped") ? (
+            <button type="button" className="lp-pill" title="Measure round-trip mic delay" onClick={looper.startCalibration}>
+              Sync
+            </button>
+          ) : null}
           <button type="button" className="lp-mini-btn" aria-label="Dismiss microphone tip" onClick={() => setMicTipDismissed(true)}>
             <Glyph name="close" size={10} />
           </button>

@@ -650,7 +650,7 @@ export function estimatePocketShift(
 
   const sub = opts.subdivision ?? 2;
   const stepSamples = loopLen / (totalBeats * sub);
-  const maxShiftSamples = Math.min(Math.round(((opts.maxShiftMs ?? 130) / 1000) * sampleRate), stepSamples * 0.45);
+  const maxShiftSamples = Math.min(Math.round(((opts.maxShiftMs ?? 220) / 1000) * sampleRate), stepSamples * 0.48);
   const refRadius = Math.round(sampleRate * 0.095);
 
   const deltas: number[] = [];
@@ -1083,7 +1083,7 @@ export function fitLooperRoundTripMs(
   if (transients.length < minMatches) return null;
 
   const earlySamples = Math.round(sampleRate * 0.04);
-  const lateSamples = Math.round(sampleRate * 0.34);
+  const lateSamples = Math.round(sampleRate * 0.6);
   const diffsMs: number[] = [];
 
   for (const clickFrame of clickFrames.slice(warmup)) {
@@ -1109,7 +1109,7 @@ export function fitLooperRoundTripMs(
   if (scatterMs > maxScatterMs) return null;
 
   return {
-    roundTripMs: Math.max(0, Math.min(340, Math.round(median))),
+    roundTripMs: Math.max(0, Math.min(600, Math.round(median))),
     matchedCount: diffsMs.length,
     scatterMs: Math.round(scatterMs),
   };

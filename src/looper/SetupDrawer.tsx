@@ -263,8 +263,8 @@ export function SetupDrawer({ looper, setSyncOpen, outputs, chooseOutput, switch
         <Knob
           label="Trim"
           ariaLabel="Sync offset trim"
-          min={-120}
-          max={180}
+          min={-180}
+          max={400}
           step={2}
           value={looper.offsetTrimMs}
           readout={`${looper.offsetTrimMs > 0 ? "+" : ""}${looper.offsetTrimMs}ms`}

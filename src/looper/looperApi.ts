@@ -107,6 +107,8 @@ export interface LooperApi {
   roundTripMs: number;
   offsetTrimMs: number;
   latencyCalibrated: boolean;
+  /** True when the active input is a wireless / Continuity iPhone / Bluetooth microphone. */
+  wirelessInput: boolean;
   // Pickup-switch trigger & input channel state
   switchTrigger: boolean; // effective active state (auto-paused on laptop/room mics)
   switchTriggerMode: SwitchTriggerMode;

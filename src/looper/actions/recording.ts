@@ -5,7 +5,7 @@ import { clampLoopBars, MAX_LOOP_BARS, resolveDynamicBarCut, resolveDynamicCycle
 import { toPlaybackConfig } from "../workspace";
 import type { LooperCore } from "./core";
 import { clearPoll, getActivePart } from "./stage";
-import { finishTake, followOpening } from "./takes";
+import { finishTake, followOpening, launchOpeningIfReady } from "./takes";
 
 const SWITCH_GUARD_MS = 320;
 const DOUBLE_FLIP_WINDOW_MS = 750;
@@ -296,7 +296,9 @@ export function endTakeAtBar(core: LooperCore): void {
       finishTake(core, done);
       return;
     }
-    // Snapped slightly forward (within ~1/2 beat, or still in Bar 1, or waiting <latencyMs) -> finish on Beat 1!
+    // Book or immediately join the pre-rendered opening so Beat 1 of Cycle 2 sounds without waiting for hardware lag.
+    launchOpeningIfReady(core, job);
+    // Snapped slightly forward (within the final beat, or still in Bar 1, or waiting <latencyMs) -> finish on Beat 1!
     const endTimeS = newEndFrame / sr;
     engine.setCountOutBoundary(endTimeS);
     setPendingCut({ endTimeS, endFrame: newEndFrame, targetBars });
@@ -334,6 +336,7 @@ export function endTakeAtBar(core: LooperCore): void {
       finishTake(core, done);
       return;
     }
+    launchOpeningIfReady(core, job);
     const endTimeS = newEndFrame / sr;
     engine.setCountOutBoundary(endTimeS);
     setPendingCut({ endTimeS, endFrame: newEndFrame, targetBars });

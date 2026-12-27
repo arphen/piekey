@@ -113,30 +113,39 @@ export class TrackRack {
   /**
    * Book the opening of a take that is still being recorded, so the loop comes round on Beat 1. The end of
    * the take arrives only after the round trip through the hardware, too late for its own first beat; the
-   * opening was recorded long before. `upsert` with the same id fades over to the finished take.
+   * opening was recorded long before. When the user clicks Loop right on or just past Beat 1, joins
+   * immediately in-phase mid-opening instead of waiting a full round-trip + offline render in silence.
    */
   queueOpening(config: LayerPlaybackConfig, startFrame: number): boolean {
     if (!this.out || !this.clock.playing || config.samples.length === 0 || this.strips.has(config.id)) return false;
     const { ctx } = this.out;
-    const startS = (startFrame - fxLeadSamples(config.fx ?? defaultLayerFx(config.tone))) / ctx.sampleRate;
-    if (startS < ctx.currentTime + 0.012) return false;
+    const lead = fxLeadSamples(config.fx ?? defaultLayerFx(config.tone));
+    const startS = (startFrame - lead) / ctx.sampleRate;
+    const durS = config.samples.length / ctx.sampleRate;
+    const endS = startS + durS;
+    if (endS < ctx.currentTime + 0.05) return false;
     const strip = this.build(this.out, config);
-    // Building the track takes a moment too: give up rather than come in late
-    if (startS < ctx.currentTime + 0.004) {
+    const atS = Math.max(startS, ctx.currentTime + 0.008);
+    const offsetS = atS - startS;
+    if (offsetS >= durS - 0.04) {
       this.remove(config.id);
       return false;
     }
     const source = ctx.createBufferSource();
     source.buffer = strip.audioBuffer;
     const gain = ctx.createGain();
+    if (offsetS > 0) {
+      gain.gain.setValueAtTime(0, atS);
+      gain.gain.linearRampToValueAtTime(1, atS + 0.006);
+    }
     source.connect(gain);
     gain.connect(strip.xfade);
-    source.start(startS);
+    source.start(atS, offsetS);
     strip.source = source;
     strip.sourceGain = gain;
-    strip.sourceStartS = startS;
-    strip.sourceFadesIn = false;
-    strip.opening = { startS, endS: startS + config.samples.length / ctx.sampleRate };
+    strip.sourceStartS = atS;
+    strip.sourceFadesIn = offsetS > 0;
+    strip.opening = { startS: atS, endS };
     this.applyGains(); // another track may be on solo
     this.applyGates();
     return true;
