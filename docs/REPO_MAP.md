@@ -239,7 +239,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/context.ts` — `buildMaster:21`, `ensureAudio:33`
 - `src/audio/dsp.ts` — `TAU:3`, `midiToHz:5`, `mulberry32:8`, `seedFromKey:18`, `BiquadType:27`, `biquad:30`, `dcBlock:123`, `normalizeChannels:136`
 - `src/audio/humanize.ts` — `roundRobinDetune:13`, `beatAccent:19`, `melodyVelocity:29`, `StrumNote:43`, `strumChord:57`, `guitarFilterHz:102`
-- `src/audio/latency.ts` — `loadLatency:40`, `saveLatency:44`, `inputLag:57`, `latencyMeasured:65`, `fitLatency:72`, `nativeContext:90`, `heardTime:109`, `heardPerf:117`, `PAINT_LEAD_S:125`, `ctxToPerf:128`, `ClockAnchor:132`, `createClockAnchor:145`
+- `src/audio/latency.ts` — `LATENCY_CHANGE_EVENT:20`, `loadLatency:44`, `saveLatency:48`, `inputLag:62`, `latencyMeasured:72`, `fitLatency:79`, `nativeContext:97`, `outputDelayMs:106`, `heardTime:125`, `heardPerf:133`, `PAINT_LEAD_S:141`, `ctxToPerf:144`, `ClockAnchor:148`, `createClockAnchor:161`
 - `src/audio/openPractice.ts` — `openPractice:6`
 - `src/audio/output.ts` — `SYSTEM_OUTPUT:11`, `OutputDevice:13`, `canChooseOutput:35`, `savedOutput:37`, `listOutputs:45`, `setOutput:71`, `restoreOutput:92`, `watchOutputs:115`, `useOutputs:123`, `OutputsApi:153`
 - `src/audio/pluck.ts` — `renderPluckBuffer:98`, `BufferPluck:158`, `pluckBuffer:257`
@@ -286,8 +286,8 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/PracticeRoom.tsx` — `RoomLaunch:22`, `sessionLead:31`, `PracticeRoom:50`
 - `src/components/ProgressView.tsx` — `ProgressView:697`
 - `src/components/RecordingStatus.tsx` — `RecordingStatus:14`, `downloadTake:22`, `RecordingRecovery:28`
-- `src/components/RemoteMicControl.tsx` — `RemoteMicControl:9`
-- `src/components/RemoteMicModal.tsx` — `RemoteMicModal:13`
+- `src/components/RemoteMicControl.tsx` — `RemoteMicControl:10`
+- `src/components/RemoteMicModal.tsx` — `RemoteMicModal:23`
 - `src/components/RemoteMicSender.tsx` — `openRawPhoneMic:56`, `RemoteMicSender:87`
 - `src/components/RenderedWater.tsx` — `RenderedWaterProps:253`, `RenderedWater:287`
 - `src/components/SaveNotice.tsx` — `SaveNotice:7`
@@ -423,7 +423,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/trackRack.ts` — `LayerPlaybackConfig:14`, `TrackStrip:24`, `fxLeadSamples:62`, `hasStereoLayerFx:67`, `RackOutput:72`, `TrackRack:74`
 - `src/looper/tuneWorker.ts` — `TuneRequest:5`
 - `src/looper/tuner.ts` — `Tuner:14`
-- `src/looper/useLooper.ts` — `useLooper:49`
+- `src/looper/useLooper.ts` — `useLooper:50`
 - `src/looper/useLooperKeys.ts` — `useLooperKeys:10`
 - `src/looper/useLooperReadouts.ts` — `RING_R:6`, `RING_C:7`, `useLooperReadouts:9`
 - `src/looper/vocalboard.ts` — `VocalDelayDivision:28`, `VOCAL_DELAY_DIVISIONS:30`, `vocalDelaySeconds:37`, `VocalBoardState:42`, `VocalBoardPatch:54`, `VocalBoardPreset:66`, `VOCAL_MODULE_DESCRIPTIONS:75`, `defaultVocalBoardState:84`, `VOCAL_BOARD_PRESETS:98`, `countActiveVocalModules:190`, `hasVocalProcessing:203`, `mergeVocalBoardPatch:215`, `loadVocalBoardState:274`, `saveVocalBoardState:286`, `vocalTopologyKey:295`, `BuiltVocalGraph:307` (+8 more)

@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { LATENCY_CHANGE_EVENT, loadLatency } from "../audio/latency";
 import { isLocalhostName, routeLabel } from "../listen/remoteMic";
 import type { InputApi } from "../listen/useInput";
 import { Glyph } from "./Glyph";
@@ -14,7 +15,16 @@ export function RemoteMicControl({
   variant?: "drawer" | "bar";
 }) {
   const [open, setOpen] = useState(false);
+  const [measuredLag, setMeasuredLag] = useState<number | null>(() => loadLatency());
   const remoteMic = input.remoteMic;
+
+  useEffect(() => {
+    const sync = () => setMeasuredLag(loadLatency());
+    sync();
+    window.addEventListener(LATENCY_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(LATENCY_CHANGE_EVENT, sync);
+  }, [remoteMic?.status, input.deviceId]);
+
   if (!remoteMic) return null;
 
   const connected = remoteMic.status === "connected";
@@ -39,9 +49,9 @@ export function RemoteMicControl({
     const label = connected
       ? remoteMic.phoneMuted
         ? `${remoteMic.phoneName ?? "Phone"} (muted)`
-        : remoteMic.rttMs !== null
-          ? `${remoteMic.phoneName ?? "Phone"} · ${remoteMic.rttMs}ms`
-          : `${remoteMic.phoneName ?? "Phone"} mic`
+        : measuredLag !== null
+          ? `${remoteMic.phoneName ?? "Phone"} · ${measuredLag}ms`
+          : `${remoteMic.phoneName ?? "Phone"} · Calibrate`
       : waiting
         ? "Phone mic…"
         : "Phone mic";
@@ -49,9 +59,15 @@ export function RemoteMicControl({
       <>
         <button
           type="button"
-          className={`pill rm-bar-btn ${connected ? (remoteMic.phoneMuted ? "is-muted" : "is-live") : ""}`}
+          className={`pill rm-bar-btn ${connected ? (remoteMic.phoneMuted || measuredLag === null ? "is-muted" : "is-live") : ""}`}
           onClick={openSetup}
-          title={connected ? "Wireless phone microphone connected — click for details" : "Use your phone’s microphone via QR code"}
+          title={
+            connected
+              ? measuredLag !== null
+                ? `Wireless phone microphone (${measuredLag} ms calibrated audio lag) — click to re-calibrate or disconnect`
+                : "Wireless phone microphone connected — click to calibrate audio timing"
+              : "Use your phone’s microphone via QR code"
+          }
         >
           <Glyph name="phone" size={15} />
           <span>{label}</span>

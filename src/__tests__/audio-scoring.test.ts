@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createClockAnchor, heardTime, inputLag, loadLatency, saveLatency } from "../audio/latency";
+import { createClockAnchor, fitLatency, heardTime, inputLag, loadLatency, saveLatency } from "../audio/latency";
 import { setInputSetup, setOutputSetup } from "../audio/setup";
 import { loadProfile, saveProfile, type Profile } from "../listen/calibration";
 import { analyzeTimingAudit, isTimingTrusted, loadTimingAudit, measuredNoiseFloorMs, saveTimingAudit } from "../listen/timingAudit";
@@ -128,6 +128,18 @@ describe("calibration belongs to the opened hardware", () => {
     const restored = JSON.parse(localStorage.getItem("guitar-latency")!);
     localStorage.setItem("guitar-latency", JSON.stringify({ ...restored, ms: 65 }));
     expect(inputLag()).toBe(65); // restoring a backup in this tab must not leave a cached old lag
+
+    // Wireless WebRTC phone mic: realistic uncalibrated default and >250 ms calibration support.
+    setInputSetup({ deviceId: "remote-mic", sampleRate: 48000 });
+    expect(loadLatency()).toBeNull();
+    expect(inputLag()).toBe(180);
+    const clicks = Array.from({ length: 10 }, (_, i) => 1000 + i * 800);
+    const heard = clicks.map((c) => c + 340);
+    const fitted = fitLatency(clicks, heard);
+    expect(fitted).toBe(340);
+    saveLatency(fitted!);
+    expect(loadLatency()).toBe(340);
+    expect(inputLag()).toBe(340);
   });
 
   it("uses the guitar's detector fit only for that input and sample rate", () => {

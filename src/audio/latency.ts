@@ -9,11 +9,15 @@ import { currentAudioSetup, sameAudioSetup, type AudioSetup, recallPerSetup, rem
 
 const STORAGE = "guitar-latency";
 const GUESS_MS = 30;
+const REMOTE_MIC_GUESS_MS = 180;
+const MAX_LATENCY_MS = 650;
 const METHOD = 2; // attack-timed notes, output read from the device
 const MIN_PAIRS = 5;
-const MAX_SCATTER_MS = 45; // notes this scattered around the clicks say nothing about the lag
+const MAX_SCATTER_MS = 55; // notes this scattered around the clicks say nothing about the lag
 const EARLY_MS = 150; // a note this far before a click still belongs to it
-const LATE_MS = 400;
+const LATE_MS = 620;
+
+export const LATENCY_CHANGE_EVENT = "piekey-latency-change";
 
 interface Measurement { ms: number; at: string; setup?: AudioSetup; method?: number }
 let visit: Measurement | null = null;
@@ -29,7 +33,7 @@ function storedMeasurement(): string | null {
 
 function valueForSetup(raw: string | null): number | null {
   try {
-    const fits = (v: Measurement) => v.method === METHOD && Number.isFinite(v.ms) && v.ms >= 0 && v.ms <= 250 && sameAudioSetup(v.setup, currentAudioSetup());
+    const fits = (v: Measurement) => v.method === METHOD && Number.isFinite(v.ms) && v.ms >= 0 && v.ms <= MAX_LATENCY_MS && sameAudioSetup(v.setup, currentAudioSetup());
     const last = JSON.parse(raw ?? "null") as Measurement | null;
     return (last && fits(last) ? last : recallPerSetup(STORAGE, fits))?.ms ?? null;
   } catch {
@@ -42,7 +46,7 @@ export function loadLatency(): number | null {
 }
 
 export function saveLatency(ms: number) {
-  if (!Number.isFinite(ms) || ms < 0 || ms > 250) return;
+  if (!Number.isFinite(ms) || ms < 0 || ms > MAX_LATENCY_MS) return;
   visit = { ms, at: new Date().toISOString(), setup: currentAudioSetup() ?? undefined, method: METHOD };
   cached = null;
   try {
@@ -51,14 +55,17 @@ export function saveLatency(ms: number) {
   } catch {
     // applies for this visit
   }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(LATENCY_CHANGE_EVENT));
 }
 
 /** The lag to subtract from a heard note's time, in ms. */
 export function inputLag(): number {
   const raw = storedMeasurement();
-  const key = `${JSON.stringify(currentAudioSetup())}:${raw}`;
+  const setup = currentAudioSetup();
+  const key = `${JSON.stringify(setup)}:${raw}`;
   if (!cached || cached.key !== key) cached = { key, ms: valueForSetup(raw) };
-  return cached.ms ?? GUESS_MS;
+  if (cached.ms !== null) return cached.ms;
+  return setup?.deviceId === "remote-mic" ? REMOTE_MIC_GUESS_MS : GUESS_MS;
 }
 
 /** True once the lag has been measured rather than guessed: only then are small offsets meaningful. */
@@ -80,7 +87,7 @@ export function fitLatency(clicks: number[], heard: number[]): number | null {
   const mid = s[s.length >> 1];
   const scatter = [...s.map((d) => Math.abs(d - mid))].sort((a, b) => a - b)[s.length >> 1];
   if (scatter > MAX_SCATTER_MS) return null;
-  return Math.max(0, Math.min(250, Math.round(mid)));
+  return Math.max(0, Math.min(MAX_LATENCY_MS, Math.round(mid)));
 }
 
 /**
@@ -94,6 +101,15 @@ export function nativeContext(ctx: AudioContext): AudioContext {
 }
 
 const outputDelay = (c: AudioContext) => (c.outputLatency || 0) + (c.baseLatency || 0) || 0.05;
+
+/** Current output hardware delay in ms (matches `heardTime` / `LooperAudioEngine`). */
+export function outputDelayMs(ctx: AudioContext): number {
+  const native = nativeContext(ctx);
+  const reported = (native.outputLatency || 0) + (native.baseLatency || 0);
+  const live = native.currentTime - heardTime(native);
+  const plausible = Number.isFinite(live) && live > 0.005 && live < 0.25 ? live : 0;
+  return Math.round((Math.max(reported, plausible) || 0.045) * 1000);
+}
 
 /**
  * What the device says is coming out of it. Nothing while the context is stopped: the last reading stays

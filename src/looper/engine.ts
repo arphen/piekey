@@ -147,11 +147,12 @@ export class LooperAudioEngine {
       outS = sorted[sorted.length >> 1];
     }
     // Calibrated inputLag() already absorbed MASTER_BUS_DELAY_S from clicks played through buildMaster.
-    const rawInMs = latencyMeasured() ? Math.max(0, inputLag() - MASTER_BUS_DELAY_S * 1000) : inputLag();
+    const measuredIn = latencyMeasured();
+    const rawInMs = measuredIn ? Math.max(0, inputLag() - MASTER_BUS_DELAY_S * 1000) : inputLag();
     // Continuity Camera ("iPhone Microphone") and Bluetooth mics add ~100-250 ms of wireless buffering
-    // on top of Chrome's playback-context input FIFO (~35 ms).
+    // on top of Chrome's playback-context input FIFO (~35 ms); never override an explicit calibration.
     const inputFloorMs = this.wirelessInput ? 130 : 35;
-    return Math.round((outS + MASTER_BUS_DELAY_S) * 1000 + Math.max(rawInMs, inputFloorMs));
+    return Math.round((outS + MASTER_BUS_DELAY_S) * 1000 + (measuredIn ? rawInMs : Math.max(rawInMs, inputFloorMs)));
   }
 
   // ---------- recording ----------

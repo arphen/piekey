@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { LATENCY_CHANGE_EVENT } from "../audio/latency";
 import { savedOutput } from "../audio/output";
 import { IDLE_BEAT, type BeatSignal } from "../song/pulse";
 import { clampToolBpm } from "../tools/timing";
@@ -201,6 +202,12 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     core.engine.setWirelessInput(wirelessInput);
     setCalibRevision((r) => r + 1);
   }, [core, wirelessInput]);
+
+  useEffect(() => {
+    const refresh = () => setCalibRevision((r) => r + 1);
+    window.addEventListener(LATENCY_CHANGE_EVENT, refresh);
+    return () => window.removeEventListener(LATENCY_CHANGE_EVENT, refresh);
+  }, []);
 
   // Suppress accidental mechanical keyboard clicks from triggering switch detection while typing.
   useEffect(() => {
