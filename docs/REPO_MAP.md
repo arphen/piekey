@@ -378,7 +378,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/LoopDial.tsx` — `LoopDial:11`
 - `src/looper/LoopLibraryPanel.tsx` — `LoopLibraryPanel:10`
 - `src/looper/LoopSettingsBar.tsx` — `LoopSettingsBar:12`
-- `src/looper/LoopTracks.tsx` — `LoopTracks:8`
+- `src/looper/LoopTracks.tsx` — `LoopTracks:34`
 - `src/looper/LooperRoom.tsx` — `LooperView:33`, `LooperRoom:44`
 - `src/looper/MonitorRail.tsx` — `MonitorRail:10`
 - `src/looper/SetupDrawer.tsx` — `SetupDrawer:44`
@@ -394,7 +394,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/actions/rig.ts` — `updateMonitor:9`, `setMonitorMode:27`, `wakeMonitor:31`, `toggleMonitor:41`, `setMonitorOutputId:46`, `updatePedalboard:51`, `applyPedalPreset:60`, `resetPedalboard:69`, `updateVocalboard:76`, `applyVocalPreset:85`, `resetVocalboard:94`, `togglePrintPedals:101`, `toggleSwitchTrigger:110`, `setSwitchSensitivity:126`, `setInputChannel:132`, `setMicPlacementMode:138` (+3 more)
 - `src/looper/actions/sessions.ts` — `tellMissing:16`, `applyLoadedSession:22`, `resetWorkspace:212`, `leaveWorkspace:264`, `clearAll:284`, `renameCurrentSession:293`, `saveCurrentSessionNow:308`, `saveSessionCopy:313`, `newSession:327`, `loadSavedSession:335`, `renameSavedSession:370`, `toggleStarSavedSession:385`, `duplicateSavedSession:401`, `deleteSavedSession:409`, `resumeLastSession:426`
 - `src/looper/actions/songParts.ts` — `selectPart:14`, `startNewPart:89`, `updatePart:142`, `removePart:157`, `setPartPlayMode:207`, `rescalePartToBars:226`, `doubleLoopLength:262`, `shrinkLoopLength:275`, `followPartChange:290`
-- `src/looper/actions/stage.ts` — `setRemoved:7`, `rememberRemovedTrack:14`, `forgetRemovedBefore:34`, `getActivePart:39`, `hasAnyRecordedLayers:43`, `syncPublicLayers:47`, `clearTailTimers:75`, `clearPoll:80`, `clearPendingSaveTimer:87`
+- `src/looper/actions/stage.ts` — `setRemoved:7`, `rememberRemovedTrack:14`, `forgetRemovedBefore:34`, `getActivePart:39`, `hasAnyRecordedLayers:43`, `syncPublicLayers:47`, `clearTailTimers:76`, `clearPoll:81`, `clearPendingSaveTimer:88`
 - `src/looper/actions/syncCheck.ts` — `cancelCalibration:12`, `startCalibration:23`
 - `src/looper/actions/takes.ts` — `takeSound:17`, `followOpening:36`, `launchOpeningIfReady:81`, `deliverTake:97`, `finishTake:121`
 - `src/looper/actions/tempo.ts` — `setBpm:10`, `setBeatsPerBar:20`, `setBarChoice:30`, `setGroove:44`, `setGrooveGain:58`, `toggleDrums:67`, `toggleGrooveMute:110`, `toggleAutoFadeClick:116`, `toggleAutoAlign:121`, `setDefaultTighten:126`, `setOffsetTrimMs:133`
@@ -416,7 +416,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/mixdown.ts` — `LoopMix:11`, `ExportPartSection:19`, `renderLoopWav:181`, `partsPcm:244`, `renderPartsWav:289`
 - `src/looper/onsets.ts` — `LoopTransient:7`, `detectLoopTransients:80`
 - `src/looper/panel.tsx` — `Knob:28`, `LcdOption:118`, `Lcd:124`, `PresetKeys:166`, `Pips:199`, `matchPreset:214`, `PanelIconName:253`, `PanelIcon:255`
-- `src/looper/parts.ts` — `PartPlayMode:9`, `SongPartSummary:11`, `ChainPartRef:23`, `ChainTarget:30`, `MIN_PART_REPEATS:36`, `MAX_PART_REPEATS:37`, `MAX_SONG_PARTS:38`, `PART_DEFAULT_NAMES:40`, `partLetter:51`, `defaultPartName:56`, `clampPartRepeats:61`, `nextChainTarget:70`, `totalChainBars:98`, `formatChainLabel:105`, `tileNativeBlock:115`, `requiredPartBars:132` (+1 more)
+- `src/looper/parts.ts` — `PartPlayMode:11`, `SongPartSummary:13`, `ChainPartRef:27`, `ChainTarget:34`, `MIN_PART_REPEATS:40`, `MAX_PART_REPEATS:41`, `MAX_SONG_PARTS:42`, `PART_DEFAULT_NAMES:44`, `partLetter:55`, `defaultPartName:60`, `clampPartRepeats:65`, `nextChainTarget:74`, `totalChainBars:102`, `combinePartPeaks:109`, `formatChainLabel:151`, `tileNativeBlock:161` (+2 more)
 - `src/looper/pedalboard.ts` — `CabType:40`, `DriveType:40`, `ReverbType:40`, `MonitorMode:51`, `RigTarget:52`, `DelayMode:53`, `MonitorRuntimeState:54`, `MonitorSettings:56`, `MonitorSettingsPatch:70`, `MonitorMeters:72`, `PedalboardState:81`, `PedalboardPatch:95`, `PedalboardPreset:109`, `PEDAL_DESCRIPTIONS:118`, `defaultMonitorSettings:129`, `mergeMonitorPatch:140` (+18 more)
 - `src/looper/presets.ts` — `LayerTone:5`, `GrooveStyle:6`, `BarChoice:7`, `StartMode:8`, `DelayDivision:9`, `InputChannelMode:10`, `SwitchTriggerMode:11`, `MicPlacementMode:12`, `MIN_LOOP_BARS:14`, `MAX_LOOP_BARS:15`, `DEFAULT_BAR_SNAP_BEATS:17`, `clampLoopBars:19`, `resolveDynamicBarCut:30`, `resolveDynamicCycleCut:50`, `LayerFx:67`, `FxPreset:85` (+27 more)
 - `src/looper/switchDetector.ts` — `SwitchSensitivity:9`, `SwitchInputKind:10`, `isWirelessInput:25`, `classifyInputForSwitch:35`, `SwitchFlipEvent:43`, `SwitchDetectorThresholds:54`, `SWITCH_THRESHOLDS:65`, `SwitchDetector:118`, `createSwitchDetector:128`, `declickSwitchFrames:224`

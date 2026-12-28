@@ -6,6 +6,8 @@
 // start recording a brand new part on the fly while playing, or chain recorded parts
 // (A -> B -> A) into a full continuous song loop and WAV export.
 
+import type { WaveformBucket } from "./dsp";
+
 export type PartPlayMode = "loop-part" | "chain";
 
 export interface SongPartSummary {
@@ -18,6 +20,8 @@ export interface SongPartSummary {
   layerCount: number;
   layerNames: string[];
   hasAudio: boolean;
+  /** Combined downsampled waveform envelope across this part's audible tracks for the horizontal Song Strip. */
+  peaks?: WaveformBucket[];
 }
 
 export interface ChainPartRef {
@@ -99,6 +103,48 @@ export function totalChainBars(parts: readonly ChainPartRef[]): number {
   return parts
     .filter((p) => p.hasAudio)
     .reduce((sum, p) => sum + Math.max(1, p.bars) * clampPartRepeats(p.repeats), 0);
+}
+
+/** Combine audible layer peak envelopes into one compact waveform for a Song Part strip block. */
+export function combinePartPeaks(
+  layers: readonly { peaks: readonly WaveformBucket[]; volume: number; muted: boolean }[],
+  buckets = 64,
+): WaveformBucket[] {
+  if (layers.length === 0) return [];
+  const audible = layers.filter((l) => !l.muted && l.peaks.length > 0);
+  const sources = audible.length > 0 ? audible : layers.filter((l) => l.peaks.length > 0);
+  if (sources.length === 0) return [];
+  const count = Math.max(8, buckets);
+  const out: WaveformBucket[] = new Array(count);
+  for (let i = 0; i < count; i++) {
+    let min = 0;
+    let max = 0;
+    let rmsSq = 0;
+    for (const src of sources) {
+      const p = src.peaks;
+      const from = Math.floor((i * p.length) / count);
+      const to = Math.max(from + 1, Math.floor(((i + 1) * p.length) / count));
+      let sMin = 0;
+      let sMax = 0;
+      let sRms = 0;
+      for (let j = from; j < to; j++) {
+        const b = p[j];
+        if (b.min < sMin) sMin = b.min;
+        if (b.max > sMax) sMax = b.max;
+        if (b.rms > sRms) sRms = b.rms;
+      }
+      const gain = Math.max(0, src.volume);
+      min = Math.max(-1, Math.min(min, sMin * gain));
+      max = Math.min(1, Math.max(max, sMax * gain));
+      rmsSq += (sRms * gain) ** 2;
+    }
+    out[i] = {
+      min: Math.round(min * 1000) / 1000,
+      max: Math.round(max * 1000) / 1000,
+      rms: Math.min(1, Math.round(Math.sqrt(rmsSq) * 1000) / 1000),
+    };
+  }
+  return out;
 }
 
 /** Compact summary label for Chain mode, e.g. "A -> B" or "A -> B -> C". */

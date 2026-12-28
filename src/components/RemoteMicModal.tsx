@@ -119,11 +119,10 @@ export default function RemoteMicModal({
             <QRCodeSVG value={remoteMic.inviteUrl} size={220} level="M" marginSize={2} />
           </div>
           <p>Scan with your phone’s camera, then tap Start microphone.</p>
-          {remoteMic.expiresAt ? (
-            <small>
-              Expires {new Date(remoteMic.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-            </small>
-          ) : null}
+          <small>
+            Keep your phone on the same Wi-Fi as this computer (mobile data blocks direct STUN without a TURN relay).
+            {remoteMic.expiresAt ? ` · Expires ${new Date(remoteMic.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
+          </small>
           <div className="rm-link-row">
             <input
               aria-label="Phone microphone link"

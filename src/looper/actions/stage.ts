@@ -1,6 +1,6 @@
 // The parts and tracks of the loop as they are, on their way to the screen.
 
-import { partLetter } from "../parts";
+import { combinePartPeaks, partLetter } from "../parts";
 import { MAX_REMOVED_ITEMS, type InternalLayer, type InternalPart, type RemovedItem } from "../workspace";
 import type { LooperCore } from "./core";
 
@@ -68,6 +68,7 @@ export function syncPublicLayers(core: LooperCore): void {
       layerCount: p.layers.length,
       layerNames: p.layers.map((l) => l.name),
       hasAudio: p.layers.length > 0,
+      peaks: combinePartPeaks(p.layers, 64),
     })),
   );
 }

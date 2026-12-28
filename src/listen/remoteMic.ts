@@ -1015,7 +1015,13 @@ export function createRemoteMicSender(callbacks: RemoteMicSenderCallbacks): Remo
             });
 
             conn.on("error", (err) => {
-              if (control === conn && !disposed) fail(errorFrom(err));
+              if (control === conn && !disposed) {
+                const errObj = errorFrom(err);
+                const msg = /negotiation|ice|candidate|nat/i.test(errObj.message)
+                  ? "Could not connect peer-to-peer (mobile data or strict Wi-Fi blocks direct STUN). Put your phone on the same Wi-Fi as your computer — or configure a TURN relay."
+                  : errObj.message;
+                fail(new Error(msg));
+              }
             });
           });
 
