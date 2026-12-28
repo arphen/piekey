@@ -20,7 +20,16 @@ export interface RemoteMicInvite {
 
 export type RemoteMicRoute = "local" | "stun" | "relay" | "unknown";
 
-export type RemoteLooperAction = "pedal" | "stop" | "undo" | "drums";
+export type RemoteLooperAction = "pedal" | "stop" | "undo" | "retake" | "drums";
+
+export interface RemoteCalibState {
+  running: boolean;
+  played: number;
+  total: number;
+  heard: number;
+  measuredMs: number | null;
+  message?: string;
+}
 
 export interface RemoteLooperState {
   open: boolean;
@@ -58,6 +67,7 @@ export interface RemoteMicHostCallbacks {
   onPhoneMute?(muted: boolean): void;
   onLooperCommand?(action: RemoteLooperAction): void;
   onPlacement?(onGuitar: boolean): void;
+  onCalibrate?(cancel: boolean): void;
   onDisconnect?(reason: { intentional: boolean; message: string }): void;
   onError?(error: Error): void;
 }
@@ -65,6 +75,7 @@ export interface RemoteMicHostCallbacks {
 export interface RemoteMicHost {
   start(appUrl: string): Promise<{ invite: RemoteMicInvite; url: string }>;
   sendLooperState(state: RemoteLooperState | null): void;
+  sendCalibState(state: RemoteCalibState): void;
   close(): void;
 }
 
@@ -75,6 +86,7 @@ export interface RemoteMicSenderCallbacks {
   onConnected?(info: { hostName: string }): void;
   onMetrics?(metrics: RemoteMicMetrics): void;
   onLooperState?(state: RemoteLooperState | null): void;
+  onCalibState?(state: RemoteCalibState): void;
   onDisconnect?(reason: { intentional: boolean; message: string }): void;
   onError?(error: Error): void;
 }
@@ -84,6 +96,7 @@ export interface RemoteMicSenderSession {
   setMuted(muted: boolean): void;
   sendLooperCommand(action: RemoteLooperAction): void;
   sendPlacement(onGuitar: boolean): void;
+  sendCalibrate(cancel?: boolean): void;
   /** `interrupted`: gone for now, as when the phone locks. The computer keeps the pairing for a reconnect. */
   close(interrupted?: boolean): void;
 }
@@ -104,7 +117,29 @@ function asObject(value: unknown): Record<string, unknown> {
 }
 
 function isLooperAction(value: unknown): value is RemoteLooperAction {
-  return value === "pedal" || value === "stop" || value === "undo" || value === "drums";
+  return value === "pedal" || value === "stop" || value === "undo" || value === "retake" || value === "drums";
+}
+
+function parseCalibState(value: unknown): RemoteCalibState | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const r = value as Record<string, unknown>;
+  if (
+    typeof r.running !== "boolean" ||
+    typeof r.played !== "number" ||
+    typeof r.total !== "number" ||
+    typeof r.heard !== "number" ||
+    (r.measuredMs !== null && typeof r.measuredMs !== "number")
+  ) {
+    return null;
+  }
+  return {
+    running: r.running,
+    played: Math.max(0, Math.round(r.played)),
+    total: Math.max(1, Math.round(r.total)),
+    heard: Math.max(0, Math.round(r.heard)),
+    measuredMs: r.measuredMs === null ? null : Math.max(0, Math.min(650, Math.round(r.measuredMs))),
+    ...(typeof r.message === "string" && r.message ? { message: r.message.slice(0, 160) } : {}),
+  };
 }
 
 function parseLooperState(value: unknown): RemoteLooperState | null {
@@ -600,6 +635,9 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
       } else if (msg.type === "placement" && typeof msg.onGuitar === "boolean") {
         lastPongAt = Date.now();
         callbacks.onPlacement?.(msg.onGuitar);
+      } else if (msg.type === "calibrate") {
+        lastPongAt = Date.now();
+        callbacks.onCalibrate?.(Boolean(msg.cancel));
       } else if (msg.type === "bye") {
         intentionalDisconnect = true;
         dropActivePhone(true, true, "Phone microphone disconnected.");
@@ -658,6 +696,7 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
       if (activeControl) {
         startHeartbeat(activeControl, call);
         if (lastLooperState) sendJson(activeControl, { type: "looper-state", state: lastLooperState });
+        if (lastCalibState) sendJson(activeControl, { type: "calib-state", state: lastCalibState });
       }
     });
 
@@ -684,6 +723,7 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
   };
 
   let lastLooperState: RemoteLooperState | null = null;
+  let lastCalibState: RemoteCalibState | null = null;
   return {
     async start(appUrl: string) {
       if (disposed) throw new Error("Phone mic session was closed.");
@@ -767,6 +807,10 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
     sendLooperState(state: RemoteLooperState | null) {
       lastLooperState = state;
       if (activeControl?.open) sendJson(activeControl, { type: "looper-state", state });
+    },
+    sendCalibState(state: RemoteCalibState) {
+      lastCalibState = state;
+      if (activeControl?.open) sendJson(activeControl, { type: "calib-state", state });
     },
     close() {
       disposed = true;
@@ -998,6 +1042,9 @@ export function createRemoteMicSender(callbacks: RemoteMicSenderCallbacks): Remo
                 sendJson(conn, { type: "pong", t: msg.t });
               } else if (msg.type === "looper-state") {
                 callbacks.onLooperState?.(msg.state === null ? null : parseLooperState(msg.state));
+              } else if (msg.type === "calib-state") {
+                const parsed = parseCalibState(msg.state);
+                if (parsed) callbacks.onCalibState?.(parsed);
               } else if (msg.type === "bye") {
                 intentionalDisconnect = true;
                 cleanup(true, true, "Disconnected by your computer.");
@@ -1052,6 +1099,10 @@ export function createRemoteMicSender(callbacks: RemoteMicSenderCallbacks): Remo
 
     sendPlacement(onGuitar: boolean) {
       sendJson(control, { type: "placement", onGuitar });
+    },
+
+    sendCalibrate(cancel = false) {
+      sendJson(control, { type: "calibrate", cancel });
     },
 
     close(interrupted = false) {

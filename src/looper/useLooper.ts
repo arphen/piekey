@@ -341,6 +341,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
       if (action === "pedal") actions.pedalPress();
       else if (action === "stop") actions.togglePlayStop();
       else if (action === "undo") actions.undoLayer();
+      else if (action === "retake") actions.retake();
       else if (action === "drums") actions.toggleDrums();
     });
     const unsubPlacement = remoteMic.subscribePlacement((onGuitar) => {

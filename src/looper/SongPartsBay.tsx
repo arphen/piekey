@@ -44,24 +44,26 @@ export const SongPartsBay = memo(function SongPartsBay({
         <div className="lp-keys" role="group" aria-label="Song parts playback mode">
           <button
             type="button"
-            className={`lp-key ${partPlayMode === "loop-part" ? "is-on" : ""}`}
+            className={`lp-key lp-part-mode-btn ${partPlayMode === "loop-part" ? "is-on" : ""}`}
             aria-pressed={partPlayMode === "loop-part"}
             aria-label="Loop one part"
-            title="Loop the selected part"
+            title="Loop only the selected part"
             onClick={() => onSetPlayMode("loop-part")}
           >
-            <PanelIcon name="loop" />
+            <PanelIcon name="loop" size={13} />
+            <span>Loop</span>
           </button>
           <button
             type="button"
-            className={`lp-key ${partPlayMode === "chain" ? "is-amber" : ""}`}
+            className={`lp-key lp-part-mode-btn ${partPlayMode === "chain" ? "is-amber" : ""}`}
             aria-pressed={partPlayMode === "chain"}
             aria-label={`Play parts in order: ${chainLabel}`}
             disabled={recordedCount < 2}
-            title={recordedCount < 2 ? "Play parts in order (needs two recorded parts)" : `Play in order: ${chainLabel} (X)`}
+            title={recordedCount < 2 ? "Play parts in order (record a second part first)" : `Play parts in order: ${chainLabel} (X)`}
             onClick={() => onSetPlayMode("chain")}
           >
-            <PanelIcon name="chain" />
+            <PanelIcon name="chain" size={13} />
+            <span>Chain</span>
           </button>
         </div>
         <button
@@ -69,10 +71,11 @@ export const SongPartsBay = memo(function SongPartsBay({
           className={`lp-key lp-new-part-btn ${isPlaying ? "is-rec" : ""}`}
           disabled={busyRecording || parts.length >= MAX_SONG_PARTS}
           aria-label={isPlaying ? "Add a part and record it on the next beat 1" : "Add a part"}
-          title={isPlaying ? "Add a part and record it on the next beat 1 (N)" : "Add a part (N)"}
+          title={isPlaying ? "Add a new section and start recording on Beat 1 (N)" : "Add a new section like Chorus or Bridge (N)"}
           onClick={onStartNewPart}
         >
-          <PanelIcon name="plus" />
+          <PanelIcon name="plus" size={13} />
+          <span>Part</span>
         </button>
       </div>
 

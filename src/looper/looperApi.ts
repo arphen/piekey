@@ -184,7 +184,9 @@ export interface LooperApi {
   endTakeAtBar(): void;
   pedalPress(): void;
   togglePlayStop(): void;
+  retake(): void;
   undoLayer(): void;
+  clearActivePart(): void;
   restoreRemoved(): void;
   clearAll(): void;
   doubleLoopLength(): void;

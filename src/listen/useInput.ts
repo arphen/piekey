@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createClockAnchor } from "../audio/latency";
+import { createClockAnchor, LATENCY_CHANGE_EVENT, loadLatency } from "../audio/latency";
 import { rootMeanSquare } from "../pitchDetection";
 import { setInputSetup } from "../audio/setup";
 import { loadDevicePreferences, saveDevicePreferences } from "../sync/devices";
 import type { Attack } from "./attacks";
 import { attachAttackWorklet, type AttachedAttackWorklet } from "./attackWorklet";
 import { applyProfile, loadProfile } from "./calibration";
+import { startRemoteMicCalibration, type RemoteCalibHandle, type RemoteCalibProgress } from "./remoteCalib";
 import {
   createRemoteMicHost,
   REMOTE_MIC_DEVICE_ID,
+  type RemoteCalibState,
   type RemoteLooperAction,
   type RemoteLooperState,
   type RemoteMicHost,
@@ -56,6 +58,10 @@ export interface RemoteMicApi {
   startHosting(): Promise<void>;
   cancelHosting(): void;
   disconnect(): void;
+  calibrating: RemoteCalibProgress | null;
+  calibMessage: string | null;
+  startCalibration(): void;
+  cancelCalibration(): void;
   subscribeLooperCommand(fn: (action: RemoteLooperAction) => void): () => void;
   publishLooperState(state: RemoteLooperState | null): void;
   subscribePlacement(fn: (onGuitar: boolean) => void): () => void;
@@ -214,6 +220,9 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
   const looperCmdListeners = useRef(new Set<(action: RemoteLooperAction) => void>());
   const placementListeners = useRef(new Set<(onGuitar: boolean) => void>());
   const looperStateRef = useRef<RemoteLooperState | null>(null);
+  const [remoteCalibrating, setRemoteCalibrating] = useState<RemoteCalibProgress | null>(null);
+  const [remoteCalibMessage, setRemoteCalibMessage] = useState<string | null>(null);
+  const remoteCalibRef = useRef<RemoteCalibHandle | null>(null);
 
   const disposeRemoteSink = useCallback(() => {
     const sink = remoteSinkRef.current;
@@ -379,6 +388,9 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
   );
 
   const closeRemoteHost = useCallback((resetUi = true) => {
+    remoteCalibRef.current?.cancel();
+    remoteCalibRef.current = null;
+    setRemoteCalibrating(null);
     remoteActiveRef.current = false;
     const host = remoteHostRef.current;
     remoteHostRef.current = null;
@@ -425,6 +437,13 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
         .catch(() => undefined);
 
       attachStream(ctx, stream, REMOTE_MIC_DEVICE_ID, token, true);
+      remoteHostRef.current?.sendCalibState({
+        running: false,
+        played: 0,
+        total: 10,
+        heard: 0,
+        measuredMs: loadLatency(),
+      });
     },
     [attachStream, teardown],
   );
@@ -625,6 +644,11 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
         if (remoteHostRef.current !== host) return;
         placementListeners.current.forEach((fn) => fn(onGuitar));
       },
+      onCalibrate: (cancel) => {
+        if (remoteHostRef.current !== host) return;
+        if (cancel) cancelRemoteCalibrationRef.current();
+        else startRemoteCalibrationRef.current();
+      },
       onDisconnect: ({ intentional, message }) => {
         if (remoteHostRef.current !== host) return;
         remoteActiveRef.current = false;
@@ -737,6 +761,58 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
     };
   }, []);
 
+  const pushCalibState = useCallback((state: RemoteCalibState) => {
+    remoteHostRef.current?.sendCalibState(state);
+  }, []);
+
+  const cancelRemoteCalibration = useCallback(() => {
+    remoteCalibRef.current?.cancel();
+    remoteCalibRef.current = null;
+    setRemoteCalibrating(null);
+    pushCalibState({ running: false, played: 0, total: 10, heard: 0, measuredMs: loadLatency() });
+  }, [pushCalibState]);
+
+  const startRemoteCalibration = useCallback(() => {
+    if (!remoteActiveRef.current || statusRef.current !== "listening") return;
+    remoteCalibRef.current?.cancel();
+    remoteCalibRef.current = null;
+    setRemoteCalibMessage(null);
+    const handle = startRemoteMicCalibration(subscribe, {
+      onProgress: (p) => {
+        setRemoteCalibrating(p);
+        pushCalibState({ running: true, played: p.played, total: p.total, heard: p.heard, measuredMs: loadLatency() });
+      },
+      onDone: (res) => {
+        if (remoteCalibRef.current === handle) remoteCalibRef.current = null;
+        setRemoteCalibrating(null);
+        setRemoteCalibMessage(res.message);
+        pushCalibState({
+          running: false,
+          played: 10,
+          total: 10,
+          heard: 0,
+          measuredMs: res.inputLagMs ?? loadLatency(),
+          message: res.message,
+        });
+      },
+    });
+    remoteCalibRef.current = handle;
+  }, [subscribe, pushCalibState]);
+
+  const startRemoteCalibrationRef = useRef(startRemoteCalibration);
+  startRemoteCalibrationRef.current = startRemoteCalibration;
+  const cancelRemoteCalibrationRef = useRef(cancelRemoteCalibration);
+  cancelRemoteCalibrationRef.current = cancelRemoteCalibration;
+
+  useEffect(() => {
+    const sync = () => {
+      if (!remoteActiveRef.current || remoteCalibRef.current) return;
+      pushCalibState({ running: false, played: 0, total: 10, heard: 0, measuredMs: loadLatency() });
+    };
+    window.addEventListener(LATENCY_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(LATENCY_CHANGE_EVENT, sync);
+  }, [pushCalibState]);
+
   useEffect(
     () => () => {
       closeRemoteHost(false);
@@ -788,6 +864,10 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
       startHosting,
       cancelHosting,
       disconnect: disconnectRemote,
+      calibrating: remoteCalibrating,
+      calibMessage: remoteCalibMessage,
+      startCalibration: startRemoteCalibration,
+      cancelCalibration: cancelRemoteCalibration,
       subscribeLooperCommand,
       publishLooperState,
       subscribePlacement,
@@ -806,6 +886,10 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
       startHosting,
       cancelHosting,
       disconnectRemote,
+      remoteCalibrating,
+      remoteCalibMessage,
+      startRemoteCalibration,
+      cancelRemoteCalibration,
       subscribeLooperCommand,
       publishLooperState,
       subscribePlacement,

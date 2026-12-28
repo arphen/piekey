@@ -3,6 +3,7 @@ import {
   createRemoteMicSender,
   decodeRemoteMicInvite,
   routeLabel,
+  type RemoteCalibState,
   type RemoteLooperAction,
   type RemoteLooperState,
   type RemoteMicInvite,
@@ -106,6 +107,7 @@ export default function RemoteMicSender({
   const [rttMs, setRttMs] = useState<number | null>(null);
   const [wakeLocked, setWakeLocked] = useState(false);
   const [looperState, setLooperState] = useState<RemoteLooperState | null>(null);
+  const [calibState, setCalibState] = useState<RemoteCalibState | null>(null);
   const [onGuitar, setOnGuitar] = useState(true);
   const lastTouchCmdAtRef = useRef(0);
 
@@ -288,10 +290,15 @@ export default function RemoteMicSender({
           setLooperState(state);
           if (state) setOnGuitar(state.onGuitar);
         },
+        onCalibState: (state) => {
+          if (!mountedRef.current || sessionRef.current !== session) return;
+          setCalibState(state);
+        },
         onDisconnect: ({ intentional, message }) => {
           if (!mountedRef.current || sessionRef.current !== session) return;
           stopResources();
           setLooperState(null);
+          setCalibState(null);
           setPhase(intentional ? "disconnected" : "interrupted");
           setError(intentional ? null : message);
         },
@@ -333,10 +340,16 @@ export default function RemoteMicSender({
     sessionRef.current?.sendPlacement(next);
   };
 
+  const triggerCalibrate = () => {
+    const cancel = Boolean(calibState?.running);
+    sessionRef.current?.sendCalibrate(cancel);
+  };
+
   const disconnect = () => {
     stopResources();
     setMuted(false);
     setLooperState(null);
+    setCalibState(null);
     setRoute("unknown");
     setRttMs(null);
     setError(null);
@@ -448,7 +461,7 @@ export default function RemoteMicSender({
                 </span>
               </button>
 
-              <div className="rm-looper-row">
+              <div className="rm-looper-row is-four">
                 <button
                   type="button"
                   className={looperState.phase === "playing" || looperState.phase === "recording" || looperState.phase === "overdubbing" || looperState.phase === "count-in" || looperState.drumsPlaying ? "is-stop-live" : ""}
@@ -457,6 +470,14 @@ export default function RemoteMicSender({
                 >
                   <Glyph name={looperState.phase === "stopped" ? "play" : "stop"} size={18} />
                   <span>{looperState.phase === "stopped" ? "Play" : "Stop"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={looperState.phase === "empty" && looperState.layerCount === 0}
+                  onClick={() => sendLooper("retake")}
+                >
+                  <Glyph name="loop" size={18} />
+                  <span>Retake</span>
                 </button>
                 <button
                   type="button"
@@ -476,6 +497,31 @@ export default function RemoteMicSender({
                   <span>Drums</span>
                 </button>
               </div>
+
+              <button
+                type="button"
+                className={`rm-calib-btn ${calibState?.running ? "is-running" : calibState?.measuredMs == null ? "is-needed" : "is-ok"}`}
+                disabled={muted && !calibState?.running}
+                onClick={triggerCalibrate}
+              >
+                <Glyph name={calibState?.running ? "close" : "clock"} size={17} />
+                <span className="rm-calib-copy">
+                  <strong>
+                    {calibState?.running
+                      ? `Calibrating ${calibState.played}/${calibState.total} · ${calibState.heard} heard (tap to cancel)`
+                      : calibState?.measuredMs != null
+                        ? `Sync calibrated · ${calibState.measuredMs} ms`
+                        : "Calibrate audio sync"}
+                  </strong>
+                  <span>
+                    {calibState?.running
+                      ? "Hold phone near speakers or pluck on each click"
+                      : calibState?.message
+                        ? calibState.message
+                        : "Tap once to lock wireless mic timing"}
+                  </span>
+                </span>
+              </button>
 
               <button
                 type="button"
@@ -511,6 +557,30 @@ export default function RemoteMicSender({
               <p className="rm-sender-sub">
                 Place your phone flat on top of the guitar or facing the 12th fret. Open Looper on {hostName} for loop start/stop buttons right here.
               </p>
+              <button
+                type="button"
+                className={`rm-calib-btn ${calibState?.running ? "is-running" : calibState?.measuredMs == null ? "is-needed" : "is-ok"}`}
+                disabled={muted && !calibState?.running}
+                onClick={triggerCalibrate}
+              >
+                <Glyph name={calibState?.running ? "close" : "clock"} size={17} />
+                <span className="rm-calib-copy">
+                  <strong>
+                    {calibState?.running
+                      ? `Calibrating ${calibState.played}/${calibState.total} · ${calibState.heard} heard (tap to cancel)`
+                      : calibState?.measuredMs != null
+                        ? `Sync calibrated · ${calibState.measuredMs} ms`
+                        : "Calibrate audio sync"}
+                  </strong>
+                  <span>
+                    {calibState?.running
+                      ? "Hold phone near speakers or pluck on each click"
+                      : calibState?.message
+                        ? calibState.message
+                        : "Tap once to lock wireless mic timing"}
+                  </span>
+                </span>
+              </button>
               <button
                 type="button"
                 className={`rm-placement-btn ${onGuitar ? "is-on" : ""}`}

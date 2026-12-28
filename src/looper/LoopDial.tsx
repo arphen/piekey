@@ -168,10 +168,11 @@ export function LoopDial({ looper, primaryLabel, strumRingRef, arcRef, needleRef
           className="lp-key"
           disabled={((looper.phase === "empty" || looper.phase === "stopped") && !looper.drumsPlaying) || looper.phase === "calibrating"}
           aria-label="Stop"
-          title="Stop (S)"
+          title="Stop playback or cancel take (S)"
           onClick={looper.togglePlayStop}
         >
-          <PanelIcon name="stop" size={16} />
+          <PanelIcon name="stop" size={14} />
+          <span>Stop</span>
         </button>
         {looper.phase === "recording" || looper.phase === "overdubbing" ? (
           <button
@@ -181,34 +182,51 @@ export function LoopDial({ looper, primaryLabel, strumRingRef, arcRef, needleRef
             title="End at the next bar (O)"
             onClick={looper.endTakeAtBar}
           >
-            <PanelIcon name="cut" size={16} />
+            <PanelIcon name="cut" size={14} />
+            <span>End</span>
           </button>
         ) : (
-          <button type="button" className="lp-key" disabled={!looper.canUndo} aria-label="Undo" title="Undo (U)" onClick={looper.undoLayer}>
-            <PanelIcon name="undo" size={16} />
+          <button type="button" className="lp-key" disabled={!looper.canUndo} aria-label="Undo last track" title="Undo last track on this part (U)" onClick={looper.undoLayer}>
+            <PanelIcon name="undo" size={14} />
+            <span>Undo</span>
           </button>
         )}
         <button
           type="button"
-          className="lp-key lp-restore-btn"
-          disabled={looper.restorableName === null || (looper.phase !== "empty" && looper.phase !== "stopped" && looper.phase !== "playing")}
-          aria-label={looper.restorableName === null ? "Bring back" : `Bring back ${looper.restorableName}`}
-          title={looper.restorableName === null ? "Bring back what you removed (R)" : `Bring back ${looper.restorableName} (R)`}
-          onClick={looper.restoreRemoved}
+          className="lp-key"
+          disabled={looper.phase === "calibrating" || (looper.phase === "empty" && looper.layers.length === 0)}
+          aria-label={`Retake ${activePart?.name ?? "part"}`}
+          title={`Restart this take on Part ${activePart?.label ?? "A"} without touching other parts`}
+          onClick={looper.retake}
         >
-          <PanelIcon name="redo" size={16} />
+          <PanelIcon name="loop" size={14} />
+          <span>Retake</span>
         </button>
         <button
           type="button"
           className="lp-key is-quiet"
-          disabled={!looper.hasAnyLayers}
-          aria-label="Clear workspace"
-          title="Clear (the loop stays in the library)"
-          onClick={looper.clearAll}
+          disabled={looper.layers.length === 0 || looper.phase === "calibrating"}
+          aria-label={`Clear Part ${activePart?.label ?? "A"}`}
+          title={`Clear only Part ${activePart?.label ?? "A"} (${activePart?.name ?? "Verse"}) — other parts stay safe`}
+          onClick={looper.clearActivePart}
         >
-          <PanelIcon name="close" size={14} />
+          <PanelIcon name="close" size={13} />
+          <span>Clear {activePart?.label ?? "A"}</span>
         </button>
       </div>
+
+      <button
+        type="button"
+        className="lp-key lp-restore-btn"
+        disabled={looper.restorableName === null || (looper.phase !== "empty" && looper.phase !== "stopped" && looper.phase !== "playing")}
+        aria-label={looper.restorableName === null ? "Bring back" : `Bring back ${looper.restorableName}`}
+        title={looper.restorableName === null ? "Bring back what you removed (R)" : `Bring back ${looper.restorableName} (R)`}
+        onClick={looper.restoreRemoved}
+      >
+        <PanelIcon name="redo" size={13} />
+        <span>{looper.restorableName === null ? "Bring back removed" : `Bring back ${looper.restorableName}`}</span>
+        <kbd>R</kbd>
+      </button>
 
       {looper.error ? (
         <p className="lp-status-line is-error" role="status">{looper.error}</p>

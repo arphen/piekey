@@ -9,6 +9,7 @@ import { MAX_LOOP_BARS } from "../presets";
 import { toPlaybackConfig } from "../workspace";
 import { scheduleAutoSave } from "./autosave";
 import type { LooperCore } from "./core";
+import { armOverdub, beginFirstLayer, cancelPendingRecord, pedalPress, prepareForRecording } from "./recording";
 import { rescalePartToBars, selectPart, shrinkLoopLength } from "./songParts";
 import { clearPoll, clearTailTimers, getActivePart, hasAnyRecordedLayers, rememberRemovedTrack, setRemoved, syncPublicLayers } from "./stage";
 import { processAndPushLayer, referenceTransients } from "./trackSound";
@@ -227,6 +228,86 @@ export function removeLayer(core: LooperCore, id: string): void {
   }
   syncPublicLayers(core);
   scheduleAutoSave(core);
+}
+
+/** Clear all tracks on the active part only (leaving every other Song Part intact and undoable via R). */
+export function clearActivePart(core: LooperCore): void {
+  const { soloId } = core.now;
+  const { setSoloId, setBlocks } = core.set;
+  const active = getActivePart(core);
+  if (active.layers.length === 0) return;
+  for (const layer of active.layers) {
+    rememberRemovedTrack(core, active, layer);
+    core.engine.removeLayer(layer.id);
+    if (soloId === layer.id) {
+      setSoloId(null);
+      core.engine.setSolo(null);
+    }
+    setBlocks((prev) => removeLayerFromArrangement(prev, layer.id));
+  }
+  active.layers = [];
+  core.layers = [];
+  clearEmptyPartState(core, active, `Cleared ${active.label} · ${active.name} — ready to record.`);
+}
+
+/**
+ * One-tap retake on the active part only (never touches other parts like Verse/Chorus):
+ * - Mid-take: cancels the flubbed take and immediately starts recording again.
+ * - After a take: removes the last track on the active part (kept in Redo/R) and starts recording it again.
+ */
+export function retake(core: LooperCore): void {
+  const p = core.now.phase;
+  if (p === "calibrating") return;
+  if (p === "empty") {
+    pedalPress(core);
+    return;
+  }
+  if (p === "armed-strum" || p === "count-in" || p === "recording") {
+    cancelPendingRecord(core, true);
+    if (core.settings.startMode === "on-strum" && !core.drumsPlaying) {
+      const gen = ++core.actionGen;
+      void prepareForRecording(core).then((ok) => {
+        if (!ok || !core.alive || !core.now.active || core.actionGen !== gen) return;
+        core.set.setPhase("armed-strum");
+        core.set.setStatusNote("Retake armed — play your first chord or note whenever you're ready.");
+      });
+    } else {
+      void beginFirstLayer(core, undefined, false);
+    }
+    return;
+  }
+  if (p === "armed-overdub" || p === "overdubbing") {
+    cancelPendingRecord(core);
+    core.now.phase = "playing";
+    void armOverdub(core, false);
+    return;
+  }
+  const active = getActivePart(core);
+  if (active.layers.length === 0) {
+    pedalPress(core);
+    return;
+  }
+  const wasPlaying = p === "playing";
+  undoLayer(core);
+  if (active.layers.length === 0) {
+    if (core.settings.startMode === "on-strum" && !core.drumsPlaying) {
+      const gen = ++core.actionGen;
+      void prepareForRecording(core).then((ok) => {
+        if (!ok || !core.alive || !core.now.active || core.actionGen !== gen) return;
+        core.set.setPhase("armed-strum");
+        core.set.setStatusNote(`Retaking ${active.label} · ${active.name} — strum to begin.`);
+      });
+    } else {
+      void beginFirstLayer(core, undefined, false);
+    }
+    return;
+  }
+  if (!wasPlaying) {
+    core.now.phase = "stopped";
+    pedalPress(core);
+  }
+  core.now.phase = "playing";
+  void armOverdub(core, false);
 }
 
 /** Bring back the track or part removed last (by Undo or by its delete button), sound and mix included. */

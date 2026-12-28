@@ -340,13 +340,16 @@ describe("remote phone microphone transport", () => {
   it("syncs looper state to the phone and forwards phone loop controls and placement toggle", async () => {
     const receivedCommands: string[] = [];
     const receivedPlacements: boolean[] = [];
+    const receivedCalibrates: boolean[] = [];
     const phoneStates: (unknown | null)[] = [];
+    const phoneCalibs: unknown[] = [];
 
     const host = createRemoteMicHost({
       hostName: "Studio Mac",
       onStream: () => undefined,
       onLooperCommand: (action) => receivedCommands.push(action),
       onPlacement: (onGuitar) => receivedPlacements.push(onGuitar),
+      onCalibrate: (cancel) => receivedCalibrates.push(cancel),
     });
     hosts.push(host);
     const { url } = await host.start("https://arphen.github.io/piekey/");
@@ -372,6 +375,7 @@ describe("remote phone microphone transport", () => {
     const sender = createRemoteMicSender({
       deviceName: "iPhone",
       onLooperState: (st) => phoneStates.push(st),
+      onCalibState: (st) => phoneCalibs.push(st),
     });
     senders.push(sender);
     await sender.connect(url, makeFakeStream("iphone-looper").stream);
@@ -381,13 +385,20 @@ describe("remote phone microphone transport", () => {
 
     sender.sendLooperCommand("pedal");
     sender.sendLooperCommand("stop");
+    sender.sendLooperCommand("retake");
     sender.sendLooperCommand("undo");
     sender.sendLooperCommand("drums");
     sender.sendPlacement(false);
+    sender.sendCalibrate(false);
+    sender.sendCalibrate(true);
+    const calibUpdate = { running: false, played: 10, total: 10, heard: 8, measuredMs: 245, message: "Calibrated" };
+    host.sendCalibState(calibUpdate);
     await new Promise((r) => setTimeout(r, 25));
 
-    expect(receivedCommands).toEqual(["pedal", "stop", "undo", "drums"]);
+    expect(receivedCommands).toEqual(["pedal", "stop", "retake", "undo", "drums"]);
     expect(receivedPlacements).toEqual([false]);
+    expect(receivedCalibrates).toEqual([false, true]);
+    expect(phoneCalibs[phoneCalibs.length - 1]).toEqual(calibUpdate);
 
     host.sendLooperState(null);
     await new Promise((r) => setTimeout(r, 25));

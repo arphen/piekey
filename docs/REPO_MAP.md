@@ -287,8 +287,8 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/components/ProgressView.tsx` — `ProgressView:697`
 - `src/components/RecordingStatus.tsx` — `RecordingStatus:14`, `downloadTake:22`, `RecordingRecovery:28`
 - `src/components/RemoteMicControl.tsx` — `RemoteMicControl:10`
-- `src/components/RemoteMicModal.tsx` — `RemoteMicModal:23`
-- `src/components/RemoteMicSender.tsx` — `openRawPhoneMic:56`, `RemoteMicSender:87`
+- `src/components/RemoteMicModal.tsx` — `RemoteMicModal:14`
+- `src/components/RemoteMicSender.tsx` — `openRawPhoneMic:57`, `RemoteMicSender:88`
 - `src/components/RenderedWater.tsx` — `RenderedWaterProps:253`, `RenderedWater:287`
 - `src/components/SaveNotice.tsx` — `SaveNotice:7`
 - `src/components/ScalesView.tsx` — `ScalesView:12`
@@ -368,11 +368,12 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/listen/calibration.ts` — `StringTake:18`, `StringReport:24`, `Profile:31`, `soundsLike:75`, `fitProfile:80`, `loadProfile:122`, `applyProfile:132`, `saveProfile:138`, `initCalibration:151`
 - `src/listen/pitch.ts` — `pitchOf:9`, `midiOf:19`
 - `src/listen/remote-mic.css`
-- `src/listen/remoteMic.ts` — `REMOTE_MIC_PROTOCOL:4`, `REMOTE_MIC_DEVICE_ID:5`, `REMOTE_MIC_INVITE_LIFETIME_MS:6`, `DEFAULT_REMOTE_MIC_ICE_SERVERS:8`, `RemoteMicInvite:13`, `RemoteMicRoute:21`, `RemoteLooperAction:23`, `RemoteLooperState:25`, `RemoteMicMetrics:41`, `RemoteMicNetworkConfig:46`, `RemoteMicHostCallbacks:51`, `RemoteMicHost:65`, `RemoteMicSenderCallbacks:71`, `RemoteMicSenderSession:82`, `encodeRemoteMicInvite:204`, `decodeRemoteMicInvite:208` (+6 more)
+- `src/listen/remoteCalib.ts` — `RemoteCalibProgress:18`, `RemoteCalibResult:24`, `RemoteCalibHandle:30`, `startRemoteMicCalibration:39`
+- `src/listen/remoteMic.ts` — `REMOTE_MIC_PROTOCOL:4`, `REMOTE_MIC_DEVICE_ID:5`, `REMOTE_MIC_INVITE_LIFETIME_MS:6`, `DEFAULT_REMOTE_MIC_ICE_SERVERS:8`, `RemoteMicInvite:13`, `RemoteMicRoute:21`, `RemoteLooperAction:23`, `RemoteCalibState:25`, `RemoteLooperState:34`, `RemoteMicMetrics:50`, `RemoteMicNetworkConfig:55`, `RemoteMicHostCallbacks:60`, `RemoteMicHost:75`, `RemoteMicSenderCallbacks:82`, `RemoteMicSenderSession:94`, `encodeRemoteMicInvite:239` (+7 more)
 - `src/listen/spectrum.ts` — `HeardNote:6`, `fft:32`, `spectrumDb:69`, `detectNotes:90`, `strongPitchClasses:133`
 - `src/listen/stringDetect.ts` — `STRING_NAMES:32`, `MAX_DETECT_FRET:33`, `HarmonicSignature:64`, `StringBaseline:76`, `StringModel:84`, `StringCandidate:91`, `StringEstimate:99`, `STOCK_STRING_MODEL:116`, `setActiveStringModel:138`, `getActiveStringModel:142`, `isValidStringModel:146`, `extractHarmonicSignature:435`, `predictBeta:511`, `predictHiLoDb:517`, `fitStringModel:567`, `candidatesForMidi:618` (+5 more)
 - `src/listen/timingAudit.ts` — `TimingSource:17`, `TimingAuditVerdict:18`, `TimingAuditResult:20`, `analyzeTimingAudit:50`, `saveTimingAudit:110`, `loadTimingAudit:119`, `measuredNoiseFloorMs:153`, `isTimingTrusted:165`, `TimingAuditHandle:171`, `startTimingAudit:179`
-- `src/listen/useInput.ts` — `InputFrame:31`, `InputStatus:42`, `RemoteMicStatus:43`, `RemoteMicApi:45`, `InputApi:64`, `useInput:173`
+- `src/listen/useInput.ts` — `InputFrame:33`, `InputStatus:44`, `RemoteMicStatus:45`, `RemoteMicApi:47`, `InputApi:70`, `useInput:179`
 - `src/listen/virtualGuitar.ts` — `VirtualVoice:24`, `VirtualGuitarControl:26`, `virtualGuitarRequested:38`, `renderFrame:50`, `createVirtualGuitar:85`, `useVirtualGuitar:189`
 - `src/looper/EffectsPanel.tsx` — `FxRigTab:24`, `DRIVE_TYPES:26`, `KEY_OPTIONS:32`, `formatDb:34`, `EffectsPanel:258`
 - `src/looper/LoopDial.tsx` — `LoopDial:11`
@@ -399,7 +400,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/actions/takes.ts` — `takeSound:17`, `followOpening:36`, `launchOpeningIfReady:81`, `deliverTake:97`, `finishTake:121`
 - `src/looper/actions/tempo.ts` — `setBpm:10`, `setBeatsPerBar:20`, `setBarChoice:30`, `setGroove:44`, `setGrooveGain:58`, `toggleDrums:67`, `toggleGrooveMute:110`, `toggleAutoFadeClick:116`, `toggleAutoAlign:121`, `setDefaultTighten:126`, `setOffsetTrimMs:133`
 - `src/looper/actions/trackSound.ts` — `putLayerAudio:11`, `tuneLayer:22`, `referenceTransients:59`, `processAndPushLayer:66`
-- `src/looper/actions/tracks.ts` — `undoLayer:43`, `updateLayer:85`, `autoAlignLayer:170`, `toggleSolo:192`, `removeLayer:201`, `restoreRemoved:233`
+- `src/looper/actions/tracks.ts` — `undoLayer:44`, `updateLayer:86`, `autoAlignLayer:171`, `toggleSolo:193`, `removeLayer:202`, `clearActivePart:234`, `retake:258`, `restoreRemoved:314`
 - `src/looper/arrangement.ts` — `ArrangementBlock:6`, `ResolvedArrangementPosition:14`, `SECTION_NAMES:23`, `MIN_BLOCK_REPEATS:25`, `MAX_BLOCK_REPEATS:26`, `clampBlockRepeats:30`, `createBlock:35`, `totalArrangementCycles:51`, `totalArrangementBars:55`, `resolveArrangementCycle:60`, `toggleLayerInBlock:94`, `addLayerToArrangement:110`, `removeLayerFromArrangement:122`, `duplicateArrangementBlock:132`, `moveArrangementBlock:145`, `removeArrangementBlock:159` (+1 more)
 - `src/looper/autotune.ts` — `AutotuneScale:13`, `AutotuneSettings:15`, `AUTOTUNE_KEYS:23`, `AUTOTUNE_SCALES:25`, `defaultAutotuneSettings:33`, `snapMidiToScale:38`, `detectVocalPitchFrame:67`, `applyVocalAutotune:206`
 - `src/looper/drummer.ts` — `BeatInfo:10`, `Drummer:18`
