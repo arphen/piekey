@@ -505,8 +505,8 @@ describe("OverviewView large-library wheel scaling", () => {
       onStartPractice: vi.fn(),
     })));
     // Wait for async library load + 18-song MusicXML parse under parallel CI load.
-    const deadline = Date.now() + 2000;
-    while (host.querySelectorAll(".hm-song-wrap").length === 0 && Date.now() < deadline) {
+    const deadline = Date.now() + 3000;
+    while (!host.querySelector(".hm-wheel-scope") && Date.now() < deadline) {
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     }
 
