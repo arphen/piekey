@@ -127,6 +127,11 @@ export class LooperAudioEngine {
     this.wirelessInput = wireless;
   }
 
+  /** Clean pre-capture boost for quiet raw phone/wireless microphones. */
+  setInputBoost(gain: number): void {
+    this.capture.setInputBoost(gain);
+  }
+
   /**
    * From a note leaving the speakers to its recording arriving. Measured by the sync check if that was done;
    * otherwise what the browser says about its output plus buildMaster's look-ahead, and a realistic guess for input.

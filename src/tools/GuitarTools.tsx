@@ -11,7 +11,7 @@ import { useRoomRender } from "../pool/mode";
 import type { Timeline } from "../tunes/order";
 import { usePlayback, type PlaybackMix } from "../tunes/usePlayback";
 import { clampToolBpm, MAX_TOOL_BPM, MIN_TOOL_BPM, tapTempo } from "./timing";
-import { useTuner } from "./useTuner";
+import { useTuner, useTunerCalibration } from "./useTuner";
 import "../song/song.css";
 import "./tools.css";
 
@@ -74,6 +74,7 @@ export function GuitarToolsRoom({ input, onClose, initialTool = "tuner", initial
   const playback = usePlayback(timeline, { bpm, melody: false, chords: false, click: true, countIn, clickSubdivision: division }, input, false, false);
   const beat = useMemo(() => ({ ...playback.beat, beats }), [playback.beat, beats]);
   const tuner = useTuner(input, tool === "tuner" && pad === null);
+  const tunerCalib = useTunerCalibration(input, tool === "tuner" && pad === null);
   const { stop } = playback;
   const close = useCallback(() => { stop(); onClose(); }, [stop, onClose]);
   useEffect(() => {
@@ -265,8 +266,9 @@ export function GuitarToolsRoom({ input, onClose, initialTool = "tuner", initial
         <ol className="guitar-tools-strings" aria-label="Standard guitar tuning, low to high" data-pool="calm">
           {STRINGS.map((string, index) => {
             const heard = reading && pitch.midi === string.midi;
+            const learned = tunerCalib.learned[index];
             return (
-              <li key={string.midi} className={`${heard ? "is-heard" : ""} ${heard && settled ? "is-locked" : ""}`}>
+              <li key={string.midi} className={`${heard ? "is-heard" : ""} ${heard && settled ? "is-locked" : ""} ${learned ? "is-learned" : ""}`}>
                 <span className="guitar-tools-string-number">{6 - index}</span>
                 <span className="guitar-tools-string-note">{string.note}<small>{string.octave}</small></span>
                 <i style={{ height: `${2.8 - index * 0.34}px` }} />
@@ -274,7 +276,15 @@ export function GuitarToolsRoom({ input, onClose, initialTool = "tuner", initial
             );
           })}
         </ol>
-        <p className="guitar-tools-string-caption">Standard tuning · E A D G B E</p>
+        <p className="guitar-tools-string-caption">
+          {tunerCalib.count === 6
+            ? "Standard tuning · Guitar calibrated"
+            : tunerCalib.count > 0
+              ? `Standard tuning · ${tunerCalib.count}/6 strings calibrated`
+              : tunerCalib.calibrated
+                ? "Standard tuning · Guitar calibrated"
+                : "Standard tuning · Tune all 6 strings to calibrate your guitar"}
+        </p>
       </section> : <section className="guitar-tools-metronome" aria-label="metronome">
         <div className="guitar-tools-clock">
           <BeatPulse

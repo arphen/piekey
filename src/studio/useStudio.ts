@@ -1,5 +1,6 @@
 import { downloadBlob } from "../platform/download";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { REMOTE_MIC_DEVICE_ID } from "../listen/remoteMic";
 import type { InputApi } from "../listen/useInput";
 import { clampToolBpm } from "../tools/timing";
 import { exportStudioProject, isM4aEncodingSupported } from "./encode";
@@ -147,6 +148,9 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
 
   // Attach Piekey's shared MediaStream whenever listening.
   const listening = input.status === "listening" && !input.paused;
+  useEffect(() => {
+    engine.setInputBoost(input.deviceId === REMOTE_MIC_DEVICE_ID ? 2.8 : 1);
+  }, [engine, input.deviceId]);
   useEffect(() => {
     const stream = listening ? input.stream?.() ?? null : null;
     if (!stream) {

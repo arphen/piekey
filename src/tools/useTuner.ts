@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { currentInputSetup } from "../audio/setup";
 import { pitchOf } from "../listen/pitch";
 import type { InputApi } from "../listen/useInput";
 import { frequencyToDetectedPitch, type DetectedPitch } from "../pitchDetection";
+import { TunerCalibrationCollector, type TunerCalibSnapshot } from "./tunerCalib";
 
 export type TunerReading = { state: "quiet" | "uncertain" } | { state: "pitch"; pitch: DetectedPitch };
 
@@ -40,4 +42,22 @@ export function useTuner(input: InputApi, active: boolean): TunerReading {
     return () => { unsubscribe(); window.clearInterval(timer); };
   }, [listening, subscribe]);
   return reading;
+}
+
+/** Quietly feeds guitar calibration from open strings tuned in the tuner (saves once all 6 are in tune). */
+export function useTunerCalibration(input: InputApi, active: boolean): TunerCalibSnapshot {
+  const listening = active && input.status === "listening" && !input.paused;
+  const setupKey = `${JSON.stringify(currentInputSetup())}:${input.deviceId ?? ""}`;
+  const [snapshot, setSnapshot] = useState<TunerCalibSnapshot>(() => new TunerCalibrationCollector().getSnapshot());
+  const { subscribe } = input;
+  useEffect(() => {
+    const collector = new TunerCalibrationCollector();
+    setSnapshot(collector.getSnapshot());
+    if (!listening) return;
+    return subscribe((frame) => {
+      const updated = collector.push(frame);
+      if (updated) setSnapshot(updated);
+    });
+  }, [listening, subscribe, setupKey]);
+  return snapshot;
 }

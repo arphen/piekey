@@ -288,11 +288,19 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
       }
 
       const src = ctx.createMediaStreamSource(stream);
+      // Raw non-AGC WebRTC phone mics arrive ~10–15 dB quieter than audio interfaces; lift cleanly in float32.
+      const preGain = isRemote ? ctx.createGain() : null;
+      if (preGain) preGain.gain.value = 3.2;
       const hp = ctx.createBiquadFilter();
       hp.type = "highpass";
       hp.frequency.value = 60;
       const split = ctx.createChannelSplitter(2);
-      src.connect(hp);
+      if (preGain) {
+        src.connect(preGain);
+        preGain.connect(hp);
+      } else {
+        src.connect(hp);
+      }
       hp.connect(split);
       const analysers = [0, 1].map((ch) => {
         const a = ctx.createAnalyser();
@@ -306,7 +314,7 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
       silent.gain.value = 0;
       for (const a of analysers) a.connect(silent);
       silent.connect(ctx.destination);
-      nodesRef.current = [src, hp, split, ...analysers, silent];
+      nodesRef.current = [...(preGain ? [src, preGain] : [src]), hp, split, ...analysers, silent];
       streamRef.current = stream;
 
       // Attach audio-thread AudioWorklet attack detector in parallel (falls back silently to analyser).

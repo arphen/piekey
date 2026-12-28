@@ -285,6 +285,11 @@
   box-shadow: 0 0 22px rgba(114, 232, 84, 0.2);
 }
 .guitar-tools-strings li.is-locked > i { opacity: 1; background: #9cff63; box-shadow: 0 0 10px rgba(114, 232, 84, 0.6); }
+.guitar-tools-strings li.is-learned {
+  border-color: rgba(114, 232, 84, 0.36);
+  color: rgba(206, 240, 194, 0.92);
+}
+.guitar-tools-strings li.is-learned > i { opacity: 0.72; background: rgba(132, 234, 114, 0.75); }
 .guitar-tools-string-caption { margin: 12px 0 0; color: rgba(150, 173, 155, 0.55); font: 400 10px/1.4 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; }
 
 .guitar-tools-sr {

@@ -51,7 +51,7 @@ export function followOpening(core: LooperCore, job: RecordingJob, latencyFrames
     const captured = heard(core, job.startFrame + latencyFrames - pre, pre + frames);
     const lead = earlyPickSamples(captured, sr, pre);
     const sound = takeSound(core, job.layerIndex, part);
-    const dry = cleanRawLoopTake(captured, sr, core.settings.monitorSettings.inputGainDb, false, !sound.prints, core.settings.onGuitarActive).slice(pre - lead);
+    const dry = cleanRawLoopTake(captured, sr, core.settings.monitorSettings.inputGainDb, false, !sound.prints, core.settings.onGuitarActive, core.settings.wirelessInput).slice(pre - lead);
     const fade = Math.min(frames, Math.round(0.02 * sr));
     for (let i = 0; i < fade; i++) dry[dry.length - 1 - i] *= i / fade;
     for (let i = 0; i < lead && i < 96; i++) dry[i] *= i / 96;
@@ -160,6 +160,7 @@ function finishFree(core: LooperCore, job: RecordingJob, part: InternalPart): st
     inputGainDb: settings.monitorSettings.inputGainDb,
     limitPeak: !sound.prints,
     onGuitar: settings.onGuitarActive,
+    autoLevel: settings.wirelessInput,
   });
   const totalBeats = bars * settings.beatsPerBar;
   core.set.setBpmState(bpm);
@@ -282,7 +283,7 @@ function recordedTake(core: LooperCore, job: RecordingJob, limitPeak: boolean): 
       const captured = heard(core, from, pre + job.loopSamples + (ringOut ? ring : Math.round(0.03 * sr)));
       const round = wrapLoopBuffer(captured, sr, pre, job.loopSamples, { tailMs: ringOut ? TAIL_WRAP_S * 1000 : 25, seamMs: 12 });
       // Printed takes go straight into the offline amp/limiter, so keep full inputGainDb headroom as live headphones do.
-      return cleanRawLoopTake(round, sr, settings.monitorSettings.inputGainDb, true, limitPeak, settings.onGuitarActive);
+      return cleanRawLoopTake(round, sr, settings.monitorSettings.inputGainDb, true, limitPeak, settings.onGuitarActive, settings.wirelessInput);
     },
   };
 }

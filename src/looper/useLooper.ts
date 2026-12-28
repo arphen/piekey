@@ -169,6 +169,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     switchSensitivity,
     inputChannel,
     onGuitarActive,
+    wirelessInput,
     monitorSettings,
     pedalboard,
     vocalboard,
@@ -200,8 +201,9 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
 
   useEffect(() => {
     core.engine.setWirelessInput(wirelessInput);
+    core.engine.setInputBoost(input.deviceId === REMOTE_MIC_DEVICE_ID ? 2.8 : 1);
     setCalibRevision((r) => r + 1);
-  }, [core, wirelessInput]);
+  }, [core, wirelessInput, input.deviceId]);
 
   useEffect(() => {
     const refresh = () => setCalibRevision((r) => r + 1);

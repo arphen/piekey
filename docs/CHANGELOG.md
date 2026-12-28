@@ -6,6 +6,15 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Tuner → Guitar Calibration feed & Phone Mic gain lift (2026-12-28)
+
+- **Tuner feeds guitar calibration (`src/tools/tunerCalib.ts`, `src/tools/useTuner.ts`, `src/tools/GuitarTools.tsx`, `src/tools/TuneCheck.tsx`, `src/tools/tools.css`)**:
+  - Tuning each open string (`E2 A2 D3 G3 B3 E4`) cleanly within `±12¢` in either Tools → Tuner or the Ready-screen `TuneCheck` now captures its pitch frames, ambient floor, and sustain harmonic timbre (`extractHarmonicSignature`), automatically fitting and saving the full guitar `Profile` (`fitProfile` + `saveProfile`) once all six strings are tuned.
+  - Strings learned during a tuning pass light up in the Tuner row with live `N/6 strings calibrated` / `Guitar calibrated` progress, so Practice/Coach no longer re-prompts "Let me hear your guitar" after tuning.
+- **Phone Mic input & recording gain (`src/listen/useInput.ts`, `src/audio/capture.ts`, `src/looper/{engine,useLooper,dsp}.ts`, `src/looper/actions/{core,takes}.ts`, `src/studio/{engine,useStudio}.ts`)**:
+  - Added a zero-latency float32 preamp (`+10 dB` in `useInput.ts` for tuner/practice/meters, `+9 dB` in `MicCapture` for Looper and Studio recording) whenever Piekey's raw non-AGC WebRTC Phone Mic is active, plus clean post-take auto-level makeup (up to `4×` / `+12 dB` toward `0.68` peak, skipping silence) in `cleanRawLoopTake(..., autoLevel)`.
+- **Verified:** `make map-update`, `make check`, and `npm run build:quiet`. **Not verified:** physical acoustic guitar / iPhone WebRTC mic levels or by ear.
+
 ## Phone Looper Remote & flat-on-guitar mic conditioning (2026-12-28)
 
 - **Phone-side Looper Remote (`src/listen/remoteMic.ts`, `src/listen/useInput.ts`, `src/components/RemoteMicSender.tsx`, `src/listen/remote-mic.css`, `src/components/Glyph.tsx`, `src/looper/LooperRoom.tsx`, `src/looper/useLooper.ts`)**:

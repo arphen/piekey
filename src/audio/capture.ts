@@ -205,11 +205,13 @@ export class MicCapture {
   private gen = 0; // bumped by every attach and detach, so an overtaken attach can tell and give up
   private attaching: { stream: MediaStream; done: Promise<boolean> } | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
+  private preGain: GainNode | null = null;
   private node: AudioNode | null = null;
   private worklet: AudioWorkletNode | null = null;
   private sink: GainNode | null = null;
   private monitorGain: GainNode | null = null;
   private monitorEnabled = false;
+  private inputBoost = 1;
   private unfollowVolume: (() => void) | null = null;
   private channel: CaptureChannel = "auto";
   private ctx: AudioContext | null = null;
@@ -230,6 +232,15 @@ export class MicCapture {
   setMonitor(enabled: boolean): void {
     this.monitorEnabled = enabled;
     this.applyMonitor();
+  }
+
+  /** Clean pre-capture float32 gain boost (e.g. +9 dB for quiet raw WebRTC phone mics). */
+  setInputBoost(gain: number): void {
+    const next = Number.isFinite(gain) ? Math.max(0.25, Math.min(6, gain)) : 1;
+    this.inputBoost = next;
+    if (this.preGain && this.ctx) {
+      this.preGain.gain.setTargetAtTime(next, this.ctx.currentTime, 0.015);
+    }
   }
 
   private monitorLevel(): number {
@@ -266,6 +277,9 @@ export class MicCapture {
     this.ctx = ctx;
     this.stream = stream;
     const source = this.source = ctx.createMediaStreamSource(stream);
+    const preGain = this.preGain = ctx.createGain();
+    preGain.gain.value = this.inputBoost;
+    source.connect(preGain);
     const sink = this.sink = ctx.createGain();
     sink.gain.value = 0;
     sink.connect(ctx.destination);
@@ -273,7 +287,7 @@ export class MicCapture {
     // Hearing the input directly is off unless asked for: over speakers it feeds back
     const monitor = this.monitorGain = ctx.createGain();
     monitor.gain.value = this.monitorLevel();
-    source.connect(monitor);
+    preGain.connect(monitor);
     monitor.connect(ctx.destination);
     this.unfollowVolume = subscribeAudioVolume(() => this.applyMonitor());
 
@@ -288,7 +302,7 @@ export class MicCapture {
     if (gen !== this.gen) return false; // also when the worklet failed to load after being replaced
     if (!node && typeof ctx.createScriptProcessor === "function") node = this.openScriptProcessor(ctx);
     if (!node) return false;
-    source.connect(node);
+    preGain.connect(node);
     node.connect(sink);
     this.node = node;
     return true;
@@ -334,8 +348,9 @@ export class MicCapture {
       this.worklet.port.onmessage = null;
       this.post({ cmd: "close" }); // it would keep running unheard otherwise
     } else if (this.node && "onaudioprocess" in this.node) (this.node as ScriptProcessorNode).onaudioprocess = null;
-    for (const node of [this.source, this.node, this.sink, this.monitorGain]) drop(node);
+    for (const node of [this.source, this.preGain, this.node, this.sink, this.monitorGain]) drop(node);
     this.source = null;
+    this.preGain = null;
     this.node = null;
     this.worklet = null;
     this.sink = null;

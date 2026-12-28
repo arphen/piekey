@@ -162,6 +162,7 @@ export function cleanRawLoopTake(
   loops = true,
   limitPeak = true,
   onGuitar = false,
+  autoLevel = false,
 ): Float32Array {
   if (input.length === 0) return new Float32Array(0);
   const runIn = loops ? Math.min(input.length, Math.round(sampleRate * 0.25)) : 0;
@@ -198,6 +199,20 @@ export function cleanRawLoopTake(
   const inputGain = Math.pow(10, clampedDb / 20);
   if (Math.abs(inputGain - 1) > 0.002) {
     for (let i = 0; i < out.length; i++) out[i] *= inputGain;
+  }
+
+  if (autoLevel) {
+    let peak = 0;
+    for (let i = 0; i < out.length; i++) {
+      const a = Math.abs(out[i]);
+      if (a > peak) peak = a;
+    }
+    // Lift quiet raw wireless/phone mic takes (-24..-14 dBFS) up to a balanced loop level (~-3.3 dBFS)
+    // without boosting room silence (< 0.012) or crushing already-loud strums.
+    if (peak >= 0.012 && peak < 0.65) {
+      const makeup = Math.min(4.0, 0.68 / peak);
+      for (let i = 0; i < out.length; i++) out[i] *= makeup;
+    }
   }
 
   if (limitPeak) {
@@ -555,7 +570,7 @@ export function alignFreeLoop(
   captured: Float32Array,
   sampleRate: number,
   stopSample: number,
-  opts: { beatsPerBar?: number; preferredBpm?: number; unityGain?: boolean; inputGainDb?: number; limitPeak?: boolean; onGuitar?: boolean } = {},
+  opts: { beatsPerBar?: number; preferredBpm?: number; unityGain?: boolean; inputGainDb?: number; limitPeak?: boolean; onGuitar?: boolean; autoLevel?: boolean } = {},
 ): FreeLoopAlignment {
   const beatsPerBar = opts.beatsPerBar ?? 4;
   const clampedStop = Math.max(Math.round(sampleRate * 0.4), Math.min(captured.length, Math.round(stopSample)));
@@ -630,7 +645,7 @@ export function alignFreeLoop(
     seamMs: 12,
   });
   const cleaned = opts.unityGain
-    ? cleanRawLoopTake(wrapped, sampleRate, opts.inputGainDb ?? 0, true, opts.limitPeak ?? true, opts.onGuitar ?? false)
+    ? cleanRawLoopTake(wrapped, sampleRate, opts.inputGainDb ?? 0, true, opts.limitPeak ?? true, opts.onGuitar ?? false, opts.autoLevel ?? false)
     : conditionLoopTake(wrapped, sampleRate);
   const loopTransients = detectLoopTransients(cleaned, sampleRate, { loops: true });
   const { bpm, bars } = estimateLoopBpm(loopSamples / sampleRate, beatsPerBar, loopTransients, opts.preferredBpm);

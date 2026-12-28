@@ -387,7 +387,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/TrackLane.tsx` — `formatPan:29`, `TrackLane:36`
 - `src/looper/actions/arranging.ts` — `setArrangementMode:7`, `autoBuildArrangement:16`, `addBlock:26`, `updateBlock:33`, `toggleBlockLayer:48`, `duplicateBlock:54`, `moveBlock:59`, `removeBlock:64`, `toggleSoloBlock:70`
 - `src/looper/actions/autosave.ts` — `persistActiveSession:8`, `scheduleAutoSave:125`
-- `src/looper/actions/core.ts` — `Setter:21`, `LooperSettings:24`, `LooperCore:50`, `LooperNow:97`, `LooperSetters:119`, `createLooperCore:169`
+- `src/looper/actions/core.ts` — `Setter:21`, `LooperSettings:24`, `LooperCore:51`, `LooperNow:98`, `LooperSetters:120`, `createLooperCore:170`
 - `src/looper/actions/exporting.ts` — `renderWav:9`, `exportWav:61`
 - `src/looper/actions/index.ts` — `ACTIONS:13`
 - `src/looper/actions/readouts.ts` — `getPhase:7`, `getTakeProgress:10`
@@ -404,7 +404,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/looper/arrangement.ts` — `ArrangementBlock:6`, `ResolvedArrangementPosition:14`, `SECTION_NAMES:23`, `MIN_BLOCK_REPEATS:25`, `MAX_BLOCK_REPEATS:26`, `clampBlockRepeats:30`, `createBlock:35`, `totalArrangementCycles:51`, `totalArrangementBars:55`, `resolveArrangementCycle:60`, `toggleLayerInBlock:94`, `addLayerToArrangement:110`, `removeLayerFromArrangement:122`, `duplicateArrangementBlock:132`, `moveArrangementBlock:145`, `removeArrangementBlock:159` (+1 more)
 - `src/looper/autotune.ts` — `AutotuneScale:13`, `AutotuneSettings:15`, `AUTOTUNE_KEYS:23`, `AUTOTUNE_SCALES:25`, `defaultAutotuneSettings:33`, `snapMidiToScale:38`, `detectVocalPitchFrame:67`, `applyVocalAutotune:206`
 - `src/looper/drummer.ts` — `BeatInfo:10`, `Drummer:18`
-- `src/looper/dsp.ts` — `CleanTakeOptions:8`, `PocketEstimate:15`, `TightenMarker:22`, `TightenResult:30`, `FreeLoopAlignment:38`, `WaveformBucket:48`, `cleanGuitarTake:71`, `cleanRawLoopTake:158`, `dampPhoneTapThumps:223`, `loopFromSecondPass:263`, `blendDryWet:277`, `conditionLoopTake:303`, `normalizeStereoMix:338`, `findFirstAttack:366`, `earlyPickSamples:400`, `wrapLoopBuffer:412` (+9 more)
+- `src/looper/dsp.ts` — `CleanTakeOptions:8`, `PocketEstimate:15`, `TightenMarker:22`, `TightenResult:30`, `FreeLoopAlignment:38`, `WaveformBucket:48`, `cleanGuitarTake:71`, `cleanRawLoopTake:158`, `dampPhoneTapThumps:238`, `loopFromSecondPass:278`, `blendDryWet:292`, `conditionLoopTake:318`, `normalizeStereoMix:353`, `findFirstAttack:381`, `earlyPickSamples:415`, `wrapLoopBuffer:427` (+9 more)
 - `src/looper/engine.ts` — `LooperAudioEngine:22`
 - `src/looper/fxDsp.ts` — `ReverbType:13`, `DriveType:14`, `CabType:15`, `REVERB_TYPES:17`, `CAB_TYPES:24`, `clamp:30`, `dbToGain:34`, `monoPanTrim:42`, `smoothParam:47`, `reverbIrBuffer:179`, `REVERB_PREDELAY_S:196`, `reverbWetGain:199`, `guitarCabIrBuffer:224`, `STAGE_RANGE:245`, `StageCurve:247`, `stageCurve:255` (+3 more)
 - `src/looper/gates.ts` — `ArrangementGates:5`
@@ -598,7 +598,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/studio/model.ts` — `StudioTone:6`, `InputChannelMode:7`, `StudioTonePreset:9`, `STUDIO_TONES:22`, `STUDIO_TONE_ORDER:85`, `WaveformPeak:87`, `StudioTrackMeta:92`, `StudioRecordingMeta:110`, `newStudioId:131`, `defaultRecordingTitle:138`, `sanitizeFilename:147`, `projectDurationS:158`, `effectiveTrimBounds:167`, `formatStudioTime:175`, `formatRelativeDate:190`, `formatByteSize:204` (+5 more)
 - `src/studio/storage.ts` — `listStudioProjects:33`, `saveStudioProject:51`, `saveStudioTrackAudio:74`, `loadStudioProjectAudio:100`, `deleteStudioTrackAudio:126`, `deleteStudioProject:142`, `resetStudioMemoryCacheForTests:164`
 - `src/studio/studio.css`
-- `src/studio/useStudio.ts` — `StudioPhase:29`, `StudioApi:31`, `useStudio:78`
+- `src/studio/useStudio.ts` — `StudioPhase:30`, `StudioApi:32`, `useStudio:79`
 - `src/styles.css`
 - `src/sync/devices.ts` — `RememberedDevice:3`, `DevicePreferences:4`, `loadDevicePreferences:7`, `saveDevicePreferences:20`, `deviceTransferring:27`, `setDeviceTransferring:28`
 - `src/sync/exchange.ts` — `RecordingDescriptor:12`, `ExchangeProgress:25`, `ExchangeResult:26`, `parseRecordingManifest:36`, `recordingHash:57`, `exchangeState:97`, `createTransferFile:156`, `importTransferFile:169`
@@ -612,7 +612,8 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/tools/TuneCheck.tsx` — `isTuned:43`, `TuneCheck:82`
 - `src/tools/timing.ts` — `MIN_TOOL_BPM:1`, `MAX_TOOL_BPM:2`, `clampToolBpm:4`, `tapTempo:9`
 - `src/tools/tools.css`
-- `src/tools/useTuner.ts` — `TunerReading:6`, `useTuner:9`
+- `src/tools/tunerCalib.ts` — `OPEN_STRING_MIDIS:9`, `TunerCalibFrame:22`, `TunerCalibSnapshot:29`, `TunerCalibrationCollector:62`
+- `src/tools/useTuner.ts` — `TunerReading:8`, `useTuner:11`, `useTunerCalibration:48`
 - `src/tree/layout.ts` — `bearingOf:9`, `polarPoint:14`, `linkPath:21`, `orbitPath:36`, `resolveTree:49`
 - `src/tree/model.ts` — `TreeNodeKind:14`, `Heading:24`, `TreeGroupSpec:26`, `LinkShape:39`, `TreeLinkSpec:41`, `TreeNodeSpec:51`, `TreeSpec:70`, `PlacedNode:78`, `PlacedEdge:87`, `PlacedGroup:97`, `ResolvedTree:105`, `NodeProgress:114`
 - `src/triads/box.ts` — `TOP_BOX:5`, `TRIAD_BOX_DAYS:5`, `TRIADS_KEY:5`, `emptyTriads:5`, `validTriadStore:5`, `TriadState:5`, `TriadStore:5`, `FAST_MS:14`, `loadTriads:18`, `saveTriads:27`, `addDays:35`, `openMap:53`, `openRings:67`, `openCards:74`, `answerTriad:80`, `Drill:98` (+9 more)

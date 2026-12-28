@@ -156,6 +156,10 @@ export class StudioAudioEngine {
     this.input.setMonitor(enabled);
   }
 
+  setInputBoost(gain: number): void {
+    this.input.setInputBoost(gain);
+  }
+
   getLiveMeter(): LiveInputMeter {
     return this.meter;
   }

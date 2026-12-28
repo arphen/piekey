@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { InputApi } from "../listen/useInput";
-import { useTuner } from "./useTuner";
+import { useTuner, useTunerCalibration } from "./useTuner";
 
 const STRINGS = [
   { note: "E", octave: 2, hz: 82.407 },
@@ -81,6 +81,7 @@ function ChevronDown({ size = 12 }: { size?: number }) {
  */
 export function TuneCheck({ input, onDone, onSkip }: { input: InputApi; onDone(): void; onSkip(): void }) {
   const reading = useTuner(input, true);
+  useTunerCalibration(input, true);
   const [marks, setMarks] = useState<Mark[]>(() => STRINGS.map(() => "none"));
   const [live, setLive] = useState<{ index: number; cents: number } | null>(null);
   const hold = useRef<{ index: number; since: number } | null>(null);

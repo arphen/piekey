@@ -278,4 +278,16 @@ describe("the recorder on the audio thread", () => {
       rms(note.subarray(tapAt - ms(10), tapAt + ms(40))) * 0.85,
     );
   });
+
+  it("lifts quiet wireless takes with clean auto-level makeup while leaving silence alone", () => {
+    const quietTone = Float32Array.from({ length: SR }, (_, i) => 0.06 * Math.sin((2 * Math.PI * 440 * i) / SR));
+    const lifted = cleanRawLoopTake(quietTone, SR, 0, true, true, false, true);
+    // Capped at 4x (+12 dB) so a 0.06 peak rises to ~0.24 without clipping
+    expect(peak(lifted)).toBeGreaterThan(0.2);
+    expect(peak(lifted)).toBeLessThan(0.3);
+
+    const floorNoise = Float32Array.from({ length: SR }, (_, i) => 0.004 * Math.sin((2 * Math.PI * 440 * i) / SR));
+    const silent = cleanRawLoopTake(floorNoise, SR, 0, true, true, false, true);
+    expect(peak(silent)).toBeLessThan(0.01);
+  });
 });

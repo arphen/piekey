@@ -38,6 +38,7 @@ export interface LooperSettings {
   switchSensitivity: SwitchSensitivity;
   inputChannel: InputChannelMode;
   onGuitarActive: boolean;
+  wirelessInput: boolean;
   monitorSettings: MonitorSettings;
   pedalboard: PedalboardState;
   vocalboard: VocalBoardState;
