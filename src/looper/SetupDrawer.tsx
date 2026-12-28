@@ -2,7 +2,7 @@
 
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { type LooperApi } from "./looperApi";
-import { MIN_LOOP_BARS, MAX_LOOP_BARS, clampLoopBars, type InputChannelMode } from "./presets";
+import { MIN_LOOP_BARS, MAX_LOOP_BARS, clampLoopBars, type InputChannelMode, type MicPlacementMode } from "./presets";
 import { Glyph } from "../components/Glyph";
 import { Knob } from "./panel";
 import { formatDb } from "./EffectsPanel";
@@ -27,6 +27,12 @@ const RIG_TARGETS: readonly { id: RigTarget; label: string; hint: string }[] = [
   { id: "auto", label: "Auto", hint: "Ch 1 → Guitar FX · Ch 2 → Vocal FX" },
   { id: "guitar", label: "Guitar", hint: "Route live monitor through Guitar Effects" },
   { id: "vocal", label: "Vocal", hint: "Route live monitor through Vocal Effects" },
+];
+
+const MIC_PLACEMENTS: readonly { id: MicPlacementMode; label: string; hint: string }[] = [
+  { id: "auto", label: "Auto", hint: "Automatically applies flat-on-guitar conditioning for phone & wireless mics" },
+  { id: "on-guitar", label: "On guitar", hint: "Tames guitar-top rumble, body boom, close strum spikes & phone screen taps" },
+  { id: "room", label: "Room", hint: "Neutral raw capture (no body-contact EQ)" },
 ];
 
 const SWITCH_SENS_OPTIONS: readonly { id: SwitchSensitivity; label: string }[] = [
@@ -170,6 +176,24 @@ export function SetupDrawer({ looper, setSyncOpen, outputs, chooseOutput, switch
             ))}
           </select>
         ) : null}
+
+        <div className="lp-bay" role="group" aria-label="Microphone placement conditioning">
+          <span className="lp-bay-title">{looper.onGuitarActive ? "MIC · ON GUITAR" : "MIC"}</span>
+          <div className="lp-seg-group">
+            {MIC_PLACEMENTS.map((mp) => (
+              <button
+                key={mp.id}
+                type="button"
+                className={`lp-seg-btn ${looper.micPlacementMode === mp.id ? "is-on" : ""}`}
+                aria-pressed={looper.micPlacementMode === mp.id}
+                title={mp.hint}
+                onClick={() => looper.setMicPlacementMode(mp.id)}
+              >
+                {mp.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <button
           type="button"

@@ -43,6 +43,7 @@ export const ACTIONS = {
   toggleSwitchTrigger: rig.toggleSwitchTrigger,
   setSwitchSensitivity: rig.setSwitchSensitivity,
   setInputChannel: rig.setInputChannel,
+  setMicPlacementMode: rig.setMicPlacementMode,
   clearAll: sessions.clearAll,
   renameCurrentSession: sessions.renameCurrentSession,
   saveCurrentSessionNow: sessions.saveCurrentSessionNow,

@@ -6,6 +6,17 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Phone Looper Remote & flat-on-guitar mic conditioning (2026-12-28)
+
+- **Phone-side Looper Remote (`src/listen/remoteMic.ts`, `src/listen/useInput.ts`, `src/components/RemoteMicSender.tsx`, `src/listen/remote-mic.css`, `src/components/Glyph.tsx`, `src/looper/LooperRoom.tsx`, `src/looper/useLooper.ts`)**:
+  - Extended Piekey's WebRTC Phone Mic DataChannel with bidirectional `looper-state` sync (live phase, primary action label, beat lamps, bar/track/BPM readout, active part, and placement state) and low-latency remote commands (`pedal`, `stop`, `undo`, `drums`, plus `placement` toggle).
+  - When Looper is open on the computer, the phone screen switches into a large, guitar-top-friendly remote deck (instant `touch` `onPointerDown` primary Rec/Loop/Overdub/Lock pad, Stop/Play, Undo, Drums, beat dots, and On-guitar toggle) while keeping Mute/Disconnect separated below.
+- **Flat-on-guitar acoustic conditioning & screen-tap thump suppression (`src/looper/dsp.ts`, `src/looper/presets.ts`, `src/looper/actions/{core,rig,takes,index}.ts`, `src/looper/SetupDrawer.tsx`)**:
+  - Added `MicPlacementMode` (`auto` | `on-guitar` | `room`, persisted in `guitar-looper-mic-placement`, defaulting to `auto` so it engages automatically on both Piekey QR Phone Mic and macOS Continuity iPhone Mic).
+  - When active, `cleanRawLoopTake(..., onGuitar = true)` applies a loop-seamless 24 dB/oct 92 Hz high-pass (sub-rumble/handling cut), a −4 dB 185 Hz body-contact boom dip, a +2.5 dB 3.8 kHz off-axis presence shelf, and a fast-attack soft transient tamer for close-miked strums.
+  - Added `dampPhoneTapThumps` in `src/looper/dsp.ts` and recorded phone remote command timestamps in `useLooper.ts`, temporarily blending a 260 Hz high-pass over a 70 ms raised-cosine window around phone screen taps so wooden body thuds vanish without cutting ringing guitar chords.
+- **Verified:** `make map-update`, `make check`, and `npm run build:quiet`. **Not verified:** physical iPhone resting flat on an acoustic/electric guitar or by ear.
+
 ## Six-agent forensic audit fixes (2026-12-28)
 
 Follow-up fixes from a full-codebase audit of the 2026-12-22–25 refactor wave (`ea2f167..7a2a704`) plus verified pre-existing defects in `HEAD`.

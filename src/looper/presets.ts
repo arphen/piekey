@@ -9,6 +9,7 @@ export type StartMode = "count-in" | "on-strum";
 export type DelayDivision = "1/8" | "1/8." | "1/4";
 export type InputChannelMode = "auto" | "ch1" | "ch2";
 export type SwitchTriggerMode = "auto" | "on" | "off";
+export type MicPlacementMode = "auto" | "on-guitar" | "room";
 
 export const MIN_LOOP_BARS = 1;
 export const MAX_LOOP_BARS = 64;
@@ -284,6 +285,7 @@ const SWITCH_ENABLED_KEY = "guitar-looper-switch-trigger";
 const SWITCH_SENS_KEY = "guitar-looper-switch-sensitivity";
 const INPUT_CHANNEL_KEY = "guitar-looper-input-channel";
 const GROOVE_GAIN_KEY = "guitar-looper-groove-gain";
+const MIC_PLACEMENT_KEY = "guitar-looper-mic-placement";
 
 interface StoredLooperRoundTrip {
   ms: number;
@@ -428,6 +430,24 @@ export function loadGrooveGain(): number {
 export function saveGrooveGain(gain: number): void {
   try {
     localStorage.setItem(GROOVE_GAIN_KEY, String(Math.max(0, Math.min(1, gain))));
+  } catch {
+    // preference only
+  }
+}
+
+export function loadMicPlacementMode(): MicPlacementMode {
+  try {
+    const raw = localStorage.getItem(MIC_PLACEMENT_KEY);
+    if (raw === "on-guitar" || raw === "room" || raw === "auto") return raw;
+    return "auto";
+  } catch {
+    return "auto";
+  }
+}
+
+export function saveMicPlacementMode(mode: MicPlacementMode): void {
+  try {
+    localStorage.setItem(MIC_PLACEMENT_KEY, mode);
   } catch {
     // preference only
   }

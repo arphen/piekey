@@ -12,7 +12,7 @@ import type { LoopSessionSummary } from "../library";
 import type { CalibrationStatus, LooperLayer, LooperPhase, PendingCutState, SessionSaveState } from "../looperApi";
 import type { PartPlayMode, SongPartSummary } from "../parts";
 import { LiveGuitarRig, type MonitorMode, type MonitorSettings, type PedalboardState } from "../pedalboard";
-import type { BarChoice, GrooveStyle, InputChannelMode, StartMode, SwitchTriggerMode } from "../presets";
+import type { BarChoice, GrooveStyle, InputChannelMode, MicPlacementMode, StartMode, SwitchTriggerMode } from "../presets";
 import type { SwitchInputKind, SwitchSensitivity } from "../switchDetector";
 import { Tuner } from "../tuner";
 import type { VocalBoardState } from "../vocalboard";
@@ -37,6 +37,7 @@ export interface LooperSettings {
   switchTrigger: boolean;
   switchSensitivity: SwitchSensitivity;
   inputChannel: InputChannelMode;
+  onGuitarActive: boolean;
   monitorSettings: MonitorSettings;
   pedalboard: PedalboardState;
   vocalboard: VocalBoardState;
@@ -79,6 +80,7 @@ export interface LooperCore {
   lastSwitchActionAt: number;
   lastPlayFlipAt: number;
   lastKeydownAt: number;
+  phoneTapFrames: number[];
   calibCleanup: (() => void) | null;
   settings: LooperSettings;
   saving: Promise<boolean> | null;
@@ -160,6 +162,7 @@ export interface LooperSetters {
   setSwitchTriggerModeState: Setter<SwitchTriggerMode>;
   setSwitchSensitivityState: Setter<SwitchSensitivity>;
   setInputChannelState: Setter<InputChannelMode>;
+  setMicPlacementModeState: Setter<MicPlacementMode>;
   setSwitchFlashSerial: Setter<number>;
 }
 
@@ -198,6 +201,7 @@ export function createLooperCore(): LooperCore {
     lastSwitchActionAt: 0,
     lastPlayFlipAt: 0,
     lastKeydownAt: 0,
+    phoneTapFrames: [],
     calibCleanup: null,
     settings: {} as LooperSettings, // these three are set while rendering, before anything can ask for them
     now: {} as LooperNow,

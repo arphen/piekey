@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setInputSetup, setOutputSetup } from "../audio/setup";
-import { blendDryWet, cleanRawLoopTake, fitLooperRoundTripMs, loopFromSecondPass, wrapLoopBuffer } from "../looper/dsp";
+import { blendDryWet, cleanRawLoopTake, dampPhoneTapThumps, fitLooperRoundTripMs, loopFromSecondPass, wrapLoopBuffer } from "../looper/dsp";
 import { LooperAudioEngine } from "../looper/engine";
 import { monoPanTrim } from "../looper/fxDsp";
 import { LoopClock } from "../looper/loopClock";
@@ -243,5 +243,39 @@ describe("the recorder on the audio thread", () => {
     expect(run((b) => b)).toEqual(whole);
     expect(run((b) => (b % 16 === 0 && b ? b - 1 : b))).toEqual(whole); // on a chunk's first block
     expect(run((b) => (b >= 31 && b <= 33 ? 30 : b))).toEqual(whole);
+  });
+
+  it("conditions flat-on-guitar takes (cutting sub-60 Hz rumble & 185 Hz boom while keeping presence) and damps phone tap thumps", () => {
+    const sine = (hz: number, amp = 0.25) =>
+      Float32Array.from({ length: SR }, (_, i) => amp * Math.sin((2 * Math.PI * hz * i) / SR));
+    const rms = (x: Float32Array) => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length);
+
+    const rumbleRoom = rms(cleanRawLoopTake(sine(50), SR, 0, true, true, false));
+    const rumbleGuitar = rms(cleanRawLoopTake(sine(50), SR, 0, true, true, true));
+    expect(rumbleGuitar).toBeLessThan(rumbleRoom * 0.45); // steep 24 dB/oct 92 Hz cut
+
+    const boomRoom = rms(cleanRawLoopTake(sine(185), SR, 0, true, true, false));
+    const boomGuitar = rms(cleanRawLoopTake(sine(185), SR, 0, true, true, true));
+    expect(boomGuitar).toBeLessThan(boomRoom * 0.72); // ~-4 dB contact boom dip
+
+    const airRoom = rms(cleanRawLoopTake(sine(4500), SR, 0, true, true, false));
+    const airGuitar = rms(cleanRawLoopTake(sine(4500), SR, 0, true, true, true));
+    expect(airGuitar).toBeGreaterThan(airRoom * 1.15); // off-axis treble recovery
+
+    // Tap thump dampener: removes a 90 Hz wooden tap thud while leaving a ringing 880 Hz note intact.
+    const tapAt = ms(500);
+    const thump = new Float32Array(SR);
+    const note = sine(880, 0.2);
+    for (let i = 0; i < ms(40); i++) {
+      thump[tapAt - ms(5) + i] = 0.5 * Math.sin((2 * Math.PI * 90 * i) / SR);
+    }
+    const dampedThump = dampPhoneTapThumps(thump, SR, [tapAt]);
+    const dampedNote = dampPhoneTapThumps(note, SR, [tapAt]);
+    expect(rms(dampedThump.subarray(tapAt - ms(10), tapAt + ms(40)))).toBeLessThan(
+      rms(thump.subarray(tapAt - ms(10), tapAt + ms(40))) * 0.3,
+    );
+    expect(rms(dampedNote.subarray(tapAt - ms(10), tapAt + ms(40)))).toBeGreaterThan(
+      rms(note.subarray(tapAt - ms(10), tapAt + ms(40))) * 0.85,
+    );
   });
 });

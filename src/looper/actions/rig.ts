@@ -1,7 +1,7 @@
 // What the player hears of themselves: the monitor, the pedals and the voice effects.
 
 import { defaultPedalboardState, mergeMonitorPatch, mergePedalboardPatch, PEDALBOARD_PRESETS, saveMonitorSettings, savePedalboardState, savePrintPedals, type MonitorMeters, type MonitorMode, type MonitorSettingsPatch, type PedalboardPatch } from "../pedalboard";
-import { saveInputChannelMode, saveSwitchSensitivity, saveSwitchTriggerMode, type InputChannelMode, type SwitchTriggerMode } from "../presets";
+import { saveInputChannelMode, saveMicPlacementMode, saveSwitchSensitivity, saveSwitchTriggerMode, type InputChannelMode, type MicPlacementMode, type SwitchTriggerMode } from "../presets";
 import type { SwitchSensitivity } from "../switchDetector";
 import { defaultVocalBoardState, mergeVocalBoardPatch, saveVocalBoardState, VOCAL_BOARD_PRESETS, type VocalBoardPatch } from "../vocalboard";
 import type { LooperCore } from "./core";
@@ -133,6 +133,12 @@ export function setInputChannel(core: LooperCore, next: InputChannelMode): void 
   const { setInputChannelState } = core.set;
   setInputChannelState(next);
   saveInputChannelMode(next);
+}
+
+export function setMicPlacementMode(core: LooperCore, next: MicPlacementMode): void {
+  const { setMicPlacementModeState } = core.set;
+  setMicPlacementModeState(next);
+  saveMicPlacementMode(next);
 }
 
 export function getInputLevel(core: LooperCore): number {

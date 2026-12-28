@@ -1,7 +1,7 @@
 // A finished take becomes a track, on the grid or free.
 
 import { addLayerToArrangement } from "../arrangement";
-import { alignFreeLoop, cleanRawLoopTake, computeWaveformPeaks, earlyPickSamples, estimatePocketShift, wrapLoopBuffer } from "../dsp";
+import { alignFreeLoop, cleanRawLoopTake, computeWaveformPeaks, dampPhoneTapThumps, earlyPickSamples, estimatePocketShift, wrapLoopBuffer } from "../dsp";
 import { tileNativeBlock } from "../parts";
 import { declickSwitchFrames } from "../switchDetector";
 import { newTakeLayer, takeSoundFor, type InternalLayer, type InternalPart, type RecordingJob, type TakeSound } from "../workspace";
@@ -18,9 +18,15 @@ export function takeSound(core: LooperCore, layerIndex: number, part: InternalPa
   return takeSoundFor(core.settings, layerIndex, part);
 }
 
-/** What was recorded, with any click of the pickup switch taken out. */
-function heard({ engine }: LooperCore, from: number, frames: number): Float32Array {
-  return declickSwitchFrames(engine.extractFrames(from, frames), engine.sampleRate, engine.getSwitchFramesInRange(from, frames));
+/** What was recorded, with any pickup-switch click or phone screen-tap thump taken out. */
+function heard(core: LooperCore, from: number, frames: number): Float32Array {
+  const { engine, settings, phoneTapFrames } = core;
+  const declicked = declickSwitchFrames(engine.extractFrames(from, frames), engine.sampleRate, engine.getSwitchFramesInRange(from, frames));
+  if (!settings.onGuitarActive || phoneTapFrames.length === 0) return declicked;
+  const tapOffsets = phoneTapFrames
+    .filter((f) => f >= from - Math.round(engine.sampleRate * 0.05) && f <= from + frames + Math.round(engine.sampleRate * 0.05))
+    .map((f) => f - from);
+  return tapOffsets.length > 0 ? dampPhoneTapThumps(declicked, engine.sampleRate, tapOffsets) : declicked;
 }
 
 /**
@@ -45,7 +51,7 @@ export function followOpening(core: LooperCore, job: RecordingJob, latencyFrames
     const captured = heard(core, job.startFrame + latencyFrames - pre, pre + frames);
     const lead = earlyPickSamples(captured, sr, pre);
     const sound = takeSound(core, job.layerIndex, part);
-    const dry = cleanRawLoopTake(captured, sr, core.settings.monitorSettings.inputGainDb, false, !sound.prints).slice(pre - lead);
+    const dry = cleanRawLoopTake(captured, sr, core.settings.monitorSettings.inputGainDb, false, !sound.prints, core.settings.onGuitarActive).slice(pre - lead);
     const fade = Math.min(frames, Math.round(0.02 * sr));
     for (let i = 0; i < fade; i++) dry[dry.length - 1 - i] *= i / fade;
     for (let i = 0; i < lead && i < 96; i++) dry[i] *= i / 96;
@@ -153,6 +159,7 @@ function finishFree(core: LooperCore, job: RecordingJob, part: InternalPart): st
     unityGain: true,
     inputGainDb: settings.monitorSettings.inputGainDb,
     limitPeak: !sound.prints,
+    onGuitar: settings.onGuitarActive,
   });
   const totalBeats = bars * settings.beatsPerBar;
   core.set.setBpmState(bpm);
@@ -275,7 +282,7 @@ function recordedTake(core: LooperCore, job: RecordingJob, limitPeak: boolean): 
       const captured = heard(core, from, pre + job.loopSamples + (ringOut ? ring : Math.round(0.03 * sr)));
       const round = wrapLoopBuffer(captured, sr, pre, job.loopSamples, { tailMs: ringOut ? TAIL_WRAP_S * 1000 : 25, seamMs: 12 });
       // Printed takes go straight into the offline amp/limiter, so keep full inputGainDb headroom as live headphones do.
-      return cleanRawLoopTake(round, sr, settings.monitorSettings.inputGainDb, true, limitPeak);
+      return cleanRawLoopTake(round, sr, settings.monitorSettings.inputGainDb, true, limitPeak, settings.onGuitarActive);
     },
   };
 }

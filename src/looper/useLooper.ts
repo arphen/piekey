@@ -20,11 +20,13 @@ import {
   loadInputChannelMode,
   loadLooperOffsetTrim,
   loadLooperRoundTripMs,
+  loadMicPlacementMode,
   loadSwitchSensitivity,
   loadSwitchTriggerMode,
   type BarChoice,
   type GrooveStyle,
   type InputChannelMode,
+  type MicPlacementMode,
   type StartMode,
   type SwitchTriggerMode,
 } from "./presets";
@@ -72,10 +74,11 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   const [vocalboard, setVocalboardState] = useState<VocalBoardState>(loadVocalBoardState);
   const [printPedals, setPrintPedalsState] = useState<boolean>(loadPrintPedals);
 
-  // Pickup-switch trigger, input channel & pending cut state
+  // Pickup-switch trigger, input channel, mic placement & pending cut state
   const [switchTriggerMode, setSwitchTriggerModeState] = useState<SwitchTriggerMode>(loadSwitchTriggerMode);
   const [switchSensitivity, setSwitchSensitivityState] = useState<SwitchSensitivity>(loadSwitchSensitivity);
   const [inputChannel, setInputChannelState] = useState<InputChannelMode>(loadInputChannelMode);
+  const [micPlacementMode, setMicPlacementModeState] = useState<MicPlacementMode>(loadMicPlacementMode);
   const [switchFlashSerial, setSwitchFlashSerial] = useState(0);
   const [pendingCut, setPendingCut] = useState<PendingCutState | null>(null);
 
@@ -92,6 +95,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     () => input.deviceId === REMOTE_MIC_DEVICE_ID || isWirelessInput(activeDeviceLabel),
     [input.deviceId, activeDeviceLabel],
   );
+  // In "auto" mode (default), flat-on-guitar acoustic conditioning activates automatically for wireless/phone mics.
+  const onGuitarActive = micPlacementMode === "on-guitar" || (micPlacementMode === "auto" && wirelessInput);
   // In "auto" mode (default), pickup-switch detection is active on audio interfaces and auto-paused on laptop/room mics.
   const switchTrigger =
     switchTriggerMode === "on" || (switchTriggerMode === "auto" && switchInputKind === "interface");
@@ -162,6 +167,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     switchTrigger,
     switchSensitivity,
     inputChannel,
+    onGuitarActive,
     monitorSettings,
     pedalboard,
     vocalboard,
@@ -171,7 +177,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     soloBlockId,
   };
   core.now = { input, phase, soloId, effectiveMonitorMode, switchInputKind, activeLiveRig, active, inputReady, pedalboard, vocalboard, effectiveMonitorSettings, bpm, inputChannel, monitorOutputId, pendingCut, partPlayMode, parts, queuedPartId };
-  core.set = { setRestorableName, setLayers, setParts, setActiveSessionIdState, setSessionNameState, setSessionStarredState, setSessionSaveState, setLibrarySessions, setError, setDrumsPlaying, setPendingCut, setBeat, setActivePartIdState, setQueuedPartIdState, setQueuedRecordNewState, setPartPlayModeState, setChainRepeatIndex, setBpmState, setBeatsPerBarState, setBarChoiceState, setActiveBars, setGrooveState, setGrooveMuted, setGrooveGainState, setSoloId, setBlocks, setArrangementModeState, setSoloBlockId, setPhase, setStatusNote, setCalibration, setOffsetTrimState, setCalibRevision, setAutoFadeClick, setAutoAlign, setDefaultTightenState, setMicMonitorConfirmed, setMonitorSettingsState, setMonitorOutputIdState, setPedalboardState, setVocalboardState, setPrintPedalsState, setSwitchTriggerModeState, setSwitchSensitivityState, setInputChannelState, setSwitchFlashSerial };
+  core.set = { setRestorableName, setLayers, setParts, setActiveSessionIdState, setSessionNameState, setSessionStarredState, setSessionSaveState, setLibrarySessions, setError, setDrumsPlaying, setPendingCut, setBeat, setActivePartIdState, setQueuedPartIdState, setQueuedRecordNewState, setPartPlayModeState, setChainRepeatIndex, setBpmState, setBeatsPerBarState, setBarChoiceState, setActiveBars, setGrooveState, setGrooveMuted, setGrooveGainState, setSoloId, setBlocks, setArrangementModeState, setSoloBlockId, setPhase, setStatusNote, setCalibration, setOffsetTrimState, setCalibRevision, setAutoFadeClick, setAutoAlign, setDefaultTightenState, setMicMonitorConfirmed, setMonitorSettingsState, setMonitorOutputIdState, setPedalboardState, setVocalboardState, setPrintPedalsState, setSwitchTriggerModeState, setSwitchSensitivityState, setInputChannelState, setMicPlacementModeState, setSwitchFlashSerial };
 
   // Keep engine groove settings synced.
   useEffect(() => {
@@ -315,6 +321,30 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
   // Sample-accurate Beat 1 watcher for live Song Part switches (+ New Part / pad click / Chain A -> B)!
   useEffect(() => followPartChange(core), [core, phase, queuedPartId, partPlayMode, parts]);
 
+  // Receive loop transport controls & placement toggle from Piekey's wireless phone microphone screen.
+  const remoteMic = input.remoteMic;
+  useEffect(() => {
+    if (!active || !remoteMic) return;
+    const unsubCmd = remoteMic.subscribeLooperCommand((action) => {
+      if (core.settings.onGuitarActive) {
+        // The WebRTC Opus audio of a finger tap on the phone arrives ~25 ms after its DataChannel message.
+        const tapFrame = core.engine.currentFrame + Math.round(0.025 * core.engine.sampleRate);
+        core.phoneTapFrames = [...core.phoneTapFrames.slice(-23), tapFrame];
+      }
+      if (action === "pedal") actions.pedalPress();
+      else if (action === "stop") actions.togglePlayStop();
+      else if (action === "undo") actions.undoLayer();
+      else if (action === "drums") actions.toggleDrums();
+    });
+    const unsubPlacement = remoteMic.subscribePlacement((onGuitar) => {
+      actions.setMicPlacementMode(onGuitar ? "on-guitar" : "room");
+    });
+    return () => {
+      unsubCmd();
+      unsubPlacement();
+    };
+  }, [active, remoteMic, core, actions]);
+
   const roundTripMs = useMemo(() => {
     void calibRevision;
     void wirelessInput;
@@ -355,6 +385,8 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     offsetTrimMs,
     latencyCalibrated,
     wirelessInput,
+    micPlacementMode,
+    onGuitarActive,
     switchTrigger,
     switchTriggerMode,
     switchInputKind,

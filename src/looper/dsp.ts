@@ -161,6 +161,7 @@ export function cleanRawLoopTake(
   inputGainDb = 0,
   loops = true,
   limitPeak = true,
+  onGuitar = false,
 ): Float32Array {
   if (input.length === 0) return new Float32Array(0);
   const runIn = loops ? Math.min(input.length, Math.round(sampleRate * 0.25)) : 0;
@@ -169,7 +170,28 @@ export function cleanRawLoopTake(
   padded.set(input, runIn);
 
   dcBlock(padded);
-  biquad(padded, "highpass", 55, 0.707, sampleRate);
+  if (onGuitar) {
+    // Phone flat on guitar top: steep 24 dB/oct sub-92 Hz rumble cut, body-contact boom dip,
+    // off-axis treble recovery, and gentle close-mic strum transient taming (wrapped cleanly via runIn).
+    biquad(padded, "highpass", 92, 0.707, sampleRate);
+    biquad(padded, "highpass", 92, 0.707, sampleRate);
+    biquad(padded, "peaking", 185, 0.95, sampleRate, -4.0);
+    biquad(padded, "highshelf", 3800, 0.707, sampleRate, 2.5);
+    const atk = Math.exp(-1 / Math.max(1, sampleRate * 0.002));
+    const rel = Math.exp(-1 / Math.max(1, sampleRate * 0.045));
+    const threshold = 0.52;
+    let env = 0;
+    for (let i = 0; i < padded.length; i++) {
+      const a = Math.abs(padded[i]);
+      env = a > env ? atk * env + (1 - atk) * a : rel * env + (1 - rel) * a;
+      if (env > threshold) {
+        const target = threshold + (env - threshold) / 2.5;
+        padded[i] *= target / env;
+      }
+    }
+  } else {
+    biquad(padded, "highpass", 55, 0.707, sampleRate);
+  }
   const out = padded.slice(runIn);
 
   const clampedDb = Math.max(-18, Math.min(24, Number.isFinite(inputGainDb) ? inputGainDb : 0));
@@ -188,6 +210,46 @@ export function cleanRawLoopTake(
     if (maxPeak > 0.92) {
       const trim = 0.92 / maxPeak;
       for (let i = 0; i < out.length; i++) out[i] *= trim;
+    }
+  }
+  return out;
+}
+
+/**
+ * Dampen mechanical wooden thumps caused by tapping the phone screen while it rests flat on a guitar.
+ * Blends a 260 Hz high-pass over a short raised-cosine window around each tap timestamp so the low
+ * body thud disappears while ringing guitar chords above 260 Hz stay unbroken.
+ */
+export function dampPhoneTapThumps(
+  samples: Float32Array,
+  sampleRate: number,
+  tapOffsets: readonly number[],
+): Float32Array {
+  if (samples.length === 0 || tapOffsets.length === 0) return samples;
+  const out = new Float32Array(samples);
+  const pre = Math.round(sampleRate * 0.025);
+  const post = Math.round(sampleRate * 0.055);
+  const fade = Math.max(16, Math.round(sampleRate * 0.012));
+  const margin = Math.round(sampleRate * 0.04); // filter settle lead-in
+  for (const rawCenter of tapOffsets) {
+    const center = Math.round(rawCenter);
+    const start = Math.max(0, center - pre);
+    const end = Math.min(out.length, center + post);
+    if (end - start <= 16) continue;
+    const sliceStart = Math.max(0, start - margin);
+    const hp = out.slice(sliceStart, end);
+    biquad(hp, "highpass", 260, 0.707, sampleRate);
+    biquad(hp, "highpass", 260, 0.707, sampleRate);
+    const leadOffset = start - sliceStart;
+    const span = end - start;
+    const ramp = Math.min(fade, Math.floor(span / 3));
+    for (let i = 0; i < span; i++) {
+      let w = 1;
+      if (i < ramp) w = 0.5 - 0.5 * Math.cos((Math.PI * i) / ramp);
+      else if (i > span - ramp) w = 0.5 - 0.5 * Math.cos((Math.PI * (span - i)) / ramp);
+      const dry = out[start + i];
+      const wet = hp[leadOffset + i];
+      out[start + i] = dry * (1 - w) + wet * w;
     }
   }
   return out;
@@ -493,7 +555,7 @@ export function alignFreeLoop(
   captured: Float32Array,
   sampleRate: number,
   stopSample: number,
-  opts: { beatsPerBar?: number; preferredBpm?: number; unityGain?: boolean; inputGainDb?: number; limitPeak?: boolean } = {},
+  opts: { beatsPerBar?: number; preferredBpm?: number; unityGain?: boolean; inputGainDb?: number; limitPeak?: boolean; onGuitar?: boolean } = {},
 ): FreeLoopAlignment {
   const beatsPerBar = opts.beatsPerBar ?? 4;
   const clampedStop = Math.max(Math.round(sampleRate * 0.4), Math.min(captured.length, Math.round(stopSample)));
@@ -568,7 +630,7 @@ export function alignFreeLoop(
     seamMs: 12,
   });
   const cleaned = opts.unityGain
-    ? cleanRawLoopTake(wrapped, sampleRate, opts.inputGainDb ?? 0, true, opts.limitPeak ?? true)
+    ? cleanRawLoopTake(wrapped, sampleRate, opts.inputGainDb ?? 0, true, opts.limitPeak ?? true, opts.onGuitar ?? false)
     : conditionLoopTake(wrapped, sampleRate);
   const loopTransients = detectLoopTransients(cleaned, sampleRate, { loops: true });
   const { bpm, bars } = estimateLoopBpm(loopSamples / sampleRate, beatsPerBar, loopTransients, opts.preferredBpm);

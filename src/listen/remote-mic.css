@@ -494,6 +494,168 @@
   border-color: rgba(227, 177, 156, 0.38);
   color: #e3b19c;
 }
+.rm-sender-controls.is-compact button {
+  min-height: 44px;
+  font-size: 13.5px;
+}
+
+/* ---------- Phone Looper Remote Deck ---------- */
+.rm-sender-main.is-looper-deck {
+  max-width: 400px;
+  align-content: center;
+}
+.rm-looper {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+}
+.rm-looper-meta {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+.rm-looper-info {
+  font-size: 13px;
+  color: #b7bca9;
+  font-variant-numeric: tabular-nums;
+}
+.rm-looper-beats {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  padding: 2px 0;
+}
+.rm-beat-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgba(217, 223, 202, 0.16);
+  transition: transform 60ms ease, background-color 60ms ease;
+}
+.rm-beat-dot.is-downbeat {
+  width: 14px;
+  height: 14px;
+}
+.rm-beat-dot.is-lit {
+  background: #aebf98;
+  box-shadow: 0 0 12px rgba(174, 191, 152, 0.75);
+  transform: scale(1.22);
+}
+.rm-beat-dot.is-downbeat.is-lit {
+  background: #d4bf8f;
+  box-shadow: 0 0 14px rgba(212, 191, 143, 0.85);
+}
+.rm-beat-dot.is-count {
+  background: #e3b19c;
+  box-shadow: 0 0 12px rgba(227, 177, 156, 0.8);
+  transform: scale(1.22);
+}
+.rm-looper-pedal {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 144px;
+  padding: 20px 16px;
+  border-radius: 20px;
+  border: 2px solid rgba(212, 191, 143, 0.58);
+  background: radial-gradient(circle at 50% 35%, rgba(212, 191, 143, 0.22), rgba(24, 30, 25, 0.92));
+  color: #fff6e0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+.rm-looper-pedal:active {
+  transform: scale(0.985);
+}
+.rm-looper-pedal.phase-recording,
+.rm-looper-pedal.phase-overdubbing {
+  border-color: rgba(236, 128, 112, 0.85);
+  background: radial-gradient(circle at 50% 35%, rgba(216, 86, 68, 0.34), rgba(38, 18, 16, 0.94));
+  color: #ffe9e4;
+}
+.rm-looper-pedal.phase-playing {
+  border-color: rgba(162, 198, 138, 0.72);
+  background: radial-gradient(circle at 50% 35%, rgba(140, 182, 118, 0.24), rgba(20, 31, 22, 0.94));
+  color: #eef7e6;
+}
+.rm-looper-pedal.phase-count-in,
+.rm-looper-pedal.phase-armed-strum,
+.rm-looper-pedal.phase-armed-overdub,
+.rm-looper-pedal.is-pending {
+  border-color: rgba(235, 196, 120, 0.82);
+  background: radial-gradient(circle at 50% 35%, rgba(220, 174, 92, 0.28), rgba(34, 28, 16, 0.94));
+}
+.rm-looper-pedal-label {
+  font: 600 34px/1.1 var(--font-display);
+  letter-spacing: -0.02em;
+}
+.rm-looper-pedal-sub {
+  font-size: 13px;
+  color: rgba(233, 232, 223, 0.78);
+}
+.rm-looper-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  width: 100%;
+}
+.rm-looper-row button {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 64px;
+  padding: 8px 6px;
+  border-radius: 14px;
+  border: 1px solid rgba(217, 223, 202, 0.24);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e9e8df;
+  font: 500 13.5px var(--font-ui);
+  cursor: pointer;
+  user-select: none;
+}
+.rm-looper-row button:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+.rm-looper-row button.is-on {
+  border-color: rgba(174, 191, 152, 0.6);
+  background: rgba(174, 191, 152, 0.16);
+  color: #e6f2d8;
+}
+.rm-looper-row button.is-stop-live {
+  border-color: rgba(227, 177, 156, 0.55);
+  background: rgba(227, 177, 156, 0.12);
+  color: #f3cbc0;
+}
+.rm-placement-btn {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(217, 223, 202, 0.2);
+  background: rgba(255, 255, 255, 0.03);
+  color: #d6dad0;
+  text-align: left;
+  cursor: pointer;
+}
+.rm-placement-btn.is-on {
+  border-color: rgba(174, 191, 152, 0.48);
+  background: rgba(174, 191, 152, 0.1);
+  color: #e7f0dc;
+}
+.rm-placement-title {
+  font: 500 13px var(--font-ui);
+}
+.rm-placement-hint {
+  font-size: 11.5px;
+  color: #9ca397;
+}
 .rm-sender-wake {
   font-size: 11.5px;
   color: #8f9688;

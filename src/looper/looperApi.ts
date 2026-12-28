@@ -1,6 +1,6 @@
 // What the looper room sees of the looper (useLooper.ts): its state and everything it can be asked to do.
 
-import { type LayerTone, type LayerFx, type BarChoice, type StartMode, type GrooveStyle, type SwitchTriggerMode, type InputChannelMode } from "./presets";
+import { type LayerTone, type LayerFx, type BarChoice, type StartMode, type GrooveStyle, type SwitchTriggerMode, type InputChannelMode, type MicPlacementMode } from "./presets";
 import { type AutotuneSettings } from "./autotune";
 import { type WaveformBucket, type TightenMarker } from "./dsp";
 import { type MonitorMode, type MonitorSettings, type MonitorRuntimeState, type PedalboardState, type MonitorMeters, type MonitorSettingsPatch, type PedalboardPatch } from "./pedalboard";
@@ -109,6 +109,10 @@ export interface LooperApi {
   latencyCalibrated: boolean;
   /** True when the active input is a wireless / Continuity iPhone / Bluetooth microphone. */
   wirelessInput: boolean;
+  /** Mic placement conditioning mode (`auto` enables on-guitar EQ/de-thump for wireless/phone mics). */
+  micPlacementMode: MicPlacementMode;
+  /** Effective state of flat-on-guitar acoustic conditioning & screen-tap thump suppression. */
+  onGuitarActive: boolean;
   // Pickup-switch trigger & input channel state
   switchTrigger: boolean; // effective active state (auto-paused on laptop/room mics)
   switchTriggerMode: SwitchTriggerMode;
@@ -176,6 +180,7 @@ export interface LooperApi {
   toggleSwitchTrigger(): void;
   setSwitchSensitivity(next: SwitchSensitivity): void;
   setInputChannel(next: InputChannelMode): void;
+  setMicPlacementMode(next: MicPlacementMode): void;
   endTakeAtBar(): void;
   pedalPress(): void;
   togglePlayStop(): void;

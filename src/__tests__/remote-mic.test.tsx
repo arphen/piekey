@@ -337,6 +337,63 @@ describe("remote phone microphone transport", () => {
     expect(metricsEvents.some((m) => m.route === "local" && m.rttMs === 14)).toBe(true);
   });
 
+  it("syncs looper state to the phone and forwards phone loop controls and placement toggle", async () => {
+    const receivedCommands: string[] = [];
+    const receivedPlacements: boolean[] = [];
+    const phoneStates: (unknown | null)[] = [];
+
+    const host = createRemoteMicHost({
+      hostName: "Studio Mac",
+      onStream: () => undefined,
+      onLooperCommand: (action) => receivedCommands.push(action),
+      onPlacement: (onGuitar) => receivedPlacements.push(onGuitar),
+    });
+    hosts.push(host);
+    const { url } = await host.start("https://arphen.github.io/piekey/");
+
+    // Publish state before the phone finishes connecting: phone must receive it on connect.
+    const initialState = {
+      open: true,
+      phase: "empty",
+      primaryLabel: "Rec",
+      drumsPlaying: false,
+      layerCount: 0,
+      bpm: 96,
+      beatsPerBar: 4,
+      activeBars: 4,
+      beatIndex: -1,
+      counting: false,
+      pendingCutBars: null,
+      partLabel: "A",
+      onGuitar: true,
+    };
+    host.sendLooperState(initialState);
+
+    const sender = createRemoteMicSender({
+      deviceName: "iPhone",
+      onLooperState: (st) => phoneStates.push(st),
+    });
+    senders.push(sender);
+    await sender.connect(url, makeFakeStream("iphone-looper").stream);
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(phoneStates[phoneStates.length - 1]).toEqual(initialState);
+
+    sender.sendLooperCommand("pedal");
+    sender.sendLooperCommand("stop");
+    sender.sendLooperCommand("undo");
+    sender.sendLooperCommand("drums");
+    sender.sendPlacement(false);
+    await new Promise((r) => setTimeout(r, 25));
+
+    expect(receivedCommands).toEqual(["pedal", "stop", "undo", "drums"]);
+    expect(receivedPlacements).toEqual([false]);
+
+    host.sendLooperState(null);
+    await new Promise((r) => setTimeout(r, 25));
+    expect(phoneStates[phoneStates.length - 1]).toBeNull();
+  });
+
   it("falls back to basic audio constraints when iOS Safari throws NotFoundError on raw constraints", async () => {
     const fallbackStream = makeFakeStream("ios-mic").stream;
     const getUserMedia = vi

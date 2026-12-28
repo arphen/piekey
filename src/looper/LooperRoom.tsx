@@ -124,6 +124,43 @@ export function LooperRoom({ input, onClose, initialBpm = 92 }: LooperRoomProps)
     }
   })();
 
+  const activePartLabel = looper.parts.find((p) => p.id === looper.activePartId)?.label ?? "A";
+  const remoteMic = input.remoteMic;
+  useEffect(() => {
+    if (!remoteMic) return;
+    remoteMic.publishLooperState({
+      open: true,
+      phase: looper.phase,
+      primaryLabel,
+      drumsPlaying: drumsActiveNow,
+      layerCount: looper.layers.length,
+      bpm: looper.bpm,
+      beatsPerBar: looper.beatsPerBar,
+      activeBars: looper.activeBars,
+      beatIndex: looper.beat.active ? looper.beat.index : -1,
+      counting: looper.beat.counting,
+      pendingCutBars: looper.pendingCut?.targetBars ?? null,
+      partLabel: activePartLabel,
+      onGuitar: looper.onGuitarActive,
+    });
+  }, [
+    remoteMic,
+    looper.phase,
+    primaryLabel,
+    drumsActiveNow,
+    looper.layers.length,
+    looper.bpm,
+    looper.beatsPerBar,
+    looper.activeBars,
+    looper.beat.active,
+    looper.beat.index,
+    looper.beat.counting,
+    looper.pendingCut?.targetBars,
+    activePartLabel,
+    looper.onGuitarActive,
+  ]);
+  useEffect(() => () => { remoteMic?.publishLooperState(null); }, [remoteMic]);
+
   const listening = input.status === "listening" && !input.paused;
   const inputText = input.status === "starting"
     ? "Opening…"

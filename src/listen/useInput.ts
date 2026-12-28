@@ -9,6 +9,8 @@ import { applyProfile, loadProfile } from "./calibration";
 import {
   createRemoteMicHost,
   REMOTE_MIC_DEVICE_ID,
+  type RemoteLooperAction,
+  type RemoteLooperState,
   type RemoteMicHost,
   type RemoteMicRoute,
 } from "./remoteMic";
@@ -54,6 +56,9 @@ export interface RemoteMicApi {
   startHosting(): Promise<void>;
   cancelHosting(): void;
   disconnect(): void;
+  subscribeLooperCommand(fn: (action: RemoteLooperAction) => void): () => void;
+  publishLooperState(state: RemoteLooperState | null): void;
+  subscribePlacement(fn: (onGuitar: boolean) => void): () => void;
 }
 
 export interface InputApi {
@@ -206,6 +211,9 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
   const remoteActiveRef = useRef(false);
   const remoteAppUrlRef = useRef(remoteAppUrl);
   remoteAppUrlRef.current = remoteAppUrl;
+  const looperCmdListeners = useRef(new Set<(action: RemoteLooperAction) => void>());
+  const placementListeners = useRef(new Set<(onGuitar: boolean) => void>());
+  const looperStateRef = useRef<RemoteLooperState | null>(null);
 
   const disposeRemoteSink = useCallback(() => {
     const sink = remoteSinkRef.current;
@@ -609,6 +617,14 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
         if (remoteHostRef.current !== host) return;
         setRemotePhoneMuted(muted);
       },
+      onLooperCommand: (action) => {
+        if (remoteHostRef.current !== host) return;
+        looperCmdListeners.current.forEach((fn) => fn(action));
+      },
+      onPlacement: (onGuitar) => {
+        if (remoteHostRef.current !== host) return;
+        placementListeners.current.forEach((fn) => fn(onGuitar));
+      },
       onDisconnect: ({ intentional, message }) => {
         if (remoteHostRef.current !== host) return;
         remoteActiveRef.current = false;
@@ -641,6 +657,7 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
       },
     });
     remoteHostRef.current = host;
+    if (looperStateRef.current) host.sendLooperState(looperStateRef.current);
 
     try {
       const { invite, url } = await host.start(targetUrl);
@@ -737,6 +754,25 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
     return localDevices;
   }, [localDevices, remotePhoneName, remoteStatus]);
 
+  const subscribeLooperCommand = useCallback((fn: (action: RemoteLooperAction) => void) => {
+    looperCmdListeners.current.add(fn);
+    return () => {
+      looperCmdListeners.current.delete(fn);
+    };
+  }, []);
+
+  const publishLooperState = useCallback((state: RemoteLooperState | null) => {
+    looperStateRef.current = state;
+    remoteHostRef.current?.sendLooperState(state);
+  }, []);
+
+  const subscribePlacement = useCallback((fn: (onGuitar: boolean) => void) => {
+    placementListeners.current.add(fn);
+    return () => {
+      placementListeners.current.delete(fn);
+    };
+  }, []);
+
   const remoteMic = useMemo<RemoteMicApi>(
     () => ({
       status: remoteStatus,
@@ -752,6 +788,9 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
       startHosting,
       cancelHosting,
       disconnect: disconnectRemote,
+      subscribeLooperCommand,
+      publishLooperState,
+      subscribePlacement,
     }),
     [
       remoteStatus,
@@ -767,6 +806,9 @@ export function useInput(opts: { fftSize: number; intervalMs: number }): InputAp
       startHosting,
       cancelHosting,
       disconnectRemote,
+      subscribeLooperCommand,
+      publishLooperState,
+      subscribePlacement,
     ],
   );
 
