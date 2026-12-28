@@ -205,7 +205,7 @@ export function buildVocalPhrases(sheet: LeadSheet, tl: Timeline): VocalPhrase[]
       const gap = cur.t - (prev.t + prev.dur);
       const enteredNewSection = cur.bar !== prev.bar && barSection.has(cur.bar);
       const sungBeats = prev.t + prev.dur - first.t;
-      const midWord = Boolean(prev.lyric?.endsWith("-"));
+      const midWord = Boolean(prev.lyric?.trim().endsWith("-"));
       if (
         gap >= PHRASE_REST_GAP_BEATS ||
         enteredNewSection ||
@@ -224,7 +224,7 @@ export function buildVocalPhrases(sheet: LeadSheet, tl: Timeline): VocalPhrase[]
 
 /** Extract timeline-aligned chord symbols for the highway ruler. */
 export function buildChordMarks(sheet: LeadSheet, tl: Timeline, transpose = 0): VocalChordMark[] {
-  const flats = /b|^(F|Dm|Gm|Cm)$/.test(transposeKey(sheet.keySignature, transpose));
+  const flats = /b|^(F|Dm|Gm|Cm|Fm)$/.test(transposeKey(sheet.keySignature, transpose));
   const marks: VocalChordMark[] = [];
   for (const slot of tl.slots) {
     const bar = sheet.bars[slot.bar];

@@ -175,8 +175,14 @@ describe("input lifecycle", () => {
     expect(getUserMedia).toHaveBeenLastCalledWith({ audio: true, video: false });
   });
 
-  it("does not retry getUserMedia when microphone permission is denied", async () => {
+  it("does not retry getUserMedia when microphone permission is denied or hardware is busy", async () => {
     getUserMedia.mockRejectedValueOnce(new DOMException("Permission denied", "NotAllowedError"));
+    await act(async () => input.start());
+    expect(input.status).toBe("error");
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+
+    getUserMedia.mockClear();
+    getUserMedia.mockRejectedValueOnce(new DOMException("Could not start audio source", "NotReadableError"));
     await act(async () => input.start());
     expect(input.status).toBe("error");
     expect(getUserMedia).toHaveBeenCalledTimes(1);

@@ -139,7 +139,14 @@ export class Renderer {
     release(gl, this.curl); release(gl, this.divergence);
     this.curl = target(gl, sw, sh, r);
     this.divergence = target(gl, sw, sh, r);
-    if (!complete(gl, this.velocity.read) || !complete(gl, this.dye.read)) throw new Error("half-float render targets are incomplete");
+    if (
+      !complete(gl, this.velocity.read) ||
+      !complete(gl, this.pressure.read) ||
+      !complete(gl, this.heat.read) ||
+      !complete(gl, this.curl) ||
+      !complete(gl, this.divergence) ||
+      !complete(gl, this.dye.read)
+    ) throw new Error("half-float render targets are incomplete");
   }
 
   private uniform(u: Program, name: string): WebGLUniformLocation | null { return u.uniforms.get(name) ?? null; }

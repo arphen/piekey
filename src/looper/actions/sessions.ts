@@ -318,8 +318,9 @@ export function saveSessionCopy(core: LooperCore): void {
     .trim();
   const copyName = `${base || "Loop"} (copy)`.slice(0, 48);
   clearPendingSaveTimer(core);
-  void persistActiveSession(core, { forceNewId: true, overrideName: copyName }).then(() => {
-    setStatusNote(`Saved copy "${copyName}" to Library.`);
+  void persistActiveSession(core, { forceNewId: true, overrideName: copyName }).then((ok) => {
+    if (!core.alive) return;
+    setStatusNote(ok ? `Saved copy "${copyName}" to Library.` : "Could not save copy — check browser storage space.");
   });
 }
 
@@ -333,9 +334,16 @@ export function newSession(core: LooperCore): void {
 
 export function loadSavedSession(core: LooperCore, sessionId: string): void {
   const { setError, setLibrarySessions } = core.set;
-  if (core.now.phase === "calibrating" || core.now.phase === "recording" || core.now.phase === "overdubbing") {
+  if (
+    core.now.phase === "calibrating" ||
+    core.now.phase === "count-in" ||
+    core.now.phase === "recording" ||
+    core.now.phase === "armed-overdub" ||
+    core.now.phase === "overdubbing"
+  ) {
     return;
   }
+  core.actionGen++;
   const gen = ++core.sessionLoadGen; // from the click on: a loop asked for earlier must not arrive over this one
   leaveWorkspace(core, () => void (async () => {
     if (core.sessionLoadGen !== gen) return;

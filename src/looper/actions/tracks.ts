@@ -13,9 +13,36 @@ import { rescalePartToBars, selectPart, shrinkLoopLength } from "./songParts";
 import { clearPoll, clearTailTimers, getActivePart, hasAnyRecordedLayers, rememberRemovedTrack, setRemoved, syncPublicLayers } from "./stage";
 import { processAndPushLayer, referenceTransients } from "./trackSound";
 
+function clearEmptyPartState(core: LooperCore, active: { barHistory: number[] }, note: string): void {
+  const { setDrumsPlaying, setQueuedPartIdState, setQueuedRecordNewState, setPendingCut, setBlocks, setArrangementModeState, setSoloBlockId, setBeat, setPhase, setStatusNote } = core.set;
+  active.barHistory = [];
+  clearPoll(core);
+  clearTailTimers(core);
+  if (core.job?.openingLayerId) core.engine.removeLayer(core.job.openingLayerId);
+  core.job = null;
+  core.engine.endCaptureRetention();
+  core.engine.setCountOutBoundary(null);
+  core.engine.stopTransport();
+  core.drumsPlaying = false;
+  setDrumsPlaying(false);
+  core.queuedPartId = null;
+  core.queuedRecordNew = false;
+  setQueuedPartIdState(null);
+  setQueuedRecordNewState(false);
+  setPendingCut(null);
+  setBlocks([]);
+  setArrangementModeState(false);
+  setSoloBlockId(null);
+  setBeat(IDLE_BEAT);
+  setPhase("empty");
+  syncPublicLayers(core);
+  if (hasAnyRecordedLayers(core)) scheduleAutoSave(core);
+  setStatusNote(note);
+}
+
 export function undoLayer(core: LooperCore): void {
   const { soloId } = core.now;
-  const { setSoloId, setBlocks, setDrumsPlaying, setQueuedPartIdState, setQueuedRecordNewState, setPendingCut, setArrangementModeState, setSoloBlockId, setBeat, setPhase, setStatusNote } = core.set;
+  const { setSoloId, setBlocks, setStatusNote } = core.set;
   const engine = core.engine;
   const active = getActivePart(core);
   if (active.layers.length === 0) return;
@@ -37,27 +64,7 @@ export function undoLayer(core: LooperCore): void {
   setBlocks((prev) => removeLayerFromArrangement(prev, last.id));
 
   if (active.layers.length === 0) {
-    active.barHistory = [];
-    clearPoll(core);
-    clearTailTimers(core);
-    if (core.job?.openingLayerId) engine.removeLayer(core.job.openingLayerId);
-    core.job = null;
-    engine.stopTransport();
-    core.drumsPlaying = false;
-    setDrumsPlaying(false);
-    core.queuedPartId = null;
-    core.queuedRecordNew = false;
-    setQueuedPartIdState(null);
-    setQueuedRecordNewState(false);
-    setPendingCut(null);
-    setBlocks([]);
-    setArrangementModeState(false);
-    setSoloBlockId(null);
-    setBeat(IDLE_BEAT);
-    setPhase("empty");
-    syncPublicLayers(core);
-    if (hasAnyRecordedLayers(core)) scheduleAutoSave(core);
-    setStatusNote(`Cleared last track in ${active.label}.`);
+    clearEmptyPartState(core, active, `Cleared last track in ${active.label}.`);
     return;
   }
 
@@ -193,7 +200,7 @@ export function toggleSolo(core: LooperCore, id: string): void {
 
 export function removeLayer(core: LooperCore, id: string): void {
   const { soloId } = core.now;
-  const { setSoloId, setBlocks, setDrumsPlaying, setPendingCut, setArrangementModeState, setSoloBlockId, setBeat, setPhase, setStatusNote } = core.set;
+  const { setSoloId, setBlocks, setStatusNote } = core.set;
   const active = getActivePart(core);
   const removed = active.layers.find((l) => l.id === id);
   if (!removed) return;
@@ -207,19 +214,7 @@ export function removeLayer(core: LooperCore, id: string): void {
   }
   setBlocks((prev) => removeLayerFromArrangement(prev, id));
   if (active.layers.length === 0) {
-    active.barHistory = [];
-    core.engine.stopTransport();
-    core.drumsPlaying = false;
-    setDrumsPlaying(false);
-    setPendingCut(null);
-    setBlocks([]);
-    setArrangementModeState(false);
-    setSoloBlockId(null);
-    setBeat(IDLE_BEAT);
-    setPhase("empty");
-    syncPublicLayers(core);
-    if (hasAnyRecordedLayers(core)) scheduleAutoSave(core);
-    setStatusNote(`All tracks removed from ${active.label}.`);
+    clearEmptyPartState(core, active, `All tracks removed from ${active.label}.`);
     return;
   }
   // Deleting the long overdub that expanded the loop automatically restores the shorter base loop!

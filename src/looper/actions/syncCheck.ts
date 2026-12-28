@@ -11,6 +11,7 @@ import { prepareForRecording } from "./recording";
 /** Built-in 10-click Sync Check: measures round-trip hardware lag using Piekey's proven `fitLatency`. */
 export function cancelCalibration(core: LooperCore): void {
   const { setCalibration, setPhase } = core.set;
+  core.actionGen++;
   core.calibCleanup?.();
   core.calibCleanup = null;
   setCalibration(null);
@@ -21,9 +22,10 @@ export function cancelCalibration(core: LooperCore): void {
 
 export function startCalibration(core: LooperCore): void {
   const { setPhase, setCalibration, setOffsetTrimState, setCalibRevision, setStatusNote } = core.set;
+  const gen = ++core.actionGen;
   void (async () => {
     const ok = await prepareForRecording(core);
-    if (!ok) return;
+    if (!ok || !core.alive || !core.now.active || core.actionGen !== gen) return;
     const engine = core.engine;
     engine.stopTransport();
     core.calibCleanup?.();

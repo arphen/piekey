@@ -245,6 +245,16 @@ export function mixTrim(audibleTracks: number): number {
   return 1 / Math.sqrt(1 + Math.max(0, audibleTracks - 1) * 0.35);
 }
 
+/**
+ * Keeps a mono track through a mono StereoPannerNode at 0 dB in the center (1.0, 1.0)
+ * and 0 dB hard-panned (1.0, 0.0) — matching live monitoring and mono export without +6 dB stereo-upmix clipping.
+ */
+export function studioPanTrim(pan: number): number {
+  const clamped = Math.max(-1, Math.min(1, pan));
+  const angle = ((clamped + 1) * Math.PI) / 4;
+  return 1 / Math.max(Math.cos(angle), Math.sin(angle));
+}
+
 /** Returns true when exporting this project needs stereo (panning, room reverb, or multi-track width). */
 export function needsStereoExport(meta: StudioRecordingMeta, soloId: string | null): boolean {
   const active = meta.tracks.filter((t) => (soloId ? t.id === soloId : !t.muted));

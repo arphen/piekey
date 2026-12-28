@@ -222,7 +222,7 @@ vec3 cell(vec2 P, vec2 v, vec2 dx, vec2 dy) {
   mat2 turn = mat2(cos(a), sin(a), -sin(a), cos(a));
   const vec2 S = vec2(0.42, 0.315); // square photo pixels in a 3:4 frame
   vec2 uv = clamp(vec2(0.5, 0.5 + (h.y - 0.5) * 0.20) + turn * d * S, 0.01, 0.99);
-  int id = int(mod(floor(v.x + 0.5) + 3.0 * floor(v.y + 0.5), 7.0) + 0.5);
+  int id = clamp(int(mod(floor(v.x + 0.5) + 3.0 * floor(v.y + 0.5), 7.0) + 0.5), 0, 6);
   return textureGrad(uPhotos, vec3(uv, float(uSlot[id])), turn * dx * S, turn * dy * S).rgb;
 }
 
@@ -451,12 +451,14 @@ void main() {
   vec2 viewTilt = vec2(sin(t * 0.14 + p.y * 0.55), cos(t * 0.11 - p.x * 0.55)) * (0.55 + 0.30 * geoDepth);
   vec2 parallax = (hMacro - 0.34) * viewTilt * (0.008 + 0.022 * geoDepth) * mix(1.0, 0.88 + 0.20 * stageRelief, stageMix);
   vec2 at = uv - parallax / asp;
+  vec2 atDx = dFdx(at);
+  vec2 atDy = dFdy(at);
   vec4 here = texture(uPond, at);
   vec3 raw = here.rgb;
   float hLive = here.a * ${HEIGHT_SCALE.toFixed(1)};
   if (geoDepth > 0.28 && slope > 0.12) {
     vec2 ridge = grad / (length(grad) + 1e-4) * (0.002 + 0.0045 * zone) * smoothstep(0.28, 0.95, geoDepth) * slope;
-    vec3 fwd = texture(uPond, at + ridge / asp).rgb;
+    vec3 fwd = textureGrad(uPond, at + ridge / asp, atDx, atDy).rgb;
     raw = vec3(mix(raw.r, max(2.0 * raw.r - fwd.r, 0.0), 0.18), raw.g, mix(raw.b, fwd.b, 0.44));
   }
   if (hasTex < 0.5) {

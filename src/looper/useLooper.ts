@@ -247,10 +247,20 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
         core.saveTimer = null;
         void persistActiveSession(core);
       }
+      core.actionGen++;
+      clearPoll(core);
+      clearTailTimers(core);
+      core.calibCleanup?.();
+      core.calibCleanup = null;
+      if (core.job?.openingLayerId) engine.removeLayer(core.job.openingLayerId);
+      core.job = null;
+      engine.endCaptureRetention();
+      engine.setCountOutBoundary(null);
       engine.stopTransport();
       engine.setMonitor(false);
       core.drumsPlaying = false;
       setDrumsPlaying(false);
+      setPhase(core.layers.length > 0 ? "stopped" : "empty");
     }
   }, [core, active, inputReady, input]);
   useEffect(() => resumeLastSession(core), [core, active]);
@@ -281,6 +291,7 @@ export function useLooper(input: InputApi, initialBpm = 92, active = true): Loop
     core.alive = true;
     return () => {
       core.alive = false;
+      core.actionGen++;
       if (core.saveTimer !== null) {
         window.clearTimeout(core.saveTimer);
         core.saveTimer = null;

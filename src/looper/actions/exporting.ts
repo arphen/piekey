@@ -18,7 +18,7 @@ export function renderWav(core: LooperCore): void {
       layers: p.layers.map(toPlaybackConfig),
     }));
     setStatusNote(`Rendering chained ${recordedParts.length}-part song WAV…`);
-    void engine.exportPartsWavWithFx(sections).then((bytes) => {
+    void engine.exportPartsWavWithFx(sections, s.bpm).then((bytes) => {
       if (!bytes) return;
       const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "audio/wav" });
       downloadBlob(blob, `piekey-song-${s.bpm}bpm-${recordedParts.length}parts.wav`);

@@ -11,6 +11,7 @@ import {
   mixTrim,
   needsStereoExport,
   STUDIO_TONES,
+  studioPanTrim,
   type StudioRecordingMeta,
 } from "./model";
 
@@ -127,11 +128,12 @@ function renderMixPureJs(
 
     const trackStart = Math.round(Math.max(0, track.offsetS) * sr);
     const gain = Math.max(0, track.volume) * trim;
-    // Playback's panning: both sides at full level in the middle
+    // Mono equal-power pan law compensated by studioPanTrim: 0 dB centered (1, 1) and 0 dB hard-panned (1, 0)
     const pan = Math.max(-1, Math.min(1, track.pan));
-    const angle = ((pan <= 0 ? pan + 1 : pan) * Math.PI) / 2;
-    const gL = stereo ? gain * (Math.cos(angle) + (pan <= 0 ? 1 : 0)) : gain;
-    const gR = stereo ? gain * (Math.sin(angle) + (pan <= 0 ? 0 : 1)) : 0;
+    const angle = ((pan + 1) * Math.PI) / 4;
+    const panGain = gain * studioPanTrim(pan);
+    const gL = stereo ? panGain * Math.cos(angle) : gain;
+    const gR = stereo ? panGain * Math.sin(angle) : 0;
 
     for (let i = 0; i < totalSamples; i++) {
       const srcIdx = startSample + i - trackStart;
@@ -220,12 +222,13 @@ export async function renderProjectMix(
       high.connect(gain);
 
       if (stereo && typeof offline.createStereoPanner === "function") {
+        const pan = Math.max(-1, Math.min(1, track.pan));
+        const panGain = offline.createGain();
+        panGain.gain.value = studioPanTrim(pan);
         const panner = offline.createStereoPanner();
-        // As playback's panner, which always works in stereo: by itself this one takes 3 dB off a mono track
-        panner.channelCount = 2;
-        panner.channelCountMode = "explicit";
-        panner.pan.value = Math.max(-1, Math.min(1, track.pan));
-        gain.connect(panner);
+        panner.pan.value = pan;
+        gain.connect(panGain);
+        panGain.connect(panner);
         panner.connect(offline.destination);
       } else {
         gain.connect(offline.destination);

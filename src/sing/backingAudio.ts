@@ -125,7 +125,11 @@ export class BackingAudioPlayer {
 
   private stopAt(source: AudioBufferSourceNode, time: number): void {
     this.sounding.set(source, time);
-    source.stop(time);
+    try {
+      source.stop(time);
+    } catch {
+      this.sounding.delete(source);
+    }
   }
 
   /** Let go of the current source at context time `at` (left out: at once), or earlier where it was to fall silent already. */

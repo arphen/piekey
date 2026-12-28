@@ -473,9 +473,10 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
         const expired = Date.now() >= invite.expiresAt;
         const resuming = resumeKeys;
         const resume = typeof msg.resume === "string" ? msg.resume : null;
+        const closeSoon = () => setTimeout(() => { try { conn.close(); } catch { /* ignore */ } }, 50);
         if (expired && (!resuming.length || resume === null)) {
           sendJson(conn, { type: "reject", reason: "expired" });
-          conn.close();
+          closeSoon();
           return;
         }
         const phoneNonce = msg.nonce;
@@ -491,12 +492,12 @@ export function createRemoteMicHost(callbacks: RemoteMicHostCallbacks): RemoteMi
             if (gone()) { conn.close(); return; }
             if (expired && known === undefined) {
               sendJson(conn, { type: "reject", reason: "expired" });
-              conn.close();
+              closeSoon();
               return;
             }
             if (!equalStrings(expected, msg.proof as string)) {
               sendJson(conn, { type: "reject", reason: "unauthorized" });
-              conn.close();
+              closeSoon();
               return;
             }
             const callToken = randomCode(16);

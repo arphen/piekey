@@ -86,30 +86,45 @@ export class LagoonRenderer {
   private ms: number | null = null;
   private readonly splatA = new Float32Array(MAX_SPLATS * 4);
   private readonly splatB = new Float32Array(MAX_SPLATS * 2);
+  private disposed = false;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.fine = Boolean(gl.getExtension("EXT_color_buffer_float") && gl.getExtension("OES_texture_float_linear"));
-    const make = (fragment: string) => compile(gl, S.VERTEX, fragment);
-    this.p = {
-      velocity: make(S.VELOCITY), divergence: make(S.DIVERGENCE), pressure: make(S.PRESSURE), gradient: make(S.GRADIENT),
-      carry: make(S.CARRY), pond: make(S.POND), reliefX: make(S.RELIEF_X), reliefY: make(S.RELIEF_Y), slope: make(S.SLOPE), surface: make(S.SURFACE),
+    const built: Program[] = [];
+    const make = (fragment: string) => {
+      const program = compile(gl, S.VERTEX, fragment);
+      built.push(program);
+      return program;
     };
-    this.timer = gl.getExtension("EXT_disjoint_timer_query_webgl2") as typeof this.timer;
-    const vao = gl.createVertexArray();
-    const photos = gl.createTexture();
-    if (!vao || !photos) throw new Error("lagoon");
-    this.vao = vao;
-    this.photos = photos;
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, photos);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 9, gl.RGBA8, PHOTO_W, PHOTO_H, 7);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    // Where the current draws algae out into threads, keep the threads.
-    const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
-    if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+    let vao: WebGLVertexArrayObject | null = null;
+    let photos: WebGLTexture | null = null;
+    try {
+      this.p = {
+        velocity: make(S.VELOCITY), divergence: make(S.DIVERGENCE), pressure: make(S.PRESSURE), gradient: make(S.GRADIENT),
+        carry: make(S.CARRY), pond: make(S.POND), reliefX: make(S.RELIEF_X), reliefY: make(S.RELIEF_Y), slope: make(S.SLOPE), surface: make(S.SURFACE),
+      };
+      this.timer = gl.getExtension("EXT_disjoint_timer_query_webgl2") as typeof this.timer;
+      vao = gl.createVertexArray();
+      photos = gl.createTexture();
+      if (!vao || !photos) throw new Error("lagoon");
+      this.vao = vao;
+      this.photos = photos;
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, photos);
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 9, gl.RGBA8, PHOTO_W, PHOTO_H, 7);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      // Where the current draws algae out into threads, keep the threads.
+      const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
+      if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+    } catch (error) {
+      if (photos) gl.deleteTexture(photos);
+      if (vao) gl.deleteVertexArray(vao);
+      built.forEach((program) => gl.deleteProgram(program.program));
+      throw error;
+    }
   }
 
   /** What the last measured picture cost the GPU, where the browser will say. Never waited for. */
@@ -145,7 +160,12 @@ export class LagoonRenderer {
       const places = this.fine && f.rgba32 ? { ...f.rgba32, filter: gl.LINEAR } : f.rgba;
       this.carried = pair(gl, cw * 3, CURRENT_H * 3, places);
       this.clock = startClock();
-      if (!complete(gl, this.velocity.read) || !complete(gl, this.carried.read)) throw new Error("lagoon: float targets are incomplete");
+      if (
+        !complete(gl, this.velocity.read) ||
+        !complete(gl, this.pressure.read) ||
+        !complete(gl, this.divergence) ||
+        !complete(gl, this.carried.read)
+      ) throw new Error("lagoon: float targets are incomplete");
     }
     [this.pond, this.reliefA, this.reliefB, this.relief].forEach((x) => release(gl, x));
     const pw = Math.max(8, Math.round(this.width * pondScale));
@@ -290,10 +310,13 @@ export class LagoonRenderer {
   }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     const gl = this.gl;
     [this.velocity, this.pressure, this.carried].forEach((x) => releasePair(gl, x));
     [this.divergence, this.pond, this.reliefA, this.reliefB, this.relief].forEach((x) => release(gl, x));
     gl.deleteQuery(this.query);
+    this.query = null;
     gl.deleteTexture(this.photos);
     gl.deleteVertexArray(this.vao);
     Object.values(this.p).forEach((program) => gl.deleteProgram(program.program));

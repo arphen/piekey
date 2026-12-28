@@ -169,6 +169,22 @@ describe("studio takes", () => {
     e.dispose();
   });
 
+  it("pads mid-take audio-thread dropout gaps so post-dropout audio stays aligned", async () => {
+    const e = new StudioAudioEngine();
+    await e.init();
+    e.beginCapture();
+    inside(e).ingestChunk(1000, new Float32Array(512).fill(0.25));
+    // Simulate a 256-sample forward jump flushed by the capture worklet on dropout.
+    inside(e).ingestChunk(1768, new Float32Array(512).fill(0.5));
+    const take = e.finishCapture(false);
+    expect(take.samples.length).toBe(1280);
+    expect(take.samples[511]).toBe(0.25);
+    expect(take.samples[512]).toBe(0);
+    expect(take.samples[767]).toBe(0);
+    expect(take.samples[768]).toBe(0.5);
+    e.dispose();
+  });
+
   it("numbers its blocks in a row and lets hiss alone not change the channel", () => {
     type Processor = { process(inputs: Float32Array[][]): boolean };
     const sent: { startFrame: number; data: Float32Array }[] = [];
@@ -241,17 +257,23 @@ describe("looper tracks with drive", () => {
 });
 
 describe("studio export", () => {
-  const peakOf = async (n: number, tone: "raw" | "room") => {
+  const peakOf = async (n: number, tone: "raw" | "room", pan = 0) => {
     const samples = Float32Array.from({ length: SR }, (_, i) => 0.2 * Math.sin((2 * Math.PI * 1000 * i) / SR));
-    const tracks = Array.from({ length: n }, (_, i) => ({ ...track(`t${i}`, { tone }), name: "", createdAt: 0, durationS: 1, peaks: [] }));
+    const tracks = Array.from({ length: n }, (_, i) => ({ ...track(`t${i}`, { tone, pan }), name: "", createdAt: 0, durationS: 1, peaks: [] }));
     const meta: StudioRecordingMeta = { id: "r", title: "", createdAt: 0, updatedAt: 0, sampleRate: SR, durationS: 1, trimStartS: 0, trimEndS: 1, normalize: false, bpm: null, tracks };
     const mix = await renderProjectMix(meta, new Map(tracks.map((t) => [t.id, { sampleRate: SR, samples }])));
-    return mix.left.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    return {
+      left: mix.left.reduce((m, v) => Math.max(m, Math.abs(v)), 0),
+      right: mix.right ? mix.right.reduce((m, v) => Math.max(m, Math.abs(v)), 0) : 0,
+    };
   };
-  it("has playback's levels: full in the middle, turned down gently as tracks stack", async () => {
-    const one = await peakOf(1, "raw");
+  it("has playback's levels: full in the middle, 0 dB hard-panned, turned down gently as tracks stack", async () => {
+    const one = (await peakOf(1, "raw")).left;
     expect(one).toBeCloseTo(0.2, 2);
-    expect((await peakOf(1, "room")) / one).toBeGreaterThan(0.95); // a stereo file is no quieter
-    expect((await peakOf(2, "raw")) / one).toBeCloseTo(2 / Math.sqrt(1.35), 2);
+    expect((await peakOf(1, "room")).left / one).toBeGreaterThan(0.95); // a stereo file is no quieter
+    const hardLeft = await peakOf(1, "raw", -1);
+    expect(hardLeft.left / one).toBeCloseTo(1, 2); // never +6 dB stereo-upmix boost on hard pan
+    expect(hardLeft.right).toBeCloseTo(0, 4);
+    expect((await peakOf(2, "raw")).left / one).toBeCloseTo(2 / Math.sqrt(1.35), 2);
   });
 });

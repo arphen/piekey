@@ -298,6 +298,7 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
   const verdictRef = useRef<VerdictBanner | null>(null);
   const lastSungBeatRef = useRef<number | null>(null); // null: this pass has not begun to be judged
   const lastHeardBeatRef = useRef<number | null>(null); // the same without the lag of being heard
+  const lastHeardAtRef = useRef<number | null>(null); // frame.now (ms) when lastHeardBeatRef was sampled
   const startedAtRef = useRef(0);
   const runningRef = useRef(false); // a run that has not been stopped by hand or judged yet
   const runRangeRef = useRef<{ from: number; to: number; loop: boolean }>({ from: 0, to: timeline.total, loop: false });
@@ -319,6 +320,8 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
     liveCentsErrRef.current = null;
     verdictRef.current = null;
     lastSungBeatRef.current = null;
+    lastHeardBeatRef.current = null;
+    lastHeardAtRef.current = null;
     trackerRef.current.reset();
     setHud(EMPTY_HUD);
   }, [timeline, phrases]); // eslint-disable-line react-hooks/exhaustive-deps -- tolerance/octaveFree update live below
@@ -390,6 +393,8 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
     const before = sc.phraseScores.size;
     const result = sc.finish(runRangeRef.current.to);
     lastSungBeatRef.current = null;
+    lastHeardBeatRef.current = null;
+    lastHeardAtRef.current = null;
     if (!result.heard) return; // listening to it once is not a pass
     setPasses((prev) => [...prev, result.accuracyPct].slice(-MAX_PASSES));
     if (sc.phraseScores.size > before) verdictRef.current = verdictFromPhraseScore([...sc.phraseScores.values()].pop()!);
@@ -415,15 +420,16 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
 
   /** Whether the last line has been sung: an outro need not be sat through. */
   const allSung = useCallback(() => {
-    const { phrases: lines, timeline: tl, bpm: tempo } = live.current;
+    const { phrases: lines, timeline: tl, bpm: tempo, prefs: p } = live.current;
     const range = runRangeRef.current;
     if (range.loop) return false;
     const end = Math.min(range.to, lines.length ? lines[lines.length - 1].endBeat : tl.total);
     // What is judged trails what sounds by a beat or more at a fast tempo: the end counts from what sounded
     const heard = lastHeardBeatRef.current ?? lastSungBeatRef.current;
     if (heard !== null) return heard >= end - 0.5;
-    // Nothing at all came in from the microphone: over if it has played for as long as it lasts
-    return performance.now() - startedAtRef.current >= ((end - range.from) * 60_000) / tempo - 250;
+    // Nothing at all came in from the microphone: over if it has played for as long as it lasts (excluding count-in)
+    const countInBeats = p.countIn ? (tl.slots[slotIndexAtBeat(tl, range.from)]?.beats ?? 4) : 0;
+    return performance.now() - startedAtRef.current >= ((countInBeats + end - range.from) * 60_000) / tempo - 250;
   }, []);
 
   useEffect(() => {
@@ -448,36 +454,58 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
       const heard = l.playing ? l.beatAt(true) : null;
       const range = runRangeRef.current;
 
+      const scoreAt = (sung: number) => {
+        if (lastSungBeatRef.current === null) {
+          sc.reset(range.from, range.to);
+          noteStatesRef.current = sc.noteStates;
+          traceRef.current = [];
+          lastSungBeatRef.current = sung;
+        }
+        // A late frame says what is sung now, not what was sung all the time it was missing
+        const dt = Math.max(0, Math.min((MAX_FRAME_S * l.bpm) / 60, sung - lastSungBeatRef.current));
+        lastSungBeatRef.current = Math.max(sung, lastSungBeatRef.current);
+        const ev = sc.step(sung, dt, tracked);
+        activeTargetRef.current = ev.activeTargetIndex;
+        liveCentsErrRef.current = ev.centsError;
+        if (ev.phraseEvent) verdictRef.current = sc.summary().heard ? verdictFromPhraseScore(ev.phraseEvent) : null;
+        traceRef.current.push({ beat: sung, midiFloat: tracked.voiced ? tracked.midiFloat : null, quality: ev.tier });
+        if (traceRef.current.length > MAX_TRACE_POINTS) traceRef.current.splice(0, traceRef.current.length - MAX_TRACE_POINTS);
+      };
+
+      const lagBeats = ((pitchAgeMs(tracked.frequency, inputLag()) / 1000 + PAINT_LEAD_S) * l.bpm) / 60;
+
       if (heard === null) {
-        // Between passes, counted in, or stopped
-        if (l.playing && range.loop && lastSungBeatRef.current !== null) endPass();
-        activeTargetRef.current = null;
-        liveCentsErrRef.current = null;
+        // Between passes, counted in, or stopped — in a loop turnaround, let the trailing latency window finish arriving
+        if (l.playing && range.loop && lastSungBeatRef.current !== null) {
+          const projectedHeard =
+            lastHeardBeatRef.current !== null && lastHeardAtRef.current !== null
+              ? lastHeardBeatRef.current + ((frame.now - lastHeardAtRef.current) / 1000) * (l.bpm / 60)
+              : null;
+          const sung = projectedHeard !== null ? projectedHeard - lagBeats : range.to;
+          if (sung < range.to) {
+            scoreAt(sung);
+          } else {
+            if (lastSungBeatRef.current < range.to) scoreAt(range.to);
+            endPass();
+            activeTargetRef.current = null;
+            liveCentsErrRef.current = null;
+          }
+        } else {
+          activeTargetRef.current = null;
+          liveCentsErrRef.current = null;
+        }
       } else {
         // What the frame holds was sung a moment ago: judge it, and draw it, where the music was then.
-        const sung = heard - ((pitchAgeMs(tracked.frequency, inputLag()) / 1000 + PAINT_LEAD_S) * l.bpm) / 60;
+        const sung = heard - lagBeats;
         const last = lastSungBeatRef.current;
         if (range.loop && last !== null && sung < last - 1.5) endPass();
-        if (sung >= range.from) {
-          if (lastSungBeatRef.current === null) {
-            sc.reset(range.from, range.to);
-            noteStatesRef.current = sc.noteStates;
-            traceRef.current = [];
-            lastSungBeatRef.current = sung;
-          }
-          // A late frame says what is sung now, not what was sung all the time it was missing
-          const dt = Math.max(0, Math.min((MAX_FRAME_S * l.bpm) / 60, sung - lastSungBeatRef.current));
-          lastSungBeatRef.current = Math.max(sung, lastSungBeatRef.current);
-          const ev = sc.step(sung, dt, tracked);
-          activeTargetRef.current = ev.activeTargetIndex;
-          liveCentsErrRef.current = ev.centsError;
-          if (ev.phraseEvent) verdictRef.current = sc.summary().heard ? verdictFromPhraseScore(ev.phraseEvent) : null;
-          traceRef.current.push({ beat: sung, midiFloat: tracked.voiced ? tracked.midiFloat : null, quality: ev.tier });
-          if (traceRef.current.length > MAX_TRACE_POINTS) traceRef.current.splice(0, traceRef.current.length - MAX_TRACE_POINTS);
-        }
+        if (sung >= range.from) scoreAt(sung);
       }
 
-      if (heard !== null) lastHeardBeatRef.current = heard;
+      if (heard !== null) {
+        lastHeardBeatRef.current = heard;
+        lastHeardAtRef.current = frame.now;
+      }
       if (l.playing && heard !== null && frame.now - lastHudPush >= HUD_MS) {
         lastHudPush = frame.now;
         pushHud(sc, heard);
@@ -504,6 +532,7 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
       verdictRef.current = null;
       lastSungBeatRef.current = null;
       lastHeardBeatRef.current = null;
+      lastHeardAtRef.current = null;
       setSummary(null);
       setError(null);
       setPasses([]);
@@ -520,7 +549,7 @@ export function useSing(input: InputApi, initialTuneId?: string | null): SingApi
   useEffect(() => {
     const at = resumeRef.current;
     resumeRef.current = null;
-    if (at !== null) startPlayback(at);
+    if (at !== null) startPlayback(at, undefined, loopRange ? at : undefined);
   }, [timeline]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new timeline resumes
 
   const setTranspose = useCallback(

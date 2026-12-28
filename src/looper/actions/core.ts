@@ -58,6 +58,7 @@ export interface LooperCore {
   dirtyAudioIds: Set<string>;
   saveTimer: number | null;
   sessionLoadGen: number;
+  actionGen: number;
   hydrating: boolean;
   engineLayersSynced: boolean;
   parts: InternalPart[];
@@ -176,6 +177,7 @@ export function createLooperCore(): LooperCore {
     dirtyAudioIds: new Set(),
     saveTimer: null,
     sessionLoadGen: 0,
+    actionGen: 0,
     hydrating: false,
     engineLayersSynced: true,
     parts: [{ id: "part-1", label: "A", name: "Verse", bars: 4, repeats: 1, groove: true, barHistory: [], layers: [] }],

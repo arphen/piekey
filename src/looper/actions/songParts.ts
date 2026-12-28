@@ -31,8 +31,10 @@ export function selectPart(core: LooperCore, partId: string): void {
   if (p === "playing") {
     const willRec = target.layers.length === 0;
     if (willRec) {
+      const gen = ++core.actionGen;
       void prepareForRecording(core).then((ok) => {
-        if (!ok) return;
+        if (!ok || !core.alive || !core.now.active || core.actionGen !== gen || core.now.phase !== "playing") return;
+        if (!core.parts.some((part) => part.id === target.id)) return;
         core.queuedPartId = target.id;
         core.queuedRecordNew = true;
         setQueuedPartIdState(target.id);
@@ -106,8 +108,10 @@ export function startNewPart(core: LooperCore): void {
   syncPublicLayers(core);
 
   if (p === "playing") {
+    const gen = ++core.actionGen;
     void prepareForRecording(core).then((ok) => {
-      if (!ok) return;
+      if (!ok || !core.alive || !core.now.active || core.actionGen !== gen || core.now.phase !== "playing") return;
+      if (!core.parts.some((part) => part.id === newPart.id)) return;
       core.queuedPartId = newPart.id;
       core.queuedRecordNew = true;
       setQueuedPartIdState(newPart.id);
@@ -152,6 +156,8 @@ export function updatePart(core: LooperCore, partId: string, patch: { name?: str
 
 export function removePart(core: LooperCore, partId: string): void {
   const { setQueuedPartIdState, setQueuedRecordNewState, setActivePartIdState, setActiveBars, setSoloId, setDrumsPlaying, setBeat, setPhase } = core.set;
+  const p = core.now.phase;
+  if (p === "calibrating" || p === "count-in" || p === "recording" || p === "armed-overdub" || p === "overdubbing") return;
   if (core.parts.length <= 1) return;
   const idx = core.parts.findIndex((p) => p.id === partId);
   if (idx < 0) return;

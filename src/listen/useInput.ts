@@ -152,8 +152,8 @@ async function openStream(
       if (isStale()) return null;
       lastError = err;
       const name = err instanceof DOMException || err instanceof Error ? err.name : "";
-      // Stop immediately on explicit permission denial; fall back for unsupported constraints on mobile Safari.
-      if (name === "NotAllowedError" || name === "SecurityError") throw err;
+      // Stop immediately on explicit permission denial or busy hardware; fall back for unsupported constraints on mobile Safari.
+      if (name === "NotAllowedError" || name === "SecurityError" || name === "NotReadableError") throw err;
     }
   }
   throw lastError;

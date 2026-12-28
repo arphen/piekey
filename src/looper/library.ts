@@ -294,8 +294,11 @@ export async function listLoopSessions(): Promise<LoopSessionSummary[]> {
       const idbIds = new Set<string>();
       for (const row of rows) {
         idbIds.add(row.id);
-        memorySessions.set(row.id, row);
-        byId.set(row.id, summarizeLoopSession(row));
+        const cached = memorySessions.get(row.id);
+        if (!cached || row.updatedAt >= cached.updatedAt) {
+          memorySessions.set(row.id, row);
+          byId.set(row.id, summarizeLoopSession(row));
+        }
       }
       for (const id of [...byId.keys()]) {
         if (!idbIds.has(id) && !memorySessions.has(id)) {

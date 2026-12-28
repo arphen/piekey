@@ -435,6 +435,7 @@ export default function MainApp() {
     const dir: TransitionKind = diff > 0 ? "right" : diff < 0 ? "left" : "fade";
     toolsRef.current = tool;
     transitionScreen(dir, () => {
+      if (room) setRoom(null); // drop an empty or still-loading PracticeRoom so two PracticeWindowBoundaries never race
       setNavDir(dir);
       setToolsTool(tool);
     }, { waitSelector: stageReadySelector(routeRef.current.tab, tool, "practice") });

@@ -105,7 +105,10 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
   const focus: Focus = launchFocus === "all" && scope === "technique" ? "technique" : launchFocus;
   const room = useRoomDeck({ sheet, tl, others, mixIds, curriculumLaunch, focus, initialCardId });
   const { deck, own, goal, guests, mixable, mix, windowP } = room;
-  const panels = useRoomPanels({ parked, calibrate: !loadProfile() && input.status !== "idle" && input.status !== "error" });
+  const ownServed = useRef(0);
+  const served = shell.served ?? ownServed;
+  const pendingCover = Boolean(shell.request && !parked && served.current !== shell.request.serial && shell.request.kind !== "practice");
+  const panels = useRoomPanels({ parked, pendingCover, calibrate: !loadProfile() && input.status !== "idle" && input.status !== "error" });
   const { menu, pad, calib, free, choosingTune, tool } = panels;
 
   const [direct] = useState(() => (autoStart ? planDirect({ deck, tuneId: sheet.id, focus, techniqueOnly: false, goal, scaleIds: room.scaleIds, skipSongs }, initialCardId, room.tuneIds) : null));
@@ -203,7 +206,7 @@ export function SongCoachRoom({ sheet, tl, input, onClose, onTune, others = NO_T
   const openTool = (next: RoomTool) => {
     if (!choosingTune && !calib) panels.openTool(next);
   };
-  useShellLink({ ...shell, parked, live, panels, leave });
+  useShellLink({ ...shell, served, parked, live, panels, leave });
 
   // ---------- playing ----------
 

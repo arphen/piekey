@@ -39,6 +39,25 @@ describe("exercises shared by every tune", () => {
     expect(loadSharedSkills()).toMatchObject({ credit: { [ID]: 1 }, cards: { [ID]: { seen: 2, excluded: true, due: "9999-12-31" } } });
   });
 
+  it("persists restoring or re-excluding a shared exercise from another tune", () => {
+    const a = loadStore("a");
+    saveStore("a", { ...a, cards: { [ID]: state(2, 2) } });
+    const b0 = loadStore("b");
+    saveStore("b", { ...b0, cards: { [ID]: state(2, 2) } });
+
+    // Exclude in Tune A, then open Tune B and explicitly restore it.
+    const a1 = loadStore("a");
+    saveStore("a", { ...a1, cards: { [ID]: { ...a1.cards[ID], excluded: true, due: "9999-12-31" } } });
+    expect(loadSharedSkills().cards[ID].excluded).toBe(true);
+
+    const b1 = loadStore("b");
+    expect(b1.cards[ID].excluded).toBe(true);
+    const { excluded: _drop, ...restored } = b1.cards[ID];
+    saveStore("b", { ...b1, cards: { [ID]: { ...restored, due: "2026-12-28" } } });
+    expect(loadSharedSkills().cards[ID].excluded).toBeUndefined();
+    expect(loadStore("b").cards[ID].excluded).toBeUndefined();
+  });
+
   it("counts a shared exercise once, by its furthest copy, and adds up days without a finished session", () => {
     const empty = loadStore("none");
     const attempt = (secs: number) => ({ id: "mel:new:0-1", day: "2026-12-20", result: "clean" as const, bpm: 80, share: 1, secs, from: 0, to: 1 });

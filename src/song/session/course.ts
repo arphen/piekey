@@ -340,7 +340,7 @@ export function swap(core: SessionCore, from: string, to: string): void {
   const { setPaused, setAway, setWaiting, setSpot, setQueue } = core.set;
   if (from === to || !queue.includes(from)) return;
   if (core.now.card?.id === from) commitBanked(core); // the clean pass already earned in the old shape counts
-  setPaused(false);
+  if (!core.now.suspended) setPaused(false);
   setAway(false);
   setWaiting(false);
   setSpot(null);

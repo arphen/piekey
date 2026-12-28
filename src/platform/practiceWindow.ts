@@ -71,7 +71,6 @@ export function subscribePracticeRecovery(listener: () => void): () => void {
   const check = () => { if (!closed && !getPendingTakes().length && !pendingStorageWrites().size) listener(); };
   const storage = subscribeStorageIssues(check);
   const recordings = subscribeRecordingSaves(check);
-  queueMicrotask(check); // also cover a save that recovered just before the subscriptions attached
   return () => { closed = true; storage(); recordings(); };
 }
 

@@ -21,13 +21,21 @@ export async function persistActiveSession(core: LooperCore, opts?: { forceNewId
   const rawName = opts?.overrideName ?? core.sessionName;
   const name = rawName.trim().slice(0, 48) || defaultLoopSessionName(s.bpm, now);
 
+  const prev = {
+    id: core.activeSessionId,
+    createdAt: core.sessionCreatedAt,
+    name: core.sessionName,
+    starred: core.sessionStarred,
+  };
   core.activeSessionId = id;
   core.sessionCreatedAt = createdAt;
   core.sessionName = name;
   core.sessionStarred = starred;
-  setActiveSessionIdState(id);
-  setSessionNameState(name);
-  setSessionStarredState(starred);
+  if (core.alive) {
+    setActiveSessionIdState(id);
+    setSessionNameState(name);
+    setSessionStarredState(starred);
+  }
   saveActiveLoopSessionId(id);
 
   const audioMap = new Map<string, { sampleRate: number; samples: Float32Array }>();
@@ -81,20 +89,34 @@ export async function persistActiveSession(core: LooperCore, opts?: { forceNewId
     byteSize: 0,
   };
 
-  const dirtySnapshot = opts?.forceNewId ? undefined : new Set(core.dirtyAudioIds);
+  const prevDirty = new Set(core.dirtyAudioIds);
+  const dirtySnapshot = opts?.forceNewId ? undefined : prevDirty;
   core.dirtyAudioIds.clear();
 
-  setSessionSaveState("saving");
+  if (core.alive) setSessionSaveState("saving");
   const saving = saveLoopSession(snapshot, audioMap, dirtySnapshot);
   core.saving = saving;
   const ok = await saving;
   if (core.saving === saving) core.saving = null;
-  if (!ok && dirtySnapshot) {
-    for (const lid of dirtySnapshot) core.dirtyAudioIds.add(lid);
+  if (!ok) {
+    for (const lid of prevDirty) core.dirtyAudioIds.add(lid);
+    if (opts?.forceNewId && core.activeSessionId === id) {
+      core.activeSessionId = prev.id;
+      core.sessionCreatedAt = prev.createdAt;
+      core.sessionName = prev.name;
+      core.sessionStarred = prev.starred;
+      saveActiveLoopSessionId(prev.id);
+      if (core.alive) {
+        setActiveSessionIdState(prev.id);
+        setSessionNameState(prev.name);
+        setSessionStarredState(prev.starred);
+        setSessionSaveState("error");
+      }
+    }
   }
-  setLibrarySessions(loadLoopLibraryIndex());
+  if (core.alive) setLibrarySessions(loadLoopLibraryIndex());
   if (ok) core.unsavedWarned = false;
-  if (core.activeSessionId === id) {
+  if (core.alive && core.activeSessionId === id) {
     setSessionSaveState(ok ? "saved" : "error");
   }
   return ok;

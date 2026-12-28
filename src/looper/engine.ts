@@ -465,7 +465,7 @@ export class LooperAudioEngine {
     return renderLoopWav({ tracks: [...this.rack.strips.values()], soloId: this.rack.soloId, loopSamples, bpm, sampleRate: this.sampleRate }, repeats, blocks);
   }
 
-  exportPartsWavWithFx(sections: readonly ExportPartSection[]): Promise<Uint8Array | null> {
-    return renderPartsWav(sections, this.sampleRate, this.clock.bpm);
+  exportPartsWavWithFx(sections: readonly ExportPartSection[], bpm = this.clock.bpm): Promise<Uint8Array | null> {
+    return renderPartsWav(sections, this.sampleRate, bpm);
   }
 }

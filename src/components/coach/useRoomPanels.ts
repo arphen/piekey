@@ -19,7 +19,7 @@ interface Panels {
 
 export type RoomPanels = ReturnType<typeof useRoomPanels>;
 
-export function useRoomPanels({ parked, calibrate }: { parked: boolean; calibrate: boolean }) {
+export function useRoomPanels({ parked, pendingCover = false, calibrate }: { parked: boolean; pendingCover?: boolean; calibrate: boolean }) {
   const [panels, setPanels] = useState<Panels>({ menu: false, pad: null, calib: calibrate, free: false, choosingTune: false, tool: null });
   const change = useCallback((next: Partial<Panels>) => setPanels((now) => ({ ...now, ...next })), []);
   const actions = useMemo(() => ({
@@ -40,7 +40,7 @@ export function useRoomPanels({ parked, calibrate }: { parked: boolean; calibrat
     closeTool: () => change({ tool: null }),
   }), [change]);
   const { menu, pad, calib, free, choosingTune, tool } = panels;
-  const covered = menu || pad !== null || calib || free || choosingTune || tool !== null || parked;
+  const covered = menu || pad !== null || calib || free || choosingTune || tool !== null || parked || pendingCover;
   const [holding, setHolding] = useState(false);
   return {
     ...panels,

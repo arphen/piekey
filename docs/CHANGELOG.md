@@ -6,6 +6,26 @@ entries are history and are not kept up to date afterwards.
 
 Entries up to 2026-12-06 were moved here verbatim from CURRENT_STATE.md.
 
+## Six-agent forensic audit fixes (2026-12-28)
+
+Follow-up fixes from a full-codebase audit of the 2026-12-22–25 refactor wave (`ea2f167..7a2a704`) plus verified pre-existing defects in `HEAD`.
+
+- **Studio, Input, RemoteMic & Ear (`src/studio/{model,encode,engine,useStudio}.ts`, `src/listen/{useInput,remoteMic}.ts`, `src/ear/engine.ts`)**:
+  - Aligned Studio mono-to-stereo pan law across live playback, offline export, and pure-JS fallback via `studioPanTrim` (0 dB centered and 0 dB hard-panned, removing the +3/+6 dB stereo-upmix boost in `renderProjectMix`/`renderMixPureJs`).
+  - Padded forward `startFrame` dropout gaps in `StudioAudioEngine.ingestChunk`, disconnected EQ/pan nodes on stop, added generation/re-entry guards to `useStudio.startRecording`/`bookBacking`/`stopRecording`, and expanded untrimmed `trimEndS` when track `offsetS` lengthens a project.
+  - Stopped `openStream` from silently falling back to default `{ audio: true }` on `NotReadableError` (busy audio interface), deferred `remoteMic.ts` connection close by 50 ms so `{ type: "reject" }` flushes, and guarded `EarEngine.play`/`playNotes` with generation/disposal tokens across `await Tone.start()`.
+- **Practice Session, Coach & Shared Skills (`src/song/leitner.ts`, `src/song/session/course.ts`, `src/components/SongCoach.tsx`, `src/components/coach/{useRoomPanels,useShellLink}.ts`)**:
+  - Tracked loaded shared card states in `Store[LOADED]` so explicitly restoring or re-excluding a shared exercise from another tune is no longer overwritten by stale per-tune `excluded` state.
+  - Marked pending shell cover requests before `useHeldSession` runs so unparking Play straight into a tool/panel never transiently unpauses the session; kept Free Play open when a tool request is blocked by calibration or the tune chooser; preserved `paused` inside `session.swap()` while suspended.
+- **Looper lifecycle & persistence (`src/looper/actions/{core,autosave,sessions,songParts,tracks,recording,syncCheck,exporting}.ts`, `src/looper/{engine,library,useLooper,SongPartsBay,SetupDrawer}.ts*`)**:
+  - Rolled back active session pointer/dirty tracking on failed `saveSessionCopy` and reported failure honestly; blocked deleting the active part while busy recording; shared full empty-part teardown between `undoLayer` and `removeLayer`; switched `listenForSwitch` cut guard to `!core.job?.finishing`; guarded async recording/part/calibration continuations with `actionGen` + `alive`/`active`; passed `s.bpm` into chained WAV export; prevented `listLoopSessions` from overwriting newer in-memory sessions with stale IDB rows; aligned SetupDrawer Trim knob max (`450 ms`) with the model clamp.
+- **Sing (`src/sing/{useSing,backingAudio,phrases}.ts`)**:
+  - Kept scoring through the trailing latency window at the end of loop passes before calling `endPass()`, guarded `BackingAudioPlayer.stopAt()` against already-ended sources, excluded count-in beats from the no-mic `allSung()` fallback timer, preserved loop position on mid-loop transpose, added `Fm` to flat-key chord spelling, and trimmed hyphen checks in `buildVocalPhrases`.
+- **Shell, PracticeWindow & WebGL Water/Pool (`src/shell/{MainApp,transition}.ts*`, `src/platform/practiceWindow.ts`, `src/components/abyssal/{FlowingWater,renderer,shaders}.ts*`, `src/pool/engine/renderer.ts`)**:
+  - Dropped empty/still-loading `PracticeRoom` when opening standalone Tools so two `PracticeWindowBoundary` instances never compete; cleared `view-transition-name` in `transitionScreen`'s `clear()`; removed unbounded microtask retry in `subscribePracticeRecovery` when no storage/recording writes are pending.
+  - Fixed `FlowingWater.degradeToFallback()` removing `webglcontextlost` before `loseContext()`, making `LagoonRenderer.dispose()` idempotent, cleaning up partial constructor allocations, falling back to `ClassicWater` on GPU failure/slowness, checking `R16F` completeness in both `LagoonRenderer` and `PoolRenderer`, clamping `uSlot[id]`, and computing `dFdx`/`dFdy` before the `SURFACE` shader branch.
+- **Verified:** `make check` (78 suites, 825 tests) and `npm run build:quiet`. **Not verified:** physical guitar/mic/audio-interface hardware, Safari/iOS WebGL2 drivers, or by ear.
+
 ## Looper downbeat sync & Continuity iPhone mic support (2026-12-27)
 
 - **Heard-clock beat LEDs (`src/looper/engine.ts`)**: `setBeatListener` now delays `Drummer.onBeat` until `atS - heardTimeS - PAINT_LEAD_S` (clearing pending timers on stop/reanchor) instead of firing 320–400 ms early at book time.

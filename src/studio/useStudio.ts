@@ -157,8 +157,12 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
   }, [engine, listening, input]);
 
   // Clean up on unmount.
+  const recordGenRef = useRef(0);
+  const startingRecordRef = useRef(false);
   useEffect(() => {
     return () => {
+      recordGenRef.current++;
+      startingRecordRef.current = false;
       engine.dispose();
     };
   }, [engine]);
@@ -241,7 +245,7 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
    * Everything a take is played to, booked on the audio clock in one go: the tracks so far and the click, whose
    * Beat 1 is theirs. `beatOneAtS` is where the count-in leads to; without one, recording starts at once.
    */
-  const bookBacking = useCallback(async (backing: StudioRecordingMeta | null, playable: StudioTrackPlayback[], beatOneAtS: number | null) => {
+  const bookBacking = useCallback(async (backing: StudioRecordingMeta | null, playable: StudioTrackPlayback[], beatOneAtS: number | null, gen: number) => {
     const beatS = clickBeatS(bpm);
     const { startS, endS } = backing ? effectiveTrimBounds(backing) : { startS: 0, endS: 0 };
     // How far into the music the first beat after the trim lies, and which beat of its bar that is
@@ -253,6 +257,7 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
       await engine.startPlayback(playable, startS, Math.max(endS, backing.durationS), soloRef.current, () => {
         // Backing tracks finished while user can keep recording tail freely.
       }, at - untilBeat);
+    if (gen !== recordGenRef.current) return;
     if (clickEnabled) engine.startClick(bpm, 4, at, ((beatsIn % 4) + 4) % 4);
   }, [bpm, clickEnabled, engine]);
 
@@ -267,15 +272,19 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
 
   const startRecording = useCallback((mode: "new" | "overdub" = "new") => {
     setError("");
-    if (phaseRef.current === "recording" || phaseRef.current === "count-in") return;
+    if (startingRecordRef.current || phaseRef.current === "recording" || phaseRef.current === "count-in") return;
+    startingRecordRef.current = true;
+    const gen = ++recordGenRef.current;
     engine.stopPlayback();
     engine.stopClick();
 
     void (async () => {
       try {
         await engine.init();
+        if (gen !== recordGenRef.current) return;
         if (input.status !== "listening" || input.paused) {
           await input.start();
+          if (gen !== recordGenRef.current) return;
         }
         const stream = input.stream?.() ?? null;
         if (!stream) {
@@ -283,6 +292,7 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
           return;
         }
         const ok = await engine.attachInputStream(stream);
+        if (gen !== recordGenRef.current) return;
         if (!ok) {
           setError("Could not connect audio input for recording.");
           return;
@@ -291,25 +301,33 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
         const current = projectsRef.current.find((p) => p.id === activeIdRef.current) ?? null;
         const backing = mode === "overdub" && current && current.tracks.length > 0 ? current : null;
         const playable = backing ? await playableTracks(backing) : [];
+        if (gen !== recordGenRef.current) return;
         const tracks = backing?.tracks.length ?? 0;
         if (countInEnabled) {
           setPhase("count-in");
           setCountInBeat(0);
           setStatusNote("Count-in…");
-          const beatOneAtS = engine.startCountIn(bpm, 4, (b) => setCountInBeat(b), () => beginLiveCapture(mode, tracks));
-          await bookBacking(backing, playable, beatOneAtS);
+          const beatOneAtS = engine.startCountIn(bpm, 4, (b) => setCountInBeat(b), () => {
+            if (gen === recordGenRef.current) beginLiveCapture(mode, tracks);
+          });
+          await bookBacking(backing, playable, beatOneAtS, gen);
         } else {
           beginLiveCapture(mode, tracks);
-          await bookBacking(backing, playable, null);
+          await bookBacking(backing, playable, null, gen);
         }
       } catch (err) {
+        if (gen !== recordGenRef.current) return;
         setPhase("idle");
         setError(err instanceof Error ? err.message : "Could not start recording.");
+      } finally {
+        if (gen === recordGenRef.current) startingRecordRef.current = false;
       }
     })();
   }, [beginLiveCapture, bookBacking, playableTracks, bpm, countInEnabled, engine, input]);
 
   const stopRecording = useCallback(() => {
+    recordGenRef.current++;
+    startingRecordRef.current = false;
     if (phaseRef.current === "count-in") {
       engine.stopPlayback();
       engine.stopClick();
@@ -469,10 +487,11 @@ export function useStudio(input: InputApi, initialBpm = 96): StudioApi {
     if (!current) return;
     const tracks = current.tracks.map((t) => (t.id === trackId ? { ...t, ...patch } : t));
     const nextDuration = projectDurationS(tracks);
+    const untrimmed = !current.trimEndS || current.trimEndS >= current.durationS - 0.05;
     persistMeta({
       ...current,
       durationS: nextDuration,
-      trimEndS: Math.min(current.trimEndS || nextDuration, nextDuration),
+      trimEndS: untrimmed ? nextDuration : Math.min(current.trimEndS, nextDuration),
       tracks,
       updatedAt: Date.now(),
     });

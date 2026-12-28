@@ -3,7 +3,7 @@ import { MAKEUP_TRIM } from "../audio/volume";
 
 const audio = vi.hoisted(() => ({
   now: 0,
-  sources: [] as { buffer: unknown; started: [number, number] | null; stopped: number | null; gain: { value: number } | null }[],
+  sources: [] as { buffer: unknown; started: [number, number] | null; stopped: number | null; gain: { value: number } | null; throwOnStop?: boolean }[],
 }));
 
 vi.mock("tone", () => {
@@ -18,7 +18,10 @@ vi.mock("tone", () => {
         connect(node: { gain: { value: number } }) { rec.gain = node.gain; },
         disconnect() { /* nothing to undo */ },
         start(t: number, at: number) { rec.started = [t, at]; },
-        stop(t?: number) { rec.stopped = t ?? audio.now; },
+        stop(t?: number) {
+          if (rec.throwOnStop) throw new DOMException("already ended", "InvalidStateError");
+          rec.stopped = t ?? audio.now;
+        },
       };
     },
     createGain: () => ({ gain: { value: 1 }, connect() { /* output */ }, disconnect() { /* output */ } }),
@@ -126,5 +129,13 @@ describe("a recording that plays along", () => {
     p.follow({ beat: 31, time: 41, spb: 1, pass: 1 });
     expect(audio.sources).toHaveLength(0);
     p.stop();
+  });
+
+  it("tolerates an already-ended source throwing on stopAt during follow or track change", () => {
+    const p = player();
+    p.follow(pass(0));
+    audio.sources[0].throwOnStop = true;
+    expect(() => p.follow({ ...pass(0), until: 14 })).not.toThrow();
+    expect(() => p.setTrack(null)).not.toThrow();
   });
 });

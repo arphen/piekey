@@ -103,8 +103,9 @@ export function startRecordingPoll(core: LooperCore): void {
 export async function beginFirstLayer(core: LooperCore, immediateFromStrumFrame?: number, triggeredBySwitch = false): Promise<void> {
   const { setActiveBars, setGrooveMuted, setPendingCut, setDrumsPlaying, setPhase, setStatusNote } = core.set;
   core.sessionLoadGen++;
+  const gen = ++core.actionGen;
   const ok = await prepareForRecording(core);
-  if (!ok) return;
+  if (!ok || !core.alive || !core.now.active || core.actionGen !== gen) return;
   const engine = core.engine;
 
   const s = core.settings;
@@ -351,8 +352,9 @@ export function endTakeAtBar(core: LooperCore): void {
 /** Arm an overdub to begin seamlessly on the upcoming Beat 1! */
 export async function armOverdub(core: LooperCore, triggeredBySwitch = false): Promise<void> {
   const { setPendingCut, setPhase, setStatusNote } = core.set;
+  const gen = ++core.actionGen;
   const ok = await prepareForRecording(core);
-  if (!ok) return;
+  if (!ok || !core.alive || !core.now.active || core.actionGen !== gen || core.now.phase !== "playing") return;
   const engine = core.engine;
 
   const first = core.layers[0];
@@ -394,6 +396,7 @@ export async function armOverdub(core: LooperCore, triggeredBySwitch = false): P
 
 export function cancelPendingRecord(core: LooperCore, keepDrums = false): void {
   const { setQueuedPartIdState, setQueuedRecordNewState, setPendingCut, setBeat, setDrumsPlaying, setPhase, setStatusNote } = core.set;
+  core.actionGen++;
   clearPoll(core);
   if (core.job?.openingLayerId) core.engine.removeLayer(core.job.openingLayerId);
   core.job = null;
@@ -428,8 +431,9 @@ export function pedalPress(core: LooperCore): void {
   if (p === "calibrating") return;
   if (p === "empty") {
     if (core.settings.startMode === "on-strum" && !core.drumsPlaying) {
+      const gen = ++core.actionGen;
       void prepareForRecording(core).then((ok) => {
-        if (!ok) return;
+        if (!ok || !core.alive || !core.now.active || core.actionGen !== gen || core.now.phase !== "empty") return;
         setPhase("armed-strum");
         setStatusNote("Armed — play your first chord or note whenever you're ready.");
       });
@@ -469,7 +473,9 @@ export function pedalPress(core: LooperCore): void {
       setPhase("empty");
       return;
     }
+    const gen = ++core.actionGen;
     void engine.init().then(() => {
+      if (!core.alive || !core.now.active || core.actionGen !== gen || core.now.phase !== "stopped") return;
       const s = core.settings;
       const active = getActivePart(core);
       const activeFirst = active.layers[0];
@@ -510,6 +516,7 @@ export function togglePlayStop(core: LooperCore): void {
   const p = core.now.phase;
   if (p === "calibrating") return;
   if (p === "empty") {
+    core.actionGen++;
     if (core.drumsPlaying) {
       engine.stopTransport();
       core.drumsPlaying = false;
@@ -523,6 +530,7 @@ export function togglePlayStop(core: LooperCore): void {
     return;
   }
   if (p === "playing") {
+    core.actionGen++;
     engine.stopTransport();
     core.queuedPartId = null;
     core.queuedRecordNew = false;
@@ -602,7 +610,7 @@ export function listenForSwitch(core: LooperCore) {
     }
     if (p === "recording") {
       // Already finishing: a second flip is ignored, as a second tap is. Stop cancels.
-      if (!core.now.pendingCut) endTakeAtBar(core);
+      if (!core.job?.finishing) endTakeAtBar(core);
       return;
     }
     if (p === "playing") {
@@ -616,7 +624,7 @@ export function listenForSwitch(core: LooperCore) {
     }
     if (p === "overdubbing") {
       // Already finishing: a second flip is ignored, as a second tap is. Stop cancels.
-      if (!core.now.pendingCut) endTakeAtBar(core);
+      if (!core.job?.finishing) endTakeAtBar(core);
       return;
     }
     if (p === "stopped") {

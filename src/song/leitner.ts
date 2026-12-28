@@ -100,7 +100,7 @@ export interface Store {
    * Every copy made from one load shares it and saving moves it on, so the same credit is never added twice. It is
    * not an undo: an exercise's own state and credit cut off at the maximum do not come back. Never stored.
    */
-  [LOADED]?: { credit: Record<string, number> };
+  [LOADED]?: { credit: Record<string, number>; cards: Record<string, CardState> };
 }
 
 export const BOX_DAYS = [0, 0, 1, 3, 7, 21]; // by box
@@ -171,7 +171,9 @@ export function loadStore(tuneId: string): Store {
     cards[id] = best ? { ...next, bestCleanBpm: best } : next;
   }
   const credit = { ...store.credit, ...shared.credit };
-  return { ...store, cards, credit, [LOADED]: { credit } };
+  const loadedCards: Record<string, CardState> = {};
+  for (const [id, st] of Object.entries(cards)) if (isShared(id)) loadedCards[id] = st;
+  return { ...store, cards, credit, [LOADED]: { credit, cards: loadedCards } };
 }
 
 export function saveStore(tuneId: string, s: Store) {
@@ -182,10 +184,11 @@ export function saveStore(tuneId: string, s: Store) {
     try { before = parse(getStoredItem(key(tuneId))); } catch { /* unreadable: everything here counts as changed */ }
     setStoredItem(key(tuneId), JSON.stringify(history ? { ...retained, history } : retained));
     const shared = loadShared();
+    const start = s[LOADED];
     const same = (a: CardState | undefined, b: CardState | undefined) => JSON.stringify(a) === JSON.stringify(b);
     for (const [id, st] of Object.entries(retained.cards)) if (isShared(id)) {
       const known = shared.cards[id];
-      const was = before?.cards[id];
+      const was = start ? start.cards[id] : before?.cards[id];
       // Only what this save changed, and never over plays another tune or window has added since
       const mine = !known || (!same(st, was) && (st.seen >= known.seen || same(known, was)));
       let next = mine ? st : known;
@@ -195,9 +198,10 @@ export function saveStore(tuneId: string, s: Store) {
         next = { ...rest, due: known.due, ...(known.excluded ? { excluded: true } : {}) };
       }
       const best = Math.max(st.bestCleanBpm ?? 0, known?.bestCleanBpm ?? 0);
-      shared.cards[id] = best ? { ...next, bestCleanBpm: best } : next;
+      const merged = best ? { ...next, bestCleanBpm: best } : next;
+      shared.cards[id] = merged;
+      if (start) start.cards[id] = merged;
     }
-    const start = s[LOADED];
     for (const [id, c] of Object.entries(s.credit ?? {})) if (isShared(id)) {
       const known = shared.credit[id];
       if (known === undefined) shared.credit[id] = c;

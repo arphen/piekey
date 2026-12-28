@@ -13,6 +13,7 @@ import { loadLooperRoundTripMs } from "../looper/presets";
 import {
   mixTrim,
   STUDIO_TONES,
+  studioPanTrim,
   type InputChannelMode,
   type StudioTone,
   type WaveformPeak,
@@ -39,6 +40,7 @@ interface PlayingChannel {
   midPeak: BiquadFilterNode;
   highShelf: BiquadFilterNode;
   gain: GainNode;
+  panGain: GainNode | null;
   panner: StereoPannerNode | null;
   roomTap: GainNode | null;
   volume: number;
@@ -191,7 +193,17 @@ export class StudioAudioEngine {
     };
 
     if (!this.capturing || this.capturePaused) return;
-    if (this.capturedSamples === 0) this.captureStartFrame = startFrame;
+    if (this.capturedSamples === 0) {
+      this.captureStartFrame = startFrame;
+    } else {
+      const expectedFrame = this.captureStartFrame + this.capturedSamples;
+      const gap = startFrame - expectedFrame;
+      // Pad forward jumps flushed by the capture worklet on audio-thread dropouts so later audio stays aligned.
+      if (gap > 0 && gap < this.sampleRate * 5) {
+        this.capturedChunks.push(new Float32Array(gap));
+        this.capturedSamples += gap;
+      }
+    }
     this.capturedChunks.push(chunk);
     this.capturedSamples += chunk.length;
 
@@ -415,11 +427,16 @@ export class StudioAudioEngine {
       midPeak.connect(highShelf);
       highShelf.connect(gain);
 
+      let panGain: GainNode | null = null;
       let panner: StereoPannerNode | null = null;
       if (typeof raw.createStereoPanner === "function") {
+        const pan = Math.max(-1, Math.min(1, t.pan));
+        panGain = raw.createGain();
+        panGain.gain.value = studioPanTrim(pan);
         panner = raw.createStereoPanner();
-        panner.pan.value = Math.max(-1, Math.min(1, t.pan));
-        gain.connect(panner);
+        panner.pan.value = pan;
+        gain.connect(panGain);
+        panGain.connect(panner);
         panner.connect(master);
       } else {
         gain.connect(master);
@@ -453,6 +470,7 @@ export class StudioAudioEngine {
         midPeak,
         highShelf,
         gain,
+        panGain,
         panner,
         roomTap,
         volume: t.volume,
@@ -507,7 +525,9 @@ export class StudioAudioEngine {
     ch.gain.gain.setTargetAtTime(audible ? Math.max(0, ch.volume) : 0, now, 0.015);
     if (patch.muted !== undefined) this.applyMixTrim();
     if (patch.pan !== undefined && ch.panner) {
-      ch.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, patch.pan)), now, 0.015);
+      const pan = Math.max(-1, Math.min(1, patch.pan));
+      ch.panner.pan.setTargetAtTime(pan, now, 0.015);
+      ch.panGain?.gain.setTargetAtTime(studioPanTrim(pan), now, 0.015);
     }
     if (patch.tone !== undefined) {
       const p = STUDIO_TONES[patch.tone];
@@ -550,7 +570,12 @@ export class StudioAudioEngine {
     for (const ch of this.playChannels.values()) {
       try { ch.source.stop(); } catch { /* already stopped */ }
       try { ch.source.disconnect(); } catch { /* ignore */ }
+      try { ch.hpf.disconnect(); } catch { /* ignore */ }
+      try { ch.lowShelf.disconnect(); } catch { /* ignore */ }
+      try { ch.midPeak.disconnect(); } catch { /* ignore */ }
+      try { ch.highShelf.disconnect(); } catch { /* ignore */ }
       try { ch.gain.disconnect(); } catch { /* ignore */ }
+      try { ch.panGain?.disconnect(); } catch { /* ignore */ }
       try { ch.panner?.disconnect(); } catch { /* ignore */ }
       try { ch.roomTap?.disconnect(); } catch { /* ignore */ }
     }

@@ -58,6 +58,7 @@ export function FlowingWater({ scene, suspended = false, onUnavailable }: { scen
     try {
       lagoon = new LagoonRenderer(gpu);
     } catch {
+      gpu.getExtension("WEBGL_lose_context")?.loseContext();
       unavailable.current();
       return;
     }
@@ -229,15 +230,17 @@ export function FlowingWater({ scene, suspended = false, onUnavailable }: { scen
     const gapSamples: number[] = []; // in frames: 1 is on time
     const gpuSamples: number[] = [];
 
+    let onContextLost: ((event: Event) => void) | null = null;
     const degradeToFallback = () => {
       failed = true;
       cancelAnimationFrame(frame);
       frame = 0;
       waterDriveWakers.delete(wakeFromDrive);
       if (waterDriveWakers.size === 0) notifyLive();
+      if (onContextLost) el.removeEventListener("webglcontextlost", onContextLost);
       lagoon.dispose();
       gpu.getExtension("WEBGL_lose_context")?.loseContext();
-      setFallback(true);
+      unavailable.current();
     };
 
     const paint = (now: number) => {
@@ -657,6 +660,7 @@ export function FlowingWater({ scene, suspended = false, onUnavailable }: { scen
       setFallback(true); // and with it this effect ends: its listeners go, and a new canvas starts it afresh
       if (++losses.current <= MAX_LOSSES) retry.current = window.setTimeout(() => setFallback(false), RETRY_MS * losses.current);
     };
+    onContextLost = lost;
 
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     window.addEventListener("pointerdown", onPointerDown, { passive: true });

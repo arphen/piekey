@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useHeldSession, useRoomPanels, type RoomPanels } from "../components/coach/useRoomPanels";
+import { useShellLink, type RoomRequest } from "../components/coach/useShellLink";
 import type { SessionApi } from "../song/useSession";
 
 describe("what lies over an exercise holds it still", () => {
@@ -11,13 +12,16 @@ describe("what lies over an exercise holds it still", () => {
   let seen: { suspended: boolean; paused: boolean }[];
   let session: { running: boolean; finished: boolean; paused: boolean; togglePause: () => void };
 
-  function Room({ parked }: { parked: boolean }) {
-    panels = useRoomPanels({ parked, calibrate: false });
+  function Room({ parked, request }: { parked: boolean; request?: RoomRequest }) {
+    const served = useRef(0);
+    const pendingCover = Boolean(request && !parked && served.current !== request.serial && request.kind !== "practice");
+    panels = useRoomPanels({ parked, pendingCover, calibrate: false });
     useHeldSession(session as unknown as SessionApi, panels);
+    useShellLink({ parked, request, served, live: true, panels, leave: async () => undefined });
     seen.push({ suspended: panels.suspended, paused: session.paused });
     return null;
   }
-  const render = (parked = false) => act(async () => root.render(<Room parked={parked} />));
+  const render = (parked = false, request?: RoomRequest) => act(async () => root.render(<Room parked={parked} request={request} />));
 
   beforeEach(async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -85,5 +89,23 @@ describe("what lies over an exercise holds it still", () => {
     await act(async () => { session.paused = false; panels.closePad(); }); // "Hear again"
     expect(session.paused).toBe(false);
     expect(session.togglePause).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a parked session paused without waking it when returning straight to a shell tool", async () => {
+    await render(true);
+    expect(session.paused).toBe(true);
+    expect(session.togglePause).toHaveBeenCalledTimes(1);
+
+    await render(false, { serial: 1, kind: "tuner" });
+    expect(panels.tool).toBe("tuner");
+    expect(session.paused).toBe(true);
+    expect(session.togglePause).toHaveBeenCalledTimes(1); // never transiently unpaused
+  });
+
+  it("keeps free play open when a shell tool request is blocked by calibration", async () => {
+    await act(async () => { panels.openFree(); panels.askCalib(); });
+    await render(false, { serial: 2, kind: "tuner" });
+    expect(panels.free).toBe(true);
+    expect(panels.tool).toBeNull();
   });
 });

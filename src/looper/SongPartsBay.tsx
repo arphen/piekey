@@ -121,7 +121,7 @@ export const SongPartsBay = memo(function SongPartsBay({
                   <button type="button" className={`lp-key ${part.groove ? "is-on" : ""}`} aria-pressed={part.groove} aria-label={`Drums in Part ${part.label}`} title="Drums in this part" onClick={() => onUpdatePart(part.id, { groove: !part.groove })}>
                     <PanelIcon name="drum" size={13} />
                   </button>
-                  <button type="button" className="lp-key is-quiet" aria-label={`Delete Part ${part.label}`} title="Delete part (R brings it back)" onClick={() => onRemovePart(part.id)}>
+                  <button type="button" className="lp-key is-quiet" aria-label={`Delete Part ${part.label}`} title="Delete part (R brings it back)" disabled={busyRecording} onClick={() => onRemovePart(part.id)}>
                     <PanelIcon name="close" size={12} />
                   </button>
                 </div>

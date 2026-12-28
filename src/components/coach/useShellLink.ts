@@ -82,8 +82,8 @@ function carryOut(kind: RoomRequest["kind"], panels: RoomPanels): void {
   } else if (kind === "free") {
     panels.closeTool();
     if (!panels.free) panels.openFree();
-  } else {
+  } else if (!panels.calib && !panels.choosingTune) {
     panels.closeFree();
-    if (!panels.calib && !panels.choosingTune) panels.openTool(kind);
+    panels.openTool(kind);
   }
 }

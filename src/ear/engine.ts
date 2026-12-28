@@ -181,11 +181,14 @@ export class EarEngine {
   private timer: number | null = null;
   private uiTimers: number[] = [];
   private finish: (() => void) | null = null;
+  private gen = 0;
+  private disposed = false;
   instrument: Instrument = "piano";
 
-  private async ready(): Promise<Voices> {
+  private async ready(token: number): Promise<Voices | null> {
     ensureAudio();
     await Tone.start();
+    if (this.disposed || this.gen !== token) return null;
     if (this.instrument === "piano" && readGuitarTone() !== "synth") void ensureSampleBank("piano");
     if (!this.v) this.v = new Voices();
     return this.v;
@@ -193,7 +196,9 @@ export class EarEngine {
 
   async play(events: PlayEvent[], onSlot?: (slot: number | null) => void): Promise<void> {
     this.stop();
-    const v = await this.ready();
+    const token = this.gen;
+    const v = await this.ready(token);
+    if (!v) return;
     v.prepare(events, this.instrument);
     const t0 = Tone.now() + 0.08;
     let i = 0;
@@ -225,7 +230,9 @@ export class EarEngine {
 
   async playNotes(events: NoteEvent[], onSlot?: (slot: number | null) => void): Promise<void> {
     this.stop();
-    const v = await this.ready();
+    const token = this.gen;
+    const v = await this.ready(token);
+    if (!v) return;
     v.prepareNotes(events, this.instrument);
     const t0 = Tone.now() + 0.06;
     let i = 0;
@@ -325,6 +332,7 @@ export class EarEngine {
   }
 
   stop() {
+    this.gen++;
     if (this.timer !== null) window.clearInterval(this.timer);
     this.timer = null;
     for (const t of this.uiTimers) window.clearTimeout(t);
@@ -334,6 +342,7 @@ export class EarEngine {
   }
 
   dispose() {
+    this.disposed = true;
     this.stop();
     this.v?.dispose();
     this.v = null;

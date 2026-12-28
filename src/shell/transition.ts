@@ -41,7 +41,10 @@ export function transitionScreen(
   const token = ++vtSerial;
   rootEl.dataset.vt = kind;
   const unmark = options?.morphFrom ? markMorphSource(options.morphFrom) : () => undefined;
-  const clear = () => { if (vtSerial === token) delete rootEl.dataset.vt; };
+  const clear = () => {
+    unmark();
+    if (vtSerial === token) delete rootEl.dataset.vt;
+  };
   try {
     const vt = doc.startViewTransition(async () => {
       unmark();
