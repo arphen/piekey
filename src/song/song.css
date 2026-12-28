@@ -2161,7 +2161,7 @@
   margin-top: clamp(8px, 2vh, 20px);
 }
 
-.ss-cal-skip {
+.ss .ss-cal-skip {
   border: 0;
   background: none;
   font: inherit;
@@ -2172,16 +2172,64 @@
   cursor: pointer;
 }
 
-.ss-cal-skip:hover {
+.ss .ss-cal-skip:hover {
   color: var(--ink);
 }
 
 .ss-cal-actions {
   display: flex;
-  gap: 20px;
+  flex-wrap: wrap;
+  gap: 14px 20px;
   align-items: center;
   justify-content: center;
   margin-top: 6px;
+  max-width: min(680px, 92vw);
+}
+
+.ss-cal-mic {
+  display: flex;
+  justify-content: center;
+  width: min(640px, 92vw);
+  margin-top: 2px;
+}
+
+.ss-cal-mic .input-bar {
+  justify-content: center;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: rgba(12, 22, 34, 0.72);
+}
+
+.ss .ss-cal-mic .input-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.ss .ss-cal-mic .input-bar button.is-on,
+.ss .ss-cal-mic .input-bar button.is-live {
+  border-color: color-mix(in srgb, var(--good) 55%, transparent);
+  color: var(--good);
+  background: color-mix(in srgb, var(--good) 12%, transparent);
+}
+
+.ss .ss-cal-mic .input-bar select {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: rgba(10, 18, 28, 0.9);
+  color: var(--ink);
+  font-size: 12.5px;
+  max-width: 240px;
 }
 
 .ss-cal-audit-res {

@@ -21,6 +21,7 @@ import type { InputApi } from "../listen/useInput";
 import { analysePitch, choosePitch, DEFAULT_TUNING, midiOfFrequency } from "../pitchDetection";
 import { currentInputSetup } from "../audio/setup";
 import { mod, pitchClassToName } from "../musicTheory";
+import { InputBar } from "./InputBar";
 
 // "Let me hear your guitar": a moment of quiet, then each open string once, low to high. Nothing
 // to click: a string is taken when it is picked, and the next one lights up. A wrong string is
@@ -67,6 +68,7 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
   const [auditResult, setAuditResult] = useState<TimingAuditResult | null>(() => loadTimingAudit());
   const [stringCheck, setStringCheck] = useState(false);
   const [stringEst, setStringEst] = useState<StringEstimate | null>(null);
+  const [micOpen, setMicOpen] = useState(false);
   const auditHandle = useRef<TimingAuditHandle | null>(null);
   const fill = useRef<(HTMLSpanElement | null)[]>([]);
   const done = useRef(onDone);
@@ -74,6 +76,10 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
   const listening = input.status === "listening" && !input.paused;
   const { subscribe } = input;
   const setup = JSON.stringify(currentInputSetup());
+  const activeDeviceLabel =
+    (input.deviceId ? input.devices.find((d) => d.id === input.deviceId)?.label : undefined) ??
+    input.devices[0]?.label ??
+    null;
 
   useEffect(() => {
     auditHandle.current?.cancel();
@@ -88,7 +94,7 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
     setProfile(null);
     setTiming("wait");
     setLagMs(null);
-  }, [setup]);
+  }, [setup, input.deviceId]);
 
   useEffect(() => () => { auditHandle.current?.cancel(); }, []);
 
@@ -367,6 +373,11 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
       <p className="ss-say" key={say} aria-live="polite">
         {say}
       </p>
+      {micOpen || !listening || input.error ? (
+        <div className="ss-cal-mic">
+          <InputBar input={input} />
+        </div>
+      ) : null}
       {auditResult && !stringCheck ? (
         <p className="ss-cal-audit-res">
           {auditResult.verdict === "insufficient"
@@ -376,6 +387,11 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
       ) : null}
       {profile && !stringCheck ? (
         <div className="ss-cal-actions">
+          {listening && !input.error ? (
+            <button type="button" className="ss-cal-skip" aria-expanded={micOpen} onClick={() => setMicOpen((v) => !v)}>
+              {micOpen ? "hide mic setup" : activeDeviceLabel ? `mic setup · ${activeDeviceLabel}` : "mic setup"}
+            </button>
+          ) : null}
           {listening ? (
             <button type="button" className="ss-cal-skip" onClick={toggleStringCheck}>
               check string detection
@@ -384,6 +400,11 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
         </div>
       ) : (
         <div className="ss-cal-actions">
+          {listening && !input.error ? (
+            <button type="button" className="ss-cal-skip" aria-expanded={micOpen} onClick={() => setMicOpen((v) => !v)}>
+              {micOpen ? "hide mic setup" : activeDeviceLabel ? `mic setup · ${activeDeviceLabel}` : "mic setup"}
+            </button>
+          ) : null}
           {listening ? (
             <button type="button" className="ss-cal-skip" onClick={toggleStringCheck}>
               {stringCheck ? "back to calibration" : "check string detection"}
@@ -392,11 +413,6 @@ export function Calibrate({ input, onDone }: { input: InputApi; onDone(p: Profil
           {listening && !stringCheck ? (
             <button type="button" className="ss-cal-skip" onClick={auditRunning ? stopAudit : runAudit}>
               {auditRunning ? "stop timing test" : "test timing pipeline"}
-            </button>
-          ) : null}
-          {!listening && input.status !== "starting" ? (
-            <button type="button" className="ss-cal-skip" onClick={() => void input.start()}>
-              turn input on
             </button>
           ) : null}
           <button type="button" className="ss-cal-skip" onClick={() => { stopAudit(); onDone(profile); }}>

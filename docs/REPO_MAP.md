@@ -256,7 +256,7 @@ local secrets never appear. `--check` exits 1 when the committed map is stale.
 - `src/audio/volume.ts` — `AudioCategory:15`, `AudioVolumeState:17`, `VOLUME_STORAGE_KEY:30`, `MIN_MASTER:31`, `MAX_MASTER:32`, `MIN_CATEGORY:33`, `MAX_CATEGORY:34`, `BASE_MAKEUP_DB:35`, `MAKEUP_TRIM:37`, `MASTER_PRESETS:38`, `DEFAULT_AUDIO_VOLUME:40`, `parseAudioVolume:54`, `masterGainDb:72`, `directMonitorGain:84`, `categoryOffsetDb:90`, `categoryRoomScale:101` (+13 more)
 - `src/audio/whisper.ts` — `WhisperKey:11`, `WHISPER_SPRITE_PATH:21`, `WHISPER_MANIFEST:23`, `ensureWhisperBank:75`, `warmWhispers:107`, `hushWhisper:112`, `WhisperOptions:122`, `playWhisper:133`, `parseNoteWhisper:206`
 - `src/components/AbyssalWater.tsx` — `hasLiveAbyssalWater:8`, `publishPoolPace:9`, `publishWaterDrive:10`, `setLivingPoolActive:11`, `setWaterLabOverride:12`, `useLiveAbyssalWater:13`, `wakeWaterDrive:14`, `WaterDrive:15`, `WaterScene:16`, `AbyssalWater:20`
-- `src/components/Calibrate.tsx` — `Calibrate:59`
+- `src/components/Calibrate.tsx` — `Calibrate:60`
 - `src/components/CampfireView.tsx` — `CampfireView:22`
 - `src/components/ChordBox.tsx` — `ChordBox:15`
 - `src/components/ChordSymbol.tsx` — `ChordSymbol:7`
